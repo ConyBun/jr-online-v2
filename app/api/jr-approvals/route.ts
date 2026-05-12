@@ -1,0 +1,55 @@
+import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
+import {
+  getApprovalAction,
+  JrApprovalError,
+  processJrApproval,
+} from "@/lib/jr-approval";
+import { verifySessionToken } from "@/lib/session";
+
+export const runtime = "nodejs";
+
+export async function POST(request: Request) {
+  const cookieStore = await cookies();
+  const token = cookieStore.get("session")?.value;
+
+  if (!token) {
+    redirect("/login");
+  }
+
+  const user = await verifySessionToken(token);
+  const formData = await request.formData();
+  const jrId = getString(formData, "jrId");
+  const action = getApprovalAction(getString(formData, "action"));
+  const remark = getString(formData, "remark");
+
+  if (!jrId || !action) {
+    redirect("/my-jr");
+  }
+
+  try {
+    await processJrApproval({
+      jrId,
+      action,
+      actorId: user.id,
+      remark,
+      requestOrigin: new URL(request.url).origin,
+      allowLocalAdmin: true,
+    });
+  } catch (error) {
+    if (error instanceof JrApprovalError) {
+      return new Response(error.message, {
+        status: error.code === "FORBIDDEN" ? 403 : 400,
+      });
+    }
+
+    throw error;
+  }
+
+  redirect(`/preview-jr?jrId=${encodeURIComponent(jrId)}&approval=${action.toLowerCase()}`);
+}
+
+function getString(formData: FormData, name: string) {
+  const value = formData.get(name);
+  return typeof value === "string" ? value.trim() : "";
+}

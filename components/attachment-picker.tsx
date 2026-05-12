@@ -1,0 +1,245 @@
+"use client";
+
+import { useRef, useState } from "react";
+import { Eye, FileUp, Trash2 } from "lucide-react";
+
+const MAX_FILE_SIZE_MB = 10;
+const MAX_TOTAL_SIZE_MB = 50;
+const MAX_FILE_SIZE_BYTES = MAX_FILE_SIZE_MB * 1024 * 1024;
+const MAX_TOTAL_SIZE_BYTES = MAX_TOTAL_SIZE_MB * 1024 * 1024;
+
+type Attachment = {
+  tempId: string;
+  name: string;
+  type: string;
+  size: number;
+};
+
+type AttachmentPickerProps = {
+  initialAttachments?: Attachment[];
+};
+
+export default function AttachmentPicker({ initialAttachments = [] }: AttachmentPickerProps) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [attachments, setAttachments] = useState<Attachment[]>(initialAttachments);
+  const [isDragging, setIsDragging] = useState(false);
+  const [isUploading, setIsUploading] = useState(false);
+  const [error, setError] = useState("");
+
+  const attachmentNames = attachments.map((file) => file.name).join(", ");
+  const attachmentTempIds = attachments.map((file) => file.tempId).join(",");
+  const attachmentMeta = JSON.stringify(attachments);
+
+  const selectFiles = async (files: FileList | null) => {
+    if (!files) return;
+
+    const newFiles = Array.from(files);
+    const oversized = newFiles.find((file) => file.size > MAX_FILE_SIZE_BYTES);
+
+    if (oversized) {
+      setError(`ไฟล์ ${oversized.name} ใหญ่เกิน ${MAX_FILE_SIZE_MB} MB`);
+      clearInput();
+      return;
+    }
+
+    const totalSize = [...attachments, ...newFiles].reduce((sum, file) => sum + file.size, 0);
+
+    if (totalSize > MAX_TOTAL_SIZE_BYTES) {
+      setError(`ขนาดไฟล์รวมต้องไม่เกิน ${MAX_TOTAL_SIZE_MB} MB`);
+      clearInput();
+      return;
+    }
+
+    setError("");
+    setIsUploading(true);
+
+    try {
+      const uploaded = await Promise.all(newFiles.map(uploadTempFile));
+      setAttachments((current) => [...current, ...uploaded]);
+    } catch {
+      setError("Upload ไฟล์แนบไม่สำเร็จ กรุณาลองใหม่อีกครั้ง");
+    } finally {
+      setIsUploading(false);
+      clearInput();
+    }
+  };
+
+  const removeFile = (removeIndex: number) => {
+    const removed = attachments[removeIndex];
+
+    if (removed) {
+      void fetch(`/api/attachments/temp?id=${encodeURIComponent(removed.tempId)}`, {
+        method: "DELETE",
+      });
+    }
+
+    setAttachments((current) => current.filter((_, index) => index !== removeIndex));
+    setError("");
+    clearInput();
+  };
+
+  const clearInput = () => {
+    if (inputRef.current) {
+      inputRef.current.value = "";
+    }
+  };
+
+  const handleDrop = (event: React.DragEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    setIsDragging(false);
+    void selectFiles(event.dataTransfer.files);
+  };
+
+  return (
+    <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+      <div className="mb-2 flex items-center gap-2">
+        <label className="block text-[13px] font-medium leading-5 text-[#374151]">
+          ไฟล์แนบ
+        </label>
+        <FileUp size={20} className="text-[#7f1d1d]" />
+        <span className="text-[12px] text-slate-500">
+          รองรับหลายไฟล์, ไฟล์ละไม่เกิน {MAX_FILE_SIZE_MB} MB, รวมไม่เกิน {MAX_TOTAL_SIZE_MB} MB
+        </span>
+      </div>
+
+      <input
+        ref={inputRef}
+        type="file"
+        multiple
+        onChange={(event) => void selectFiles(event.target.files)}
+        className="sr-only"
+      />
+
+      <div
+        onDragOver={(event) => {
+          event.preventDefault();
+          setIsDragging(true);
+        }}
+        onDragLeave={() => setIsDragging(false)}
+        onDrop={handleDrop}
+        onClick={() => inputRef.current?.click()}
+        className={`mt-3 flex min-h-20 cursor-pointer flex-col items-center justify-center rounded-md border border-dashed px-4 py-4 text-center transition ${
+          isDragging
+            ? "border-[#7f1d1d] bg-red-50 text-[#7f1d1d]"
+            : "border-slate-300 bg-slate-50 text-slate-500 hover:border-[#7f1d1d] hover:bg-red-50/50"
+        }`}
+      >
+        <FileUp size={24} />
+        <p className="mt-2 text-xs font-semibold">
+          ลากไฟล์จากคอมมาวางตรงนี้ หรือคลิกเพื่อเลือกไฟล์
+        </p>
+        <p className="mt-1 text-[11px]">
+          เลือกเพิ่มได้หลายไฟล์ แล้วลบออกทีละไฟล์จากตารางด้านล่าง
+        </p>
+      </div>
+
+      {error ? <p className="mt-2 text-xs font-medium text-red-600">{error}</p> : null}
+      {isUploading ? (
+        <p className="mt-2 text-xs font-medium text-[#7f1d1d]">กำลัง Upload ไฟล์แนบ...</p>
+      ) : null}
+
+      <input type="hidden" name="attachmentNames" value={attachmentNames} />
+      <input type="hidden" name="attachmentTempIds" value={attachmentTempIds} />
+      <input type="hidden" name="attachmentMeta" value={attachmentMeta} />
+      <input type="hidden" name="attachmentCount" value={attachments.length} />
+
+      <div className="mt-3 overflow-hidden border border-slate-300">
+        <div className="grid grid-cols-[42px_1fr_100px_88px_70px_70px] bg-[#181b22] text-center text-[11px] font-semibold text-white">
+          <div className="border-r border-slate-300 px-2 py-2">No.</div>
+          <div className="border-r border-slate-300 px-2 py-2">ชื่อไฟล์</div>
+          <div className="border-r border-slate-300 px-2 py-2">ประเภท</div>
+          <div className="border-r border-slate-300 px-2 py-2">ขนาด</div>
+          <div className="border-r border-slate-300 px-2 py-2">ดู</div>
+          <div className="px-2 py-2">ลบ</div>
+        </div>
+        {attachments.length > 0 ? (
+          attachments.map((file, index) => (
+            <div
+              key={`${file.name}-${file.size}-${index}`}
+              className="grid grid-cols-[42px_1fr_100px_88px_70px_70px] border-t border-slate-200 text-[11px] text-slate-600"
+            >
+              <div className="border-r border-slate-200 px-2 py-2 text-center">{index + 1}</div>
+              <div className="truncate border-r border-slate-200 px-2 py-2" title={file.name}>
+                {file.name}
+              </div>
+              <div className="truncate border-r border-slate-200 px-2 py-2 text-center">
+                {file.type || "-"}
+              </div>
+              <div className="border-r border-slate-200 px-2 py-2 text-center">
+                {formatFileSize(file.size)}
+              </div>
+              <div className="border-r border-slate-200 px-2 py-1 text-center">
+                <a
+                  href={`/api/attachments/temp?id=${encodeURIComponent(file.tempId)}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex h-6 w-8 items-center justify-center rounded-sm bg-[#7f1d1d] text-white hover:bg-[#991b1b]"
+                  title={`ดู ${file.name}`}
+                >
+                  <Eye size={13} />
+                </a>
+              </div>
+              <div className="px-2 py-1 text-center">
+                <button
+                  type="button"
+                  onClick={() => removeFile(index)}
+                  className="inline-flex h-6 w-8 items-center justify-center rounded-sm bg-[#111827] text-white hover:bg-[#7f1d1d]"
+                  title={`ลบ ${file.name}`}
+                >
+                  <Trash2 size={13} />
+                </button>
+              </div>
+            </div>
+          ))
+        ) : (
+          <div className="px-3 py-4 text-center text-[11px] text-slate-500">
+            ยังไม่มีไฟล์แนบ
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function formatFileSize(size: number) {
+  if (size < 1024 * 1024) {
+    return `${(size / 1024).toFixed(1)} KB`;
+  }
+
+  return `${(size / 1024 / 1024).toFixed(1)} MB`;
+}
+
+function getFileExtension(fileName: string) {
+  const extension = fileName.split(".").pop();
+  return extension ? `.${extension}` : "";
+}
+
+async function uploadTempFile(file: File): Promise<Attachment> {
+  const formData = new FormData();
+  formData.append("file", file);
+
+  const response = await fetch("/api/attachments/temp", {
+    method: "POST",
+    body: formData,
+  });
+
+  if (!response.ok) {
+    throw new Error("upload failed");
+  }
+
+  const data = (await response.json()) as {
+    attachment: {
+      tempId: string;
+      name: string;
+      type: string;
+      size: number;
+    };
+  };
+
+  return {
+    tempId: data.attachment.tempId,
+    name: data.attachment.name,
+    type: data.attachment.type || getFileExtension(data.attachment.name),
+    size: data.attachment.size,
+  };
+}

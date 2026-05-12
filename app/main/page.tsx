@@ -1,0 +1,726 @@
+import Link from "next/link";
+import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
+import AppSidebar from "@/components/app-sidebar";
+import UserAvatar from "@/components/user-avatar";
+import { prisma } from "@/lib/db";
+import { verifySessionToken } from "@/lib/session";
+import {
+  CalendarDays,
+  ChevronLeft,
+  ChevronRight,
+  ClipboardList,
+  Download,
+  Edit3,
+  Eye,
+  FileText,
+  LogOut,
+} from "lucide-react";
+
+type MainPageProps = {
+  searchParams?: Promise<Record<string, string | string[] | undefined>>;
+};
+
+type CreatedAttachment = {
+  jr_attach_id: bigint;
+  jr_attach_org_name: string;
+  jr_attach_type: string | null;
+  jr_attach_size: bigint;
+};
+
+type JrCalendarItem = {
+  jr_req_id: string;
+  jr_req_no: string;
+  jr_req_date: string;
+  jr_req_status: string;
+  jr_status_name: string;
+  jr_status_color: string | null;
+  jr_req_work_type: string | null;
+  jr_req_mc_code: string | null;
+  jr_req_emp_name: string | null;
+};
+
+type DraftTaskItem = {
+  jr_draft_id: string;
+  jr_draft_date: string;
+  jr_draft_data: string;
+};
+
+type DailyTaskItem =
+  | ({ kind: "draft" } & DraftTaskItem & {
+      title: string;
+      workType: string;
+      machineCode: string;
+      requesterName: string;
+    })
+  | ({ kind: "jr" } & JrCalendarItem);
+
+const dayNames = ["อา.", "จ.", "อ.", "พ.", "พฤ.", "ศ.", "ส."];
+const monthNames = [
+  "มกราคม",
+  "กุมภาพันธ์",
+  "มีนาคม",
+  "เมษายน",
+  "พฤษภาคม",
+  "มิถุนายน",
+  "กรกฎาคม",
+  "สิงหาคม",
+  "กันยายน",
+  "ตุลาคม",
+  "พฤศจิกายน",
+  "ธันวาคม",
+];
+
+export default async function MainPage({ searchParams }: MainPageProps) {
+  const cookieStore = await cookies();
+  const token = cookieStore.get("session")?.value;
+
+  if (!token) redirect("/login");
+
+  const user = await verifySessionToken(token);
+  const params = (await searchParams) ?? {};
+  const createdJrNo = getValue(params.createdJrNo);
+  const currentDate = getBangkokDateKey();
+  const calendarMonth = normalizeMonth(getValue(params.month), createdJrNo, currentDate);
+  const selectedDate = normalizeDate(
+    getValue(params.selectedDate),
+    createdJrNo,
+    calendarMonth,
+    currentDate,
+  );
+  const monthInfo = getMonthInfo(calendarMonth);
+  const [calendarItems, draftTasks, createdAttachments] = await Promise.all([
+    getCalendarItems(
+      monthInfo.startDate,
+      monthInfo.endDate,
+      user.id,
+    ),
+    getDraftTasks(selectedDate, user.id),
+    createdJrNo
+      ? getCreatedAttachments(createdJrNo, user.id, user.companyCode)
+      : Promise.resolve([]),
+  ]);
+  const itemsByDate = groupByDate(calendarItems);
+  const selectedItems = itemsByDate.get(selectedDate) ?? [];
+  const selectedTasks: DailyTaskItem[] = [
+    ...draftTasks.map((draft) => {
+      const data = parseDraftTaskData(draft.jr_draft_data);
+
+      return {
+        kind: "draft" as const,
+        ...draft,
+        title: "Draft JR",
+        workType: data.workType || "ยังไม่เลือกประเภทงาน",
+        machineCode: data.machineCode || "-",
+        requesterName: data.requesterName || (user.name as string) || "-",
+      };
+    }),
+    ...selectedItems.map((item) => ({ kind: "jr" as const, ...item })),
+  ];
+  const previousMonth = shiftMonth(calendarMonth, -1);
+  const nextMonth = shiftMonth(calendarMonth, 1);
+
+  return (
+    <main className="min-h-screen bg-[#0f1115] flex">
+      <AppSidebar active="home" />
+
+      <section className="flex-1 bg-[#f4f4f5] p-8">
+        <header className="mb-6 flex items-center justify-between rounded-xl border border-slate-200 bg-[#181b22] p-5 shadow-xl">
+          <div>
+            <h1 className="text-2xl font-bold text-white">JR Online</h1>
+            <p className="text-slate-400 text-sm">Job Request Management</p>
+          </div>
+
+          <div className="flex items-center gap-4">
+            <UserAvatar
+              name={user.name as string}
+              username={user.username as string}
+            />
+
+            <div className="text-right text-sm">
+              <p className="font-semibold text-white">
+                {user.username as string}
+              </p>
+              <p className="text-slate-400 text-xs">{user.name as string}</p>
+            </div>
+
+            <form action="/api/logout" method="post">
+              <button className="flex items-center gap-2 rounded-md bg-[#7f1d1d] px-4 py-2 text-sm text-white shadow-md hover:bg-[#991b1b]">
+                <LogOut size={16} />
+                Logout
+              </button>
+            </form>
+          </div>
+        </header>
+
+        {createdJrNo ? (
+          <section className="mb-6 rounded-xl border border-green-200 bg-green-50 px-5 py-4 text-sm text-green-800 shadow-sm">
+            <div className="font-semibold">
+              บันทึก JR เรียบร้อยแล้ว เลขที่เอกสาร: {createdJrNo}
+            </div>
+            {createdAttachments.length > 0 ? (
+              <div className="mt-3 rounded-md border border-green-200 bg-white/70 p-3">
+                <div className="mb-2 text-xs font-bold uppercase tracking-[0.14em] text-green-700">
+                  ไฟล์แนบที่บันทึกแล้ว
+                </div>
+                <div className="space-y-2">
+                  {createdAttachments.map((attachment) => (
+                    <div
+                      key={attachment.jr_attach_id.toString()}
+                      className="grid gap-2 rounded-md border border-green-100 bg-white px-3 py-2 sm:grid-cols-[1fr_92px_92px]"
+                    >
+                      <div className="min-w-0">
+                        <div className="truncate font-semibold text-[#111827]">
+                          {attachment.jr_attach_org_name}
+                        </div>
+                        <div className="text-xs text-slate-500">
+                          {attachment.jr_attach_type ||
+                            "application/octet-stream"}{" "}
+                          / {formatFileSize(attachment.jr_attach_size)}
+                        </div>
+                      </div>
+                      <a
+                        href={`/api/attachments/${attachment.jr_attach_id.toString()}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="flex h-8 items-center justify-center gap-1 rounded-md bg-[#111827] text-xs font-semibold text-white hover:bg-black"
+                      >
+                        <Eye size={14} />
+                        ดู
+                      </a>
+                      <a
+                        href={`/api/attachments/${attachment.jr_attach_id.toString()}?download=1`}
+                        className="flex h-8 items-center justify-center gap-1 rounded-md bg-[#7f1d1d] text-xs font-semibold text-white hover:bg-[#991b1b]"
+                      >
+                        <Download size={14} />
+                        โหลด
+                      </a>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+          </section>
+        ) : null}
+
+        <section className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
+          <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+            <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
+              <div>
+                <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-[0.18em] text-[#7f1d1d]">
+                  <CalendarDays size={16} />
+                  JR Calendar
+                </div>
+                <h2 className="mt-1 text-3xl font-bold text-[#111827]">
+                  {monthNames[monthInfo.month - 1]} {monthInfo.year}
+                </h2>
+                <p className="mt-1 text-sm text-slate-500">
+                  มุมมองเอกสาร JR แบบปฏิทิน กดวันที่เพื่อดูรายละเอียด
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2 rounded-full border border-slate-200 bg-slate-50 p-1">
+                <Link
+                  href={`/main?month=${previousMonth}`}
+                  className="flex h-10 w-10 items-center justify-center rounded-full text-[#111827] hover:bg-white hover:shadow-sm"
+                  aria-label="เดือนก่อนหน้า"
+                >
+                  <ChevronLeft size={18} />
+                </Link>
+                <Link
+                  href={`/main?month=${getBangkokMonthKey()}&selectedDate=${currentDate}`}
+                  className="rounded-full bg-white px-5 py-2 text-sm font-semibold text-[#111827] shadow-sm hover:bg-[#111827] hover:text-white"
+                >
+                  วันนี้
+                </Link>
+                <Link
+                  href={`/main?month=${nextMonth}`}
+                  className="flex h-10 w-10 items-center justify-center rounded-full text-[#111827] hover:bg-white hover:shadow-sm"
+                  aria-label="เดือนถัดไป"
+                >
+                  <ChevronRight size={18} />
+                </Link>
+              </div>
+            </div>
+
+            <div className="mb-2 grid grid-cols-7 gap-2">
+              {dayNames.map((day) => (
+                <div
+                  key={day}
+                  className="px-2 py-2 text-center text-xs font-bold uppercase tracking-[0.12em] text-slate-400"
+                >
+                  {day}
+                </div>
+              ))}
+            </div>
+
+            <div className="grid grid-cols-7 gap-2">
+              {monthInfo.cells.map((cell) => {
+                const dayItems = cell.dateKey
+                  ? itemsByDate.get(cell.dateKey) ?? []
+                  : [];
+                const isSelected = cell.dateKey === selectedDate;
+                const isToday = cell.dateKey === currentDate;
+
+                return cell.dateKey ? (
+                  <Link
+                    key={cell.key}
+                    href={`/main?month=${calendarMonth}&selectedDate=${cell.dateKey}`}
+                    className={[
+                      "group min-h-[148px] rounded-2xl border p-3 text-left transition",
+                      "border-slate-200 bg-[#fbfbfc] hover:-translate-y-0.5 hover:border-[#7f1d1d]/40 hover:bg-white hover:shadow-md",
+                      isSelected
+                        ? "border-[#7f1d1d] bg-white shadow-lg shadow-red-950/10"
+                        : "",
+                      isToday ? "bg-red-50/60" : "",
+                    ].join(" ")}
+                  >
+                    <div className="mb-3 flex items-center justify-between gap-2">
+                      <span
+                        className={[
+                          "flex h-7 w-7 items-center justify-center rounded-full text-sm font-bold",
+                          isToday
+                            ? "bg-[#7f1d1d] text-white"
+                            : "text-[#111827]",
+                        ].join(" ")}
+                      >
+                        {cell.day}
+                      </span>
+                      {dayItems.length > 0 ? (
+                        <span className="rounded-full bg-white px-2 py-0.5 text-[11px] font-bold text-[#7f1d1d] shadow-sm ring-1 ring-red-100">
+                          {dayItems.length} JR
+                        </span>
+                      ) : null}
+                    </div>
+                    <div className="space-y-1.5">
+                      {dayItems.slice(0, 3).map((item) => (
+                        <div
+                          key={item.jr_req_id}
+                          className={[
+                            "rounded-lg border px-2.5 py-1.5 shadow-sm",
+                            getEventClass(item.jr_status_color),
+                          ].join(" ")}
+                        >
+                          <div className="truncate text-[11px] font-bold">
+                            {item.jr_req_no}
+                          </div>
+                          <div className="mt-0.5 flex items-center gap-1.5 truncate text-[10px] opacity-80">
+                            <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-current" />
+                            <span className="truncate">
+                              {item.jr_req_work_type || item.jr_status_name}
+                            </span>
+                          </div>
+                        </div>
+                      ))}
+                      {dayItems.length > 3 ? (
+                        <div className="rounded-lg bg-white/80 px-2 py-1 text-[11px] font-semibold text-[#7f1d1d] ring-1 ring-slate-100">
+                          +{dayItems.length - 3} รายการ
+                        </div>
+                      ) : null}
+                    </div>
+                  </Link>
+                ) : (
+                  <div
+                    key={cell.key}
+                    className="min-h-[148px] rounded-2xl border border-dashed border-slate-100 bg-slate-50/70"
+                  />
+                );
+              })}
+            </div>
+          </div>
+
+          <aside className="rounded-2xl border border-slate-200 bg-[#181b22] p-5 text-white shadow-sm">
+            <div className="mb-4">
+              <div className="text-xs font-bold uppercase tracking-[0.16em] text-red-300">
+                Daily Agenda
+              </div>
+              <h3 className="mt-1 text-xl font-bold text-white">
+                {formatThaiDate(selectedDate)}
+              </h3>
+              <p className="mt-1 text-sm text-slate-400">
+                ทั้งหมด {selectedTasks.length} รายการ
+              </p>
+            </div>
+
+            {selectedTasks.length > 0 ? (
+              <div className="space-y-3">
+                {selectedTasks.map((item) => (
+                  <article
+                    key={item.kind === "draft" ? item.jr_draft_id : item.jr_req_id}
+                    className="rounded-xl border border-white/10 bg-white/[0.06] p-4"
+                  >
+                    <div className="mb-3 flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="truncate text-base font-bold text-white">
+                          {item.kind === "draft" ? item.title : item.jr_req_no}
+                        </div>
+                        <div className="mt-1 flex items-center gap-2 text-xs text-slate-400">
+                          {item.kind === "draft" ? (
+                            <ClipboardList size={13} />
+                          ) : (
+                            <FileText size={13} />
+                          )}
+                          {item.kind === "draft"
+                            ? item.workType
+                            : item.jr_req_work_type || "-"}
+                        </div>
+                      </div>
+                      <span
+                        className={[
+                          "shrink-0 rounded-full px-2.5 py-1 text-xs font-bold",
+                          item.kind === "draft"
+                            ? "bg-amber-100 text-amber-800"
+                            : getStatusClass(item.jr_status_color),
+                        ].join(" ")}
+                      >
+                        {item.kind === "draft" ? "Draft" : item.jr_status_name}
+                      </span>
+                    </div>
+
+                    <dl className="space-y-2 text-sm">
+                      <div className="flex justify-between gap-3">
+                        <dt className="text-slate-400">รหัสเครื่องจักร</dt>
+                        <dd className="text-right font-semibold text-white">
+                          {item.kind === "draft"
+                            ? item.machineCode
+                            : item.jr_req_mc_code || "-"}
+                        </dd>
+                      </div>
+                      <div className="flex justify-between gap-3">
+                        <dt className="text-slate-400">ผู้แจ้งงาน</dt>
+                        <dd className="text-right font-semibold text-white">
+                          {item.kind === "draft"
+                            ? item.requesterName
+                            : item.jr_req_emp_name || "-"}
+                        </dd>
+                      </div>
+                    </dl>
+
+                    <div className="mt-4">
+                      <Link
+                        href={getTaskHref(item, selectedDate)}
+                        className={[
+                          "flex h-9 items-center justify-center gap-2 rounded-md text-xs font-bold shadow-sm",
+                          item.kind === "draft"
+                            ? "bg-white text-[#111827] hover:bg-slate-100"
+                            : "bg-[#7f1d1d] text-white hover:bg-[#991b1b]",
+                        ].join(" ")}
+                      >
+                        {item.kind === "draft" ? (
+                          <>
+                            <ClipboardList size={14} />
+                            ไป My JR
+                          </>
+                        ) : item.jr_req_status === "REVISE" ? (
+                          <>
+                            <Edit3 size={14} />
+                            Edit JR
+                          </>
+                        ) : (
+                          <>
+                            <Eye size={14} />
+                            Preview JR
+                          </>
+                        )}
+                      </Link>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            ) : (
+              <div className="rounded-xl border border-dashed border-white/15 bg-white/[0.04] px-4 py-8 text-center">
+                <FileText className="mx-auto mb-3 text-slate-500" size={34} />
+                <div className="font-semibold text-white">
+                  ยังไม่มี JR ในวันนี้
+                </div>
+                <p className="mt-1 text-sm text-slate-400">
+                  เมื่อมีการบันทึก JR รายการจะมาแสดงในช่องวันที่นี้
+                </p>
+              </div>
+            )}
+          </aside>
+        </section>
+      </section>
+    </main>
+  );
+}
+
+function getTaskHref(item: DailyTaskItem, selectedDate: string) {
+  if (item.kind === "draft") {
+    return `/my-jr?month=${selectedDate.slice(0, 7)}&scope=mine`;
+  }
+
+  if (item.jr_req_status === "REVISE") {
+    return `/create-jr?jrId=${encodeURIComponent(item.jr_req_id)}`;
+  }
+
+  return `/preview-jr?jrId=${encodeURIComponent(item.jr_req_id)}`;
+}
+
+async function getCalendarItems(
+  startDate: string,
+  endDate: string,
+  userId: string,
+) {
+  return await prisma.$queryRaw<JrCalendarItem[]>`
+    SELECT
+      CONVERT(varchar(30), r.jr_req_id) AS jr_req_id,
+      r.jr_req_no,
+      CONVERT(varchar(10), r.jr_req_cr_dt, 23) AS jr_req_date,
+      r.jr_req_status,
+      COALESCE(s.jr_status_name, r.jr_req_status) AS jr_status_name,
+      s.jr_status_color,
+      r.jr_req_work_type,
+      r.jr_req_mc_code,
+      r.jr_req_emp_name
+    FROM dbo.jr_req r
+    LEFT JOIN dbo.jr_status s
+      ON s.jr_status_code = r.jr_req_status
+    WHERE r.jr_req_cr_dt >= ${startDate}
+      AND r.jr_req_cr_dt < ${endDate}
+      AND (
+        ${userId} = 'LOCAL-ADMIN'
+        OR r.jr_req_emp_no = ${userId}
+      )
+    ORDER BY r.jr_req_cr_dt DESC, r.jr_req_id DESC
+  `;
+}
+
+async function getCreatedAttachments(
+  jrNo: string,
+  userId: string,
+  companyCode: string | null,
+) {
+  return await prisma.$queryRaw<CreatedAttachment[]>`
+    SELECT
+      a.jr_attach_id,
+      a.jr_attach_org_name,
+      a.jr_attach_type,
+      a.jr_attach_size
+    FROM dbo.jr_attach a
+    JOIN dbo.jr_req r ON r.jr_req_id = a.jr_attach_req_id
+    WHERE r.jr_req_no = ${jrNo}
+      AND (
+        ${userId} = 'LOCAL-ADMIN'
+        OR r.jr_req_emp_no = ${userId}
+        OR r.jr_req_com_code = ${companyCode}
+        OR EXISTS (
+          SELECT 1
+          FROM dbo.jr_appr ap
+          WHERE ap.jr_appr_req_id = r.jr_req_id
+            AND ap.jr_appr_emp_no = ${userId}
+        )
+      )
+    ORDER BY a.jr_attach_id ASC
+  `;
+}
+
+async function getDraftTasks(selectedDate: string, userId: string) {
+  return await prisma.$queryRaw<DraftTaskItem[]>`
+    SELECT
+      jr_draft_id,
+      CONVERT(varchar(10), jr_draft_upd_dt, 23) AS jr_draft_date,
+      jr_draft_data
+    FROM dbo.jr_draft
+    WHERE jr_draft_status = ${"ACTIVE"}
+      AND jr_draft_upd_dt >= ${selectedDate}
+      AND jr_draft_upd_dt < DATEADD(day, 1, CONVERT(date, ${selectedDate}))
+      AND (
+        jr_draft_emp_no = ${userId}
+        OR ${userId} = 'LOCAL-ADMIN'
+      )
+    ORDER BY jr_draft_upd_dt DESC
+  `;
+}
+
+function getMonthInfo(monthKey: string) {
+  const [yearText, monthText] = monthKey.split("-");
+  const year = Number(yearText);
+  const month = Number(monthText);
+  const firstDay = new Date(year, month - 1, 1);
+  const daysInMonth = new Date(year, month, 0).getDate();
+  const leadingCells = firstDay.getDay();
+  const totalCells = Math.ceil((leadingCells + daysInMonth) / 7) * 7;
+  const cells = Array.from({ length: totalCells }, (_, index) => {
+    const day = index - leadingCells + 1;
+
+    if (day < 1 || day > daysInMonth) {
+      return {
+        key: `blank-${index}`,
+        dateKey: "",
+        day: "",
+      };
+    }
+
+    return {
+      key: `${monthKey}-${pad2(day)}`,
+      dateKey: `${monthKey}-${pad2(day)}`,
+      day: day.toString(),
+    };
+  });
+
+  return {
+    year,
+    month,
+    startDate: `${monthKey}-01`,
+    endDate: shiftMonth(monthKey, 1) + "-01",
+    cells,
+  };
+}
+
+function parseDraftTaskData(value: string) {
+  try {
+    const data = JSON.parse(value) as Partial<{
+      workType: string;
+      machineCode: string;
+      requesterName: string;
+    }>;
+
+    return {
+      workType: data.workType ?? "",
+      machineCode: data.machineCode ?? "",
+      requesterName: data.requesterName ?? "",
+    };
+  } catch {
+    return {
+      workType: "",
+      machineCode: "",
+      requesterName: "",
+    };
+  }
+}
+
+function groupByDate(items: JrCalendarItem[]) {
+  const map = new Map<string, JrCalendarItem[]>();
+
+  for (const item of items) {
+    const list = map.get(item.jr_req_date) ?? [];
+    list.push(item);
+    map.set(item.jr_req_date, list);
+  }
+
+  return map;
+}
+
+function normalizeMonth(value: string, createdJrNo: string, currentDate: string) {
+  if (/^\d{4}-\d{2}$/.test(value)) {
+    return value;
+  }
+
+  if (/^\d{4}-\d{2}-\d{2}-\d{3}$/.test(createdJrNo)) {
+    return createdJrNo.slice(0, 7);
+  }
+
+  return currentDate.slice(0, 7);
+}
+
+function normalizeDate(
+  value: string,
+  createdJrNo: string,
+  monthKey: string,
+  currentDate: string,
+) {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    return value;
+  }
+
+  if (/^\d{4}-\d{2}-\d{2}-\d{3}$/.test(createdJrNo)) {
+    return createdJrNo.slice(0, 10);
+  }
+
+  if (currentDate.startsWith(monthKey)) {
+    return currentDate;
+  }
+
+  return `${monthKey}-01`;
+}
+
+function shiftMonth(monthKey: string, offset: number) {
+  const [yearText, monthText] = monthKey.split("-");
+  const date = new Date(Number(yearText), Number(monthText) - 1 + offset, 1);
+
+  return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}`;
+}
+
+function getBangkokDateKey() {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Bangkok",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date());
+  const year = parts.find((part) => part.type === "year")?.value ?? "2026";
+  const month = parts.find((part) => part.type === "month")?.value ?? "01";
+  const day = parts.find((part) => part.type === "day")?.value ?? "01";
+
+  return `${year}-${month}-${day}`;
+}
+
+function getBangkokMonthKey() {
+  return getBangkokDateKey().slice(0, 7);
+}
+
+function formatThaiDate(dateKey: string) {
+  const [yearText, monthText, dayText] = dateKey.split("-");
+  const monthIndex = Number(monthText) - 1;
+
+  return `${Number(dayText)} ${monthNames[monthIndex]} ${Number(yearText) + 543}`;
+}
+
+function getStatusClass(color: string | null) {
+  switch (color) {
+    case "green":
+      return "bg-green-100 text-green-800";
+    case "red":
+      return "bg-red-100 text-red-800";
+    case "blue":
+      return "bg-blue-100 text-blue-800";
+    case "amber":
+    case "yellow":
+      return "bg-amber-100 text-amber-800";
+    case "purple":
+      return "bg-purple-100 text-purple-800";
+    default:
+      return "bg-slate-200 text-slate-800";
+  }
+}
+
+function getEventClass(color: string | null) {
+  switch (color) {
+    case "green":
+      return "border-green-200 bg-green-50 text-green-900";
+    case "red":
+      return "border-red-200 bg-red-50 text-red-900";
+    case "blue":
+      return "border-blue-200 bg-blue-50 text-blue-900";
+    case "amber":
+    case "yellow":
+      return "border-amber-200 bg-amber-50 text-amber-900";
+    case "purple":
+      return "border-purple-200 bg-purple-50 text-purple-900";
+    default:
+      return "border-slate-200 bg-white text-slate-900";
+  }
+}
+
+function formatFileSize(size: bigint) {
+  const value = Number(size);
+
+  if (value < 1024 * 1024) {
+    return `${(value / 1024).toFixed(1)} KB`;
+  }
+
+  return `${(value / 1024 / 1024).toFixed(1)} MB`;
+}
+
+function getValue(value: string | string[] | undefined) {
+  if (Array.isArray(value)) {
+    return value[0] ?? "";
+  }
+
+  return value ?? "";
+}
+
+function pad2(value: number) {
+  return value.toString().padStart(2, "0");
+}

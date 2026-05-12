@@ -1,0 +1,609 @@
+import { formatJrNo, getBangkokDateKey } from "@/lib/jr-number";
+import { prisma } from "@/lib/db";
+import type { SessionUser } from "@/lib/session";
+import { moveTempAttachmentToJr } from "@/lib/attachments";
+
+export type JrRequestInput = {
+  requesterId: string;
+  requesterName: string;
+  requesterDepartment: string;
+  requesterCostCenter: string;
+  machineCode: string;
+  requestDate: string;
+  accountingCostType: string;
+  budgetNo: string;
+  costElement: string;
+  costElementName: string;
+  workType: string;
+  approvers: string;
+  ranking: string;
+  workDetail: string;
+  operationStatus: string;
+  attachmentTempIds: string;
+};
+
+type JrNoRow = {
+  next_no: number;
+};
+
+type InsertedJrRow = {
+  jr_req_id: bigint;
+  jr_req_no: string;
+};
+
+type RevisableJrRow = {
+  jr_req_id: string;
+  jr_req_no: string;
+  jr_req_need_dt: string | null;
+  jr_req_emp_no: string | null;
+  jr_req_emp_name: string | null;
+  jr_req_dept: string | null;
+  jr_req_cc: string | null;
+  jr_req_mc_code: string | null;
+  jr_req_cost_type: string | null;
+  jr_req_work_type: string | null;
+  jr_req_rank: string | null;
+  jr_req_budget_no: string | null;
+  jr_req_ac_code: string | null;
+  jr_req_ac_name: string | null;
+  jr_req_detail: string | null;
+  jr_req_op_status: string | null;
+  jr_req_status: string | null;
+};
+
+type RevisableApproverRow = {
+  jr_appr_seq: number;
+  jr_appr_emp_no: string | null;
+  jr_appr_name: string | null;
+};
+
+type AttachmentNameRow = {
+  jr_attach_org_name: string | null;
+};
+
+export async function createJrRequest(input: JrRequestInput, user: SessionUser) {
+  const missingFields = validateJrRequestInput(input);
+
+  if (missingFields.length > 0) {
+    throw new JrRequestValidationError(missingFields);
+  }
+
+  const dateKey = getBangkokDateKey();
+
+  return await prisma.$transaction(async (tx) => {
+    const nextRows = await tx.$queryRaw<JrNoRow[]>`
+      SELECT
+        ISNULL(MAX(TRY_CONVERT(int, RIGHT(jr_req_no, 3))), 0) + 1 AS next_no
+      FROM dbo.jr_req WITH (UPDLOCK, HOLDLOCK)
+      WHERE jr_req_no LIKE ${`${dateKey}-%`}
+    `;
+    const nextNo = nextRows[0]?.next_no ?? 1;
+    const jrNo = formatJrNo(dateKey, nextNo);
+
+    const insertedRows = await tx.$queryRaw<InsertedJrRow[]>`
+      INSERT INTO dbo.jr_req (
+        jr_req_no,
+        jr_req_rev,
+        jr_req_dt,
+        jr_req_need_dt,
+        jr_req_emp_no,
+        jr_req_emp_name,
+        jr_req_dept,
+        jr_req_cc,
+        jr_req_com_code,
+        jr_req_mc_code,
+        jr_req_cost_type,
+        jr_req_work_type,
+        jr_req_rank,
+        jr_req_budget_no,
+        jr_req_ac_code,
+        jr_req_ac_name,
+        jr_req_detail,
+        jr_req_op_status,
+        jr_req_status,
+        jr_req_cr_by,
+        jr_req_cr_dt,
+        jr_req_upd_by,
+        jr_req_upd_dt
+      )
+      OUTPUT inserted.jr_req_id, inserted.jr_req_no
+      VALUES (
+        ${jrNo},
+        0,
+        SYSDATETIME(),
+        ${input.requestDate || null},
+        ${input.requesterId || user.id},
+        ${input.requesterName || user.name},
+        ${input.requesterDepartment || null},
+        ${input.requesterCostCenter || null},
+        ${user.companyCode},
+        ${input.machineCode || null},
+        ${input.accountingCostType || null},
+        ${input.workType || null},
+        ${input.ranking || null},
+        ${input.budgetNo || null},
+        ${input.costElement || null},
+        ${input.costElementName || null},
+        ${input.workDetail || null},
+        ${input.operationStatus || null},
+        ${"WAIT_APPROVE"},
+        ${user.id},
+        SYSDATETIME(),
+        ${user.id},
+        SYSDATETIME()
+      )
+    `;
+    const jrReqId = insertedRows[0]?.jr_req_id;
+
+    if (jrReqId) {
+      const approvers = parseApprovers(input.approvers);
+
+      for (const approver of approvers) {
+        await tx.$executeRaw`
+          INSERT INTO dbo.jr_appr (
+            jr_appr_req_id,
+            jr_appr_seq,
+            jr_appr_emp_no,
+            jr_appr_name,
+            jr_appr_pos,
+            jr_appr_status,
+            jr_appr_dt,
+            jr_appr_remark,
+            jr_appr_cr_by,
+            jr_appr_cr_dt,
+            jr_appr_upd_by,
+            jr_appr_upd_dt
+          )
+          VALUES (
+            ${jrReqId},
+            ${approver.seq},
+            ${approver.empNo},
+            ${approver.name},
+            ${null},
+            ${"WAIT"},
+            ${null},
+            ${null},
+            ${user.id},
+            SYSDATETIME(),
+            ${user.id},
+            SYSDATETIME()
+          )
+        `;
+      }
+
+      const tempAttachmentIds = parseTempAttachmentIds(input.attachmentTempIds);
+
+      for (const tempId of tempAttachmentIds) {
+        const attachment = await moveTempAttachmentToJr(tempId, jrNo);
+
+        await tx.$executeRaw`
+          INSERT INTO dbo.jr_attach (
+            jr_attach_req_id,
+            jr_attach_name,
+            jr_attach_org_name,
+            jr_attach_path,
+            jr_attach_type,
+            jr_attach_size,
+            jr_attach_by,
+            jr_attach_dt
+          )
+          VALUES (
+            ${jrReqId},
+            ${attachment.storedName},
+            ${attachment.originalName},
+            ${attachment.filePath},
+            ${attachment.mimeType},
+            ${attachment.fileSize},
+            ${user.id},
+            SYSDATETIME()
+          )
+        `;
+      }
+
+      await tx.$executeRaw`
+        INSERT INTO dbo.jr_log (
+          jr_log_req_id,
+          jr_log_action,
+          jr_log_from,
+          jr_log_to,
+          jr_log_by,
+          jr_log_dt,
+          jr_log_remark
+        )
+        VALUES (
+          ${jrReqId},
+          ${"SUBMIT"},
+          ${"DRAFT"},
+          ${"WAIT_APPROVE"},
+          ${user.id},
+          SYSDATETIME(),
+          ${`Create JR ${jrNo} and submit for approval`}
+        )
+      `;
+    }
+
+    return {
+      id: insertedRows[0]?.jr_req_id.toString() ?? "",
+      jrNo: insertedRows[0]?.jr_req_no ?? jrNo,
+    };
+  });
+}
+
+export async function getRevisableJrRequest(jrId: string, user: SessionUser) {
+  const rows = await prisma.$queryRaw<RevisableJrRow[]>`
+    SELECT TOP (1)
+      CONVERT(varchar(30), jr_req_id) AS jr_req_id,
+      jr_req_no,
+      CONVERT(varchar(10), jr_req_need_dt, 23) AS jr_req_need_dt,
+      jr_req_emp_no,
+      jr_req_emp_name,
+      jr_req_dept,
+      jr_req_cc,
+      jr_req_mc_code,
+      jr_req_cost_type,
+      jr_req_work_type,
+      jr_req_rank,
+      jr_req_budget_no,
+      jr_req_ac_code,
+      jr_req_ac_name,
+      jr_req_detail,
+      jr_req_op_status,
+      jr_req_status
+    FROM dbo.jr_req
+    WHERE jr_req_id = ${jrId}
+      AND jr_req_status = ${"REVISE"}
+      AND (
+        jr_req_emp_no = ${user.id}
+        OR ${user.id} = 'LOCAL-ADMIN'
+      )
+  `;
+  const jr = rows[0];
+
+  if (!jr) return null;
+
+  const [approvers, attachments] = await Promise.all([
+    prisma.$queryRaw<RevisableApproverRow[]>`
+      SELECT
+        jr_appr_seq,
+        jr_appr_emp_no,
+        jr_appr_name
+      FROM dbo.jr_appr
+      WHERE jr_appr_req_id = ${jrId}
+      ORDER BY jr_appr_seq ASC
+    `,
+    prisma.$queryRaw<AttachmentNameRow[]>`
+      SELECT jr_attach_org_name
+      FROM dbo.jr_attach
+      WHERE jr_attach_req_id = ${jrId}
+      ORDER BY jr_attach_id ASC
+    `,
+  ]);
+
+  return {
+    jrId: jr.jr_req_id,
+    jrNo: jr.jr_req_no,
+    data: {
+      requesterId: jr.jr_req_emp_no || "",
+      requesterName: jr.jr_req_emp_name || "",
+      requesterDepartment: jr.jr_req_dept || "",
+      requesterCostCenter: jr.jr_req_cc || "",
+      machineCode: jr.jr_req_mc_code || "",
+      requestDate: jr.jr_req_need_dt || "",
+      accountingCostType: jr.jr_req_cost_type || "",
+      budgetNo: jr.jr_req_budget_no || "",
+      costElement: jr.jr_req_ac_code || "",
+      costElementName: jr.jr_req_ac_name || "",
+      workType: jr.jr_req_work_type || "",
+      approvers: approvers
+        .map((approver) =>
+          `${approver.jr_appr_emp_no || ""} ${approver.jr_appr_name || ""}`.trim(),
+        )
+        .filter(Boolean)
+        .join(", "),
+      ranking: jr.jr_req_rank || "",
+      workDetail: jr.jr_req_detail || "",
+      operationStatus: jr.jr_req_op_status || "",
+      attachmentTempIds: "",
+      attachmentNames: attachments
+        .map((attachment) => attachment.jr_attach_org_name || "")
+        .filter(Boolean)
+        .join(", "),
+      attachmentCount: attachments.length.toString(),
+      attachmentMeta: "",
+      jrNo: jr.jr_req_no,
+    },
+  };
+}
+
+export async function resubmitRevisedJrRequest(
+  jrId: string,
+  input: JrRequestInput,
+  user: SessionUser,
+) {
+  const missingFields = validateJrRequestInput(input);
+
+  if (missingFields.length > 0) {
+    throw new JrRequestValidationError(missingFields);
+  }
+
+  return await prisma.$transaction(async (tx) => {
+    const existingRows = await tx.$queryRaw<InsertedJrRow[]>`
+      SELECT TOP (1)
+        jr_req_id,
+        jr_req_no
+      FROM dbo.jr_req WITH (UPDLOCK, HOLDLOCK)
+      WHERE jr_req_id = ${jrId}
+        AND jr_req_status = ${"REVISE"}
+        AND (
+          jr_req_emp_no = ${user.id}
+          OR ${user.id} = 'LOCAL-ADMIN'
+        )
+    `;
+    const existing = existingRows[0];
+
+    if (!existing) {
+      throw new JrRequestValidationError(["JR ไม่อยู่ในสถานะ Revise หรือไม่มีสิทธิ์แก้ไข"]);
+    }
+
+    await tx.$executeRaw`
+      UPDATE dbo.jr_req
+      SET jr_req_rev = ISNULL(jr_req_rev, 0) + 1,
+          jr_req_need_dt = ${input.requestDate || null},
+          jr_req_emp_no = ${input.requesterId || user.id},
+          jr_req_emp_name = ${input.requesterName || user.name},
+          jr_req_dept = ${input.requesterDepartment || null},
+          jr_req_cc = ${input.requesterCostCenter || null},
+          jr_req_com_code = ${user.companyCode},
+          jr_req_mc_code = ${input.machineCode || null},
+          jr_req_cost_type = ${input.accountingCostType || null},
+          jr_req_work_type = ${input.workType || null},
+          jr_req_rank = ${input.ranking || null},
+          jr_req_budget_no = ${input.budgetNo || null},
+          jr_req_ac_code = ${input.costElement || null},
+          jr_req_ac_name = ${input.costElementName || null},
+          jr_req_detail = ${input.workDetail || null},
+          jr_req_op_status = ${input.operationStatus || null},
+          jr_req_status = ${"WAIT_APPROVE"},
+          jr_req_upd_by = ${user.id},
+          jr_req_upd_dt = SYSDATETIME()
+      WHERE jr_req_id = ${jrId}
+    `;
+
+    await tx.$executeRaw`
+      DELETE FROM dbo.jr_appr_token
+      WHERE jr_tok_req_id = ${jrId}
+    `;
+
+    await tx.$executeRaw`
+      DELETE FROM dbo.jr_appr
+      WHERE jr_appr_req_id = ${jrId}
+    `;
+
+    const approvers = parseApprovers(input.approvers);
+
+    for (const approver of approvers) {
+      await tx.$executeRaw`
+        INSERT INTO dbo.jr_appr (
+          jr_appr_req_id,
+          jr_appr_seq,
+          jr_appr_emp_no,
+          jr_appr_name,
+          jr_appr_pos,
+          jr_appr_status,
+          jr_appr_dt,
+          jr_appr_remark,
+          jr_appr_cr_by,
+          jr_appr_cr_dt,
+          jr_appr_upd_by,
+          jr_appr_upd_dt
+        )
+        VALUES (
+          ${jrId},
+          ${approver.seq},
+          ${approver.empNo},
+          ${approver.name},
+          ${null},
+          ${"WAIT"},
+          ${null},
+          ${null},
+          ${user.id},
+          SYSDATETIME(),
+          ${user.id},
+          SYSDATETIME()
+        )
+      `;
+    }
+
+    const tempAttachmentIds = parseTempAttachmentIds(input.attachmentTempIds);
+
+    for (const tempId of tempAttachmentIds) {
+      const attachment = await moveTempAttachmentToJr(tempId, existing.jr_req_no);
+
+      await tx.$executeRaw`
+        INSERT INTO dbo.jr_attach (
+          jr_attach_req_id,
+          jr_attach_name,
+          jr_attach_org_name,
+          jr_attach_path,
+          jr_attach_type,
+          jr_attach_size,
+          jr_attach_by,
+          jr_attach_dt
+        )
+        VALUES (
+          ${jrId},
+          ${attachment.storedName},
+          ${attachment.originalName},
+          ${attachment.filePath},
+          ${attachment.mimeType},
+          ${attachment.fileSize},
+          ${user.id},
+          SYSDATETIME()
+        )
+      `;
+    }
+
+    await tx.$executeRaw`
+      INSERT INTO dbo.jr_log (
+        jr_log_req_id,
+        jr_log_action,
+        jr_log_from,
+        jr_log_to,
+        jr_log_by,
+        jr_log_dt,
+        jr_log_remark
+      )
+      VALUES (
+        ${jrId},
+        ${"RESUBMIT"},
+        ${"REVISE"},
+        ${"WAIT_APPROVE"},
+        ${user.id},
+        SYSDATETIME(),
+        ${`Revise JR ${existing.jr_req_no} and resubmit for approval`}
+      )
+    `;
+
+    return {
+      id: existing.jr_req_id.toString(),
+      jrNo: existing.jr_req_no,
+    };
+  });
+}
+
+export async function saveRevisedJrRequest(
+  jrId: string,
+  input: JrRequestInput,
+  user: SessionUser,
+) {
+  const result = await prisma.$executeRaw`
+    UPDATE dbo.jr_req
+    SET jr_req_need_dt = ${input.requestDate || null},
+        jr_req_emp_no = ${input.requesterId || user.id},
+        jr_req_emp_name = ${input.requesterName || user.name},
+        jr_req_dept = ${input.requesterDepartment || null},
+        jr_req_cc = ${input.requesterCostCenter || null},
+        jr_req_com_code = ${user.companyCode},
+        jr_req_mc_code = ${input.machineCode || null},
+        jr_req_cost_type = ${input.accountingCostType || null},
+        jr_req_work_type = ${input.workType || null},
+        jr_req_rank = ${input.ranking || null},
+        jr_req_budget_no = ${input.budgetNo || null},
+        jr_req_ac_code = ${input.costElement || null},
+        jr_req_ac_name = ${input.costElementName || null},
+        jr_req_detail = ${input.workDetail || null},
+        jr_req_op_status = ${input.operationStatus || null},
+        jr_req_upd_by = ${user.id},
+        jr_req_upd_dt = SYSDATETIME()
+    WHERE jr_req_id = ${jrId}
+      AND jr_req_status = ${"REVISE"}
+      AND (
+        jr_req_emp_no = ${user.id}
+        OR ${user.id} = 'LOCAL-ADMIN'
+      )
+  `;
+
+  if (result === 0) {
+    throw new JrRequestValidationError(["JR ไม่อยู่ในสถานะ Revise หรือไม่มีสิทธิ์แก้ไข"]);
+  }
+
+  await prisma.$executeRaw`
+    INSERT INTO dbo.jr_log (
+      jr_log_req_id,
+      jr_log_action,
+      jr_log_from,
+      jr_log_to,
+      jr_log_by,
+      jr_log_dt,
+      jr_log_remark
+    )
+    VALUES (
+      ${jrId},
+      ${"SAVE_REVISE"},
+      ${"REVISE"},
+      ${"REVISE"},
+      ${user.id},
+      SYSDATETIME(),
+      ${"Save revised JR changes"}
+    )
+  `;
+
+  return { id: jrId };
+}
+
+export class JrRequestValidationError extends Error {
+  constructor(public readonly missingFields: string[]) {
+    super("Missing required JR request fields");
+    this.name = "JrRequestValidationError";
+  }
+}
+
+export function validateJrRequestInput(input: JrRequestInput) {
+  const requiredFields: Array<[keyof JrRequestInput, string]> = [
+    ["requesterId", "ผู้แจ้งงาน"],
+    ["requesterName", "ชื่อผู้แจ้งงาน"],
+    ["requesterDepartment", "แผนก/หน่วยงาน"],
+    ["requesterCostCenter", "Cost Center"],
+    ["requestDate", "วันที่ผู้ขอต้องการ"],
+    ["accountingCostType", "ประเภทค่าใช้จ่ายทางบัญชี"],
+    ["workType", "ประเภทงาน"],
+    ["approvers", "ผู้อนุมัติ"],
+    ["ranking", "Ranking"],
+    ["workDetail", "รายละเอียดงาน"],
+    ["operationStatus", "Operation status"],
+  ];
+
+  return requiredFields
+    .filter(([field]) => !input[field]?.trim())
+    .map(([, label]) => label);
+}
+
+export function getJrRequestInput(formData: FormData): JrRequestInput {
+  return {
+    requesterId: getString(formData, "requesterId"),
+    requesterName: getString(formData, "requesterName"),
+    requesterDepartment: getString(formData, "requesterDepartment"),
+    requesterCostCenter: getString(formData, "requesterCostCenter"),
+    machineCode: getString(formData, "machineCode"),
+    requestDate: getString(formData, "requestDate"),
+    accountingCostType: getString(formData, "accountingCostType"),
+    budgetNo: getString(formData, "budgetNo"),
+    costElement: getString(formData, "costElement"),
+    costElementName: getString(formData, "costElementName"),
+    workType: getString(formData, "workType"),
+    approvers: getString(formData, "approvers"),
+    ranking: getString(formData, "ranking"),
+    workDetail: getString(formData, "workDetail"),
+    operationStatus: getString(formData, "operationStatus"),
+    attachmentTempIds: getString(formData, "attachmentTempIds"),
+  };
+}
+
+function parseApprovers(approversText: string) {
+  return approversText
+    .split(",")
+    .map((value) => value.trim())
+    .filter(Boolean)
+    .map((value, index) => {
+      const [empNo, ...nameParts] = value.split(/\s+/);
+      const name = nameParts.join(" ").trim();
+
+      return {
+        seq: index + 1,
+        empNo: empNo || value,
+        name: name || value,
+      };
+    });
+}
+
+function parseTempAttachmentIds(value: string) {
+  return value
+    .split(",")
+    .map((tempId) => tempId.trim())
+    .filter(Boolean);
+}
+
+function getString(formData: FormData, name: string) {
+  const value = formData.get(name);
+  return typeof value === "string" ? value.trim() : "";
+}

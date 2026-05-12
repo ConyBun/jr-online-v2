@@ -1,0 +1,558 @@
+import { cookies } from "next/headers";
+import Link from "next/link";
+import { redirect } from "next/navigation";
+import { PrismaClient } from "@/generated/prisma/client";
+import { PrismaMssql } from "@prisma/adapter-mssql";
+import AppSidebar from "@/components/app-sidebar";
+import AttachmentPicker from "@/components/attachment-picker";
+import CostElementLookup from "@/components/cost-element-lookup";
+import EmployeeRequesterLookup from "@/components/employee-requester-lookup";
+import SubmitConfirmButton from "@/components/submit-confirm-button";
+import SuccessNoticeModal from "@/components/success-notice-modal";
+import WorkTypeApprovalRule from "@/components/work-type-approval-rule";
+import { emptyJrDraftData, getJrDraft } from "@/lib/jr-draft";
+import { getTodayJrNoPreview } from "@/lib/jr-number";
+import { getRevisableJrRequest } from "@/lib/jr-request";
+import { verifySessionToken } from "@/lib/session";
+import {
+  CheckCircle2,
+  Download,
+  FileUp,
+  Search,
+  Trash2,
+} from "lucide-react";
+
+const adapter = new PrismaMssql({
+  server: process.env.DB_SERVER!,
+  port: Number(process.env.DB_PORT),
+  database: process.env.DB_NAME!,
+  user: process.env.DB_USER!,
+  password: process.env.DB_PASSWORD!,
+  options: {
+    encrypt: true,
+    trustServerCertificate: true,
+  },
+});
+
+const prisma = new PrismaClient({ adapter });
+
+const workTypes = [
+  "งาน Breakdown",
+  "งานเร่งด่วน",
+  "งานแจ้งซ่อม",
+  "งานงบประมาณ",
+  "งานโครงการ (นอกงบประมาณ)",
+  "งานความปลอดภัย",
+  "อื่นๆ",
+];
+
+const rankingOptions = [
+  { value: "P1", label: "P1=ภายใน 15 วัน" },
+  { value: "P2", label: "P2=ภายใน 30 วัน" },
+  { value: "P3", label: "P3=ภายใน 90 วัน" },
+  { value: "E1", label: "E1=ภายใน 120 วัน" },
+  { value: "E2", label: "E2=ภายใน 180 วัน" },
+];
+
+type CreateJrPageProps = {
+  searchParams?: Promise<Record<string, string | string[] | undefined>>;
+};
+
+export default async function CreateJrPage({ searchParams }: CreateJrPageProps) {
+  const cookieStore = await cookies();
+  const token = cookieStore.get("session")?.value;
+
+  if (!token) redirect("/login");
+
+  const user = await verifySessionToken(token);
+  const params = (await searchParams) ?? {};
+  const draftId = getValue(params.draftId);
+  const jrId = getValue(params.jrId);
+  const saved = getValue(params.saved) === "1";
+  const saveError = getValue(params.error);
+  const isEditDraft = Boolean(draftId);
+  const isEditRevise = Boolean(jrId);
+  const isSubmitMode = isEditDraft || isEditRevise;
+  const draft = draftId ? await getJrDraft(draftId, user) : null;
+  const revisableJr = jrId ? await getRevisableJrRequest(jrId, user) : null;
+
+  if (draftId && (!draft || draft.status !== "ACTIVE")) {
+    redirect("/my-jr");
+  }
+
+  if (jrId && !revisableJr) {
+    redirect("/my-jr");
+  }
+
+  const draftData = revisableJr?.data ?? draft?.data ?? emptyJrDraftData();
+  const currentJrNo = revisableJr?.jrNo ?? getTodayJrNoPreview();
+  const manager = await prisma.emp_mstr.findFirst({
+    where: { emp_person_num: user.id },
+    select: {
+      emp_manager_per_num: true,
+      emp_manager_name: true,
+      emp_manager_user_id: true,
+      emp_manager_email: true,
+    },
+  });
+  const initialApprover =
+    manager?.emp_manager_name || manager?.emp_manager_per_num || manager?.emp_manager_user_id
+      ? {
+          id: manager.emp_manager_per_num || manager.emp_manager_user_id || "",
+          username: manager.emp_manager_user_id || null,
+          name: manager.emp_manager_name || manager.emp_manager_user_id || "",
+          department: null,
+          costCenter: null,
+          email: manager.emp_manager_email || null,
+        }
+      : null;
+
+  return (
+    <main className="flex min-h-screen bg-[#0f1115] text-[13px] text-[#111827]">
+      <SuccessNoticeModal
+        open={saved}
+        title="Save เรียบร้อยแล้ว"
+        message="ระบบบันทึกข้อมูลที่แก้ไขไว้เรียบร้อยแล้ว"
+      />
+      <AppSidebar active="create" />
+
+      <form
+        action={isSubmitMode ? "/api/jr-requests" : "/api/jr-drafts"}
+        method="post"
+        className="flex-1 space-y-5 bg-[#f4f4f5] px-8 py-6"
+      >
+        <input type="hidden" name="draftId" value={draftId} />
+        <input type="hidden" name="jrId" value={jrId} />
+        <div className="flex items-end justify-between gap-6 border-b border-slate-300 pb-4">
+          <div className="flex items-end gap-4">
+            <ReadOnlyField
+              name="jrNo"
+              label="JR NO."
+              value={currentJrNo}
+              required
+              featured
+            />
+            <p className="pb-1 text-[12px] font-medium text-[#7f1d1d]">
+              เลข JR จะออกอัตโนมัติหลังจากบันทึกใบ JR ส่งให้นายอนุมัติ
+            </p>
+          </div>
+          <button
+            type="button"
+            className="h-8 w-28 rounded-md border border-slate-300 bg-white text-xs font-semibold text-slate-600 shadow-sm"
+          >
+            Auto Date
+          </button>
+        </div>
+
+        <div className="grid gap-x-12 gap-y-4 lg:grid-cols-[1.05fr_0.95fr]">
+          <section className="flex h-full flex-col gap-4">
+            <FieldGroup title="Form JR Online">
+              <div className="grid grid-cols-2 gap-x-5 gap-y-3">
+                <EmployeeRequesterLookup
+                  initialEmployee={{
+                    id: draftData.requesterId || user.id,
+                    username: user.username,
+                    name: draftData.requesterName || user.name || user.username,
+                    department: draftData.requesterDepartment || user.department,
+                    costCenter: draftData.requesterCostCenter || user.costCenter,
+                    email: user.email,
+                  }}
+                />
+                <LookupField
+                  label="รหัสเครื่องจักร"
+                  name="machineCode"
+                  placeholder="ค้นหา"
+                  defaultValue={draftData.machineCode}
+                  icon={<Search size={22} />}
+                />
+
+                <div>
+                  <Label required>ประเภทค่าใช้จ่ายทางบัญชี</Label>
+                  <div className="mt-3 flex gap-8">
+                    <RadioOption name="accountingCostType" value="FC" label="FC" checked={draftData.accountingCostType === "FC"} required />
+                    <RadioOption name="accountingCostType" value="VC" label="VC" checked={draftData.accountingCostType === "VC"} />
+                  </div>
+                </div>
+              </div>
+            </FieldGroup>
+
+            <FieldGroup title="ประเภทงานและ Ranking" className="flex-1">
+              <WorkTypeApprovalRule
+                workTypes={workTypes}
+                initialApprover={initialApprover}
+                initialWorkType={draftData.workType}
+                initialApprovers={splitCsv(draftData.approvers)}
+              />
+
+              <div className="mt-4">
+                <Label required>Ranking</Label>
+                <RankingSelect defaultValue={draftData.ranking} />
+              </div>
+            </FieldGroup>
+          </section>
+
+          <section className="flex h-full flex-col gap-4">
+            <div className="flex flex-1 flex-col gap-4">
+            <FieldGroup title="งบประมาณและรายละเอียด">
+              <div className="grid grid-cols-2 gap-x-4 gap-y-3">
+                <DateField name="requestDate" label="วันที่ผู้ขอต้องการ" defaultValue={draftData.requestDate} />
+                <TextField
+                  name="budgetNo"
+                  label="เลขที่งบประมาณ (ถ้ามี)"
+                  placeholder="ป้อนตัวเลข 12 หลัก"
+                  defaultValue={draftData.budgetNo}
+                />
+                <CostElementLookup initialCode={draftData.costElement} initialName={draftData.costElementName} />
+              </div>
+
+              <div className="mt-4">
+                <div className="flex items-end justify-between gap-3">
+                  <Label required>รายละเอียดงาน</Label>
+                  <span className="text-[12px] text-slate-500">
+                    (วัตถุประสงค์ / รายละเอียด / อาการ / หมายเหตุ)
+                  </span>
+                </div>
+                <textarea
+                  name="workDetail"
+                  required
+                  defaultValue={draftData.workDetail}
+                  className="mt-1 h-[120px] w-full resize-none rounded-sm border border-slate-300 bg-white p-3 text-slate-700 outline-none focus:border-[#7f1d1d]"
+                />
+              </div>
+
+              <div className="mt-3">
+                <Label required>Operation status</Label>
+                <div className="mt-2 flex gap-8">
+                  <RadioOption name="operationStatus" value="Downtime" label="Downtime" checked={draftData.operationStatus === "Downtime"} />
+                  <RadioOption name="operationStatus" value="NO-Downtime" label="NO-Downtime" checked={!draftData.operationStatus || draftData.operationStatus === "NO-Downtime"} />
+                </div>
+              </div>
+            </FieldGroup>
+
+            <AttachmentPicker initialAttachments={parseAttachmentMeta(draftData.attachmentMeta)} />
+            </div>
+
+            {saved ? (
+              <div className="flex items-center gap-2 rounded-md border border-green-200 bg-green-50 px-4 py-2 text-xs font-semibold text-green-800">
+                <CheckCircle2 size={16} />
+                Save การแก้ไข JR เรียบร้อยแล้ว
+              </div>
+            ) : null}
+
+            {saveError ? (
+              <div className="rounded-md border border-red-200 bg-red-50 px-4 py-2 text-xs font-semibold text-red-800">
+                {saveError === "invalid_draft"
+                  ? "Save failed: draft data is invalid or too large."
+                  : "Save failed: please try again."}
+              </div>
+            ) : null}
+
+            <div className="flex justify-end gap-10 pt-3">
+              {isEditDraft || isEditRevise ? (
+                <SubmitConfirmButton
+                  formAction={isEditRevise ? "/api/jr-requests/save-revise" : "/api/jr-drafts/save-edit"}
+                  formNoValidate
+                  title="ยืนยันการ Save"
+                  message="ต้องการ Save ข้อมูลที่แก้ไขไว้ก่อน โดยยังไม่ Submit ใช่หรือไม่?"
+                  confirmLabel="Save"
+                  icon={null}
+                  className="flex h-9 w-24 items-center justify-center rounded-md bg-[#111827] text-xs font-semibold text-white shadow-md hover:bg-black"
+                >
+                  SAVE
+                </SubmitConfirmButton>
+              ) : null}
+              {isSubmitMode ? (
+                <SubmitConfirmButton
+                  title="ยืนยันการ Submit"
+                  message="ต้องการ Submit JR และส่งเมลไปหาผู้อนุมัติเลยหรือไม่?"
+                  confirmLabel="Submit"
+                />
+              ) : (
+                <SubmitConfirmButton
+                  formNoValidate
+                  title="ยืนยันการ Save"
+                  message="ต้องการ Save เป็น Draft เพื่อบันทึกไว้ก่อนใช่หรือไม่?"
+                  confirmLabel="Save"
+                  icon={<Download size={18} className="text-black" />}
+                  className="flex h-9 w-24 items-center justify-center gap-3 rounded-md bg-[#7f1d1d] text-xs font-semibold text-white shadow-md hover:bg-[#991b1b]"
+                >
+                  SAVE
+                </SubmitConfirmButton>
+              )}
+              <Link
+                href={isSubmitMode ? "/my-jr" : "/main"}
+                className="flex h-9 w-24 items-center justify-center rounded-md bg-[#111827] text-xs font-bold text-white shadow-md hover:bg-black"
+              >
+                ยกเลิก
+              </Link>
+            </div>
+          </section>
+        </div>
+      </form>
+    </main>
+  );
+}
+function FieldGroup({
+  title,
+  children,
+  className = "",
+}: {
+  title: string;
+  children: React.ReactNode;
+  className?: string;
+}) {
+  return (
+    <section className={`rounded-xl border border-slate-200 bg-white p-4 shadow-sm ${className}`}>
+      <h2 className="mb-3 text-sm font-semibold text-[#7f1d1d]">{title}</h2>
+      {children}
+    </section>
+  );
+}
+
+function Label({
+  children,
+  required = false,
+}: {
+  children: React.ReactNode;
+  required?: boolean;
+}) {
+  return (
+    <label className="block text-[13px] font-medium leading-5 text-[#374151]">
+      {children}
+      {required ? <span className="text-red-600">*</span> : null}
+    </label>
+  );
+}
+
+function ReadOnlyField({
+  name,
+  label,
+  value,
+  required = false,
+  className = "w-56",
+  featured = false,
+}: {
+  name?: string;
+  label: string;
+  value: string;
+  required?: boolean;
+  className?: string;
+  featured?: boolean;
+}) {
+  return (
+    <div className={className}>
+      <Label required={required}>{label}</Label>
+      <input
+        name={name}
+        value={value}
+        readOnly
+        className={`w-full rounded-md border px-3 text-center font-bold outline-none ${
+          featured
+            ? "h-11 border-[#7f1d1d] bg-[#111827] text-base tracking-wide text-white shadow-md"
+            : "h-8 border-slate-300 bg-slate-100 text-xs text-slate-700"
+        }`}
+      />
+    </div>
+  );
+}
+
+function TextField({
+  name,
+  label,
+  placeholder,
+  required = false,
+  muted = false,
+  defaultValue = "",
+}: {
+  name: string;
+  label: string;
+  placeholder?: string;
+  required?: boolean;
+  muted?: boolean;
+  defaultValue?: string;
+}) {
+  return (
+    <div>
+      <Label required={required}>{label}</Label>
+        <input
+          name={name}
+          placeholder={placeholder}
+          required={required}
+          defaultValue={defaultValue}
+          className={`h-8 w-full rounded-sm border border-slate-300 px-3 text-center text-xs outline-none focus:border-[#7f1d1d] ${
+          muted ? "bg-slate-100 text-slate-500" : "bg-white text-slate-700"
+        }`}
+      />
+    </div>
+  );
+}
+
+function LookupField({
+  name,
+  label,
+  placeholder,
+  icon,
+  required = false,
+  defaultValue = "",
+}: {
+  name: string;
+  label: string;
+  placeholder: string;
+  icon: React.ReactNode;
+  required?: boolean;
+  defaultValue?: string;
+}) {
+  return (
+    <div>
+      <Label required={required}>{label}</Label>
+      <div className="flex h-8">
+        <input
+          name={name}
+          placeholder={placeholder}
+          required={required}
+          defaultValue={defaultValue}
+          className="min-w-0 flex-1 rounded-l-sm border border-r-0 border-slate-300 px-3 text-center text-xs text-slate-700 outline-none focus:border-[#7f1d1d]"
+        />
+        <button type="button" className="flex w-8 items-center justify-center rounded-r-sm bg-[#7f1d1d] text-white">
+          {icon}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function DateField({ name, label, defaultValue = "" }: { name: string; label: string; defaultValue?: string }) {
+  return (
+    <div>
+      <Label required>{label}</Label>
+      <input
+        type="date"
+        name={name}
+        required
+        defaultValue={defaultValue}
+        className="h-8 w-full rounded-sm border border-slate-300 bg-white px-3 text-xs text-slate-700 outline-none focus:border-[#7f1d1d]"
+      />
+    </div>
+  );
+}
+
+function RadioOption({
+  name,
+  value,
+  label,
+  checked = false,
+  required = false,
+}: {
+  name: string;
+  value: string;
+  label: string;
+  checked?: boolean;
+  required?: boolean;
+}) {
+  return (
+    <label className="flex min-h-6 items-center gap-2 text-[13px] text-slate-700">
+      <input
+        type="radio"
+        name={name}
+        value={value}
+        defaultChecked={checked}
+        required={required}
+        className="h-4 w-4 accent-[#7f1d1d]"
+      />
+      {label}
+    </label>
+  );
+}
+
+function RankingSelect({ defaultValue = "" }: { defaultValue?: string }) {
+  return (
+    <div className="mt-1 rounded-md border border-slate-200 bg-slate-50 p-4">
+      <select
+        name="ranking"
+        defaultValue={defaultValue}
+        required
+        className="h-8 w-56 rounded-sm border border-slate-300 bg-white px-2 text-xs text-slate-700 outline-none focus:border-[#7f1d1d]"
+      >
+        <option value="" disabled>
+          เลือก Ranking
+        </option>
+        {rankingOptions.map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
+function getValue(value: string | string[] | undefined) {
+  if (Array.isArray(value)) {
+    return value[0] ?? "";
+  }
+
+  return value ?? "";
+}
+
+function splitCsv(value: string) {
+  return value
+    .split(",")
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
+
+function parseAttachmentMeta(value: string) {
+  if (!value) return [];
+
+  try {
+    const attachments = JSON.parse(value) as Array<{
+      tempId: string;
+      name: string;
+      type: string;
+      size: number;
+    }>;
+
+    return attachments.filter((attachment) => attachment.tempId && attachment.name);
+  } catch {
+    return [];
+  }
+}
+
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
+function AttachmentBox() {
+  return (
+    <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+      <div className="mb-2 flex items-center gap-2">
+        <Label>ไฟล์แนบ</Label>
+        <FileUp size={20} className="text-[#7f1d1d]" />
+        <span className="text-[12px] text-slate-500">
+          (รูปภาพประกอบ, Drawing, ใบแจ้งงานเร่งด่วน, รายละเอียด, อื่นๆ)
+        </span>
+      </div>
+      <div className="flex items-center gap-4">
+        <div className="flex h-8 flex-1 items-center justify-center rounded-sm border border-slate-300 bg-slate-50 text-slate-500 shadow-sm">
+          ได้ทุก File
+        </div>
+        <button type="button" className="flex h-9 w-9 items-center justify-center rounded-md bg-[#7f1d1d] text-white shadow-md">
+          <FileUp size={19} />
+        </button>
+        <button type="button" className="flex h-9 w-9 items-center justify-center rounded-md bg-[#111827] text-white shadow-md">
+          <Trash2 size={18} />
+        </button>
+      </div>
+
+      <div className="mt-3 overflow-hidden border border-slate-300">
+        <div className="grid grid-cols-[42px_1fr_90px_88px_80px] bg-[#181b22] text-center text-[11px] font-semibold text-white">
+          <div className="border-r border-slate-300 px-2 py-2">No.</div>
+          <div className="border-r border-slate-300 px-2 py-2">ชื่อไฟล์</div>
+          <div className="border-r border-slate-300 px-2 py-2">ประเภท</div>
+          <div className="border-r border-slate-300 px-2 py-2">ขนาด</div>
+          <div className="px-2 py-2">จัดการ</div>
+        </div>
+        <div className="px-3 py-4 text-center text-[11px] text-slate-500">
+          ยังไม่มีไฟล์แนบ
+        </div>
+      </div>
+    </section>
+  );
+}

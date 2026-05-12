@@ -1,0 +1,64 @@
+import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
+import { addJrAssignmentTeamMembers } from "@/lib/jr-assignment";
+import { verifySessionToken } from "@/lib/session";
+
+export const runtime = "nodejs";
+
+type TeamMemberInput = {
+  id?: string;
+  name?: string;
+  department?: string | null;
+  costCenter?: string | null;
+  email?: string | null;
+};
+
+export async function POST(request: Request) {
+  const cookieStore = await cookies();
+  const token = cookieStore.get("session")?.value;
+
+  if (!token) {
+    redirect("/login");
+  }
+
+  const user = await verifySessionToken(token);
+  const formData = await request.formData();
+  const assignmentId = getString(formData, "assignmentId");
+  const teamMembersText = getString(formData, "teamMembers");
+
+  if (!assignmentId) {
+    redirect("/technician-jr");
+  }
+
+  let members: TeamMemberInput[] = [];
+
+  try {
+    members = JSON.parse(teamMembersText || "[]") as TeamMemberInput[];
+  } catch {
+    members = [];
+  }
+
+  try {
+    await addJrAssignmentTeamMembers({
+      assignmentId,
+      user,
+      members: members.map((member) => ({
+        empNo: member.id || "",
+        empName: member.name || "",
+        dept: member.department || "",
+        costCenter: member.costCenter || "",
+        email: member.email || "",
+      })),
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Add team failed";
+    redirect(`/technician-jr?error=${encodeURIComponent(message)}`);
+  }
+
+  redirect("/technician-jr?teamSaved=1");
+}
+
+function getString(formData: FormData, name: string) {
+  const value = formData.get(name);
+  return typeof value === "string" ? value.trim() : "";
+}
