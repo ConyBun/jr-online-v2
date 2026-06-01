@@ -10,6 +10,7 @@ export type SessionUser = {
   department: string | null;
   costCenter: string | null;
   companyCode: string | null;
+  plantCode: string | null;
 };
 
 export async function createSessionToken(user: SessionUser) {

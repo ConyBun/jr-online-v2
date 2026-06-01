@@ -5,7 +5,13 @@ import {
   MAX_TOTAL_SIZE_BYTES,
   removeTempAttachment,
 } from "@/lib/attachments";
-import { getJrRequestInput, type JrRequestInput } from "@/lib/jr-request";
+import {
+  ensureJrRequestColumns,
+  getJrRequestInput,
+  type JrRequestInput,
+} from "@/lib/jr-request";
+import { getDefaultStatusSeq, JR_STATUS } from "@/lib/jr-status";
+import { isAdminUser } from "@/lib/roles";
 import type { SessionUser } from "@/lib/session";
 
 export type JrDraftData = JrRequestInput & {
@@ -22,6 +28,30 @@ type DraftRow = {
   jr_draft_emp_no: string;
 };
 
+type JrReqDraftRow = {
+  jr_req_id: string;
+  jr_req_no: string | null;
+  jr_req_need_dt: string | null;
+  jr_req_emp_no: string | null;
+  jr_req_emp_name: string | null;
+  jr_req_dept: string | null;
+  jr_req_cc: string | null;
+  jr_req_mc_code: string | null;
+  jr_req_pbm_code: string | null;
+  jr_req_pbm_detail: string | null;
+  jr_req_cost_type: string | null;
+  jr_req_work_type: string | null;
+  jr_req_rank: string | null;
+  jr_req_budget_no: string | null;
+  jr_req_ac_code: string | null;
+  jr_req_ac_name: string | null;
+  jr_req_detail: string | null;
+  jr_req_op_status: string | null;
+  jr_req_status: string;
+  jr_req_cr_by: string | null;
+  jr_req_draft_data: string | null;
+};
+
 const MAX_DRAFT_JSON_LENGTH = 50_000;
 const MAX_ATTACHMENT_COUNT = 50;
 const MAX_FIELD_LENGTHS: Partial<Record<keyof JrDraftData, number>> = {
@@ -30,9 +60,12 @@ const MAX_FIELD_LENGTHS: Partial<Record<keyof JrDraftData, number>> = {
   requesterDepartment: 255,
   requesterCostCenter: 100,
   machineCode: 100,
+  machineName: 255,
+  problemCode: 100,
+  problemDetail: 255,
   requestDate: 10,
   accountingCostType: 20,
-  budgetNo: 50,
+  budgetNo: 12,
   costElement: 50,
   costElementName: 255,
   workType: 120,
@@ -51,10 +84,14 @@ export async function saveJrDraft(formData: FormData, user: SessionUser) {
   const draftId = getString(formData, "draftId") || randomUUID();
   const data = getJrDraftData(formData);
   validateJrDraftData(data);
+  await ensureJrRequestColumns();
+
   const existing = await getJrDraft(draftId, user);
+  const isAdmin = await isAdminUser(user);
+  const draftStatusSeq = getDefaultStatusSeq(JR_STATUS.DRAFT);
 
   if (existing) {
-    const isAdminEditingOtherDraft = user.id === "LOCAL-ADMIN" && existing.employeeNo !== user.id;
+    const isAdminEditingOtherDraft = isAdmin && existing.employeeNo !== user.id;
 
     if (isAdminEditingOtherDraft) {
       await ensureJrDraftAuditTable();
@@ -62,15 +99,35 @@ export async function saveJrDraft(formData: FormData, user: SessionUser) {
 
     await prisma.$transaction(async (tx) => {
       const result = await tx.$executeRaw`
-        UPDATE dbo.jr_draft
-        SET jr_draft_data = ${JSON.stringify(data)},
-            jr_draft_status = ${"ACTIVE"},
-            jr_draft_upd_by = ${user.id},
-            jr_draft_upd_dt = SYSDATETIME()
-        WHERE jr_draft_id = ${draftId}
+        UPDATE dbo.jr_req
+        SET jr_req_need_dt = ${data.requestDate || null},
+            jr_req_emp_no = ${data.requesterId || user.id},
+            jr_req_emp_name = ${data.requesterName || user.name},
+            jr_req_dept = ${data.requesterDepartment || null},
+            jr_req_cc = ${data.requesterCostCenter || null},
+            jr_req_com_code = ${user.companyCode},
+            jr_req_mc_code = ${data.machineCode || null},
+            jr_req_pbm_code = ${data.problemCode || null},
+            jr_req_pbm_detail = ${data.problemDetail || null},
+            jr_req_cost_type = ${data.accountingCostType || null},
+            jr_req_work_type = ${data.workType || null},
+            jr_req_rank = ${data.ranking || null},
+            jr_req_budget_no = ${data.budgetNo || null},
+            jr_req_ac_code = ${data.costElement || null},
+            jr_req_ac_name = ${data.costElementName || null},
+            jr_req_detail = ${data.workDetail || null},
+            jr_req_op_status = ${data.operationStatus || null},
+            jr_req_status = ${JR_STATUS.DRAFT},
+            jr_req_status_seq = ${draftStatusSeq},
+            jr_req_draft_data = ${JSON.stringify(data)},
+            jr_req_upd_by = ${user.id},
+            jr_req_upd_dt = SYSDATETIME()
+        WHERE CONVERT(varchar(30), jr_req_id) = ${draftId}
+          AND jr_req_status = ${JR_STATUS.DRAFT}
           AND (
-            jr_draft_emp_no = ${user.id}
-            OR ${user.id} = 'LOCAL-ADMIN'
+            jr_req_emp_no = ${user.id}
+            OR jr_req_cr_by = ${user.id}
+            OR ${isAdmin ? 1 : 0} = 1
           )
       `;
 
@@ -94,34 +151,75 @@ export async function saveJrDraft(formData: FormData, user: SessionUser) {
             ${user.id},
             ${existing.employeeNo},
             SYSDATETIME(),
-            ${`LOCAL-ADMIN saved draft owned by ${existing.employeeNo}`}
+            ${`Admin saved draft owned by ${existing.employeeNo}`}
           )
         `;
       }
     });
   } else {
-    await prisma.$executeRaw`
-      INSERT INTO dbo.jr_draft (
-        jr_draft_id,
-        jr_draft_emp_no,
-        jr_draft_data,
-        jr_draft_status,
-        jr_draft_cr_by,
-        jr_draft_cr_dt,
-        jr_draft_upd_by,
-        jr_draft_upd_dt
+    const rows = await prisma.$queryRaw<Array<{ jr_req_id: bigint }>>`
+      INSERT INTO dbo.jr_req (
+        jr_req_no,
+        jr_req_rev,
+        jr_req_dt,
+        jr_req_need_dt,
+        jr_req_emp_no,
+        jr_req_emp_name,
+        jr_req_dept,
+        jr_req_cc,
+        jr_req_com_code,
+        jr_req_mc_code,
+        jr_req_pbm_code,
+        jr_req_pbm_detail,
+        jr_req_cost_type,
+        jr_req_work_type,
+        jr_req_rank,
+        jr_req_budget_no,
+        jr_req_ac_code,
+        jr_req_ac_name,
+        jr_req_detail,
+        jr_req_op_status,
+        jr_req_status,
+        jr_req_status_seq,
+        jr_req_draft_data,
+        jr_req_cr_by,
+        jr_req_cr_dt,
+        jr_req_upd_by,
+        jr_req_upd_dt
       )
+      OUTPUT inserted.jr_req_id
       VALUES (
-        ${draftId},
-        ${user.id},
+        ${null},
+        0,
+        SYSDATETIME(),
+        ${data.requestDate || null},
+        ${data.requesterId || user.id},
+        ${data.requesterName || user.name},
+        ${data.requesterDepartment || null},
+        ${data.requesterCostCenter || null},
+        ${user.companyCode},
+        ${data.machineCode || null},
+        ${data.problemCode || null},
+        ${data.problemDetail || null},
+        ${data.accountingCostType || null},
+        ${data.workType || null},
+        ${data.ranking || null},
+        ${data.budgetNo || null},
+        ${data.costElement || null},
+        ${data.costElementName || null},
+        ${data.workDetail || null},
+        ${data.operationStatus || null},
+        ${JR_STATUS.DRAFT},
+        ${draftStatusSeq},
         ${JSON.stringify(data)},
-        ${"ACTIVE"},
         ${user.id},
         SYSDATETIME(),
         ${user.id},
         SYSDATETIME()
       )
     `;
+
+    return { draftId: rows[0]?.jr_req_id.toString() ?? draftId, data };
   }
 
   return { draftId, data };
@@ -135,6 +233,56 @@ export class JrDraftValidationError extends Error {
 }
 
 export async function getJrDraft(draftId: string, user: SessionUser) {
+  const isAdmin = await isAdminUser(user);
+  await ensureJrRequestColumns();
+
+  const jrReqRows = await prisma.$queryRaw<JrReqDraftRow[]>`
+    SELECT TOP (1)
+      CONVERT(varchar(30), jr_req_id) AS jr_req_id,
+      jr_req_no,
+      CONVERT(varchar(10), jr_req_need_dt, 23) AS jr_req_need_dt,
+      jr_req_emp_no,
+      jr_req_emp_name,
+      jr_req_dept,
+      jr_req_cc,
+      jr_req_mc_code,
+      jr_req_pbm_code,
+      jr_req_pbm_detail,
+      jr_req_cost_type,
+      jr_req_work_type,
+      jr_req_rank,
+      jr_req_budget_no,
+      jr_req_ac_code,
+      jr_req_ac_name,
+      jr_req_detail,
+      jr_req_op_status,
+      jr_req_status,
+      jr_req_cr_by,
+      jr_req_draft_data
+    FROM dbo.jr_req
+    WHERE CONVERT(varchar(30), jr_req_id) = ${draftId}
+      AND jr_req_status = ${JR_STATUS.DRAFT}
+      AND (
+        jr_req_emp_no = ${user.id}
+        OR jr_req_cr_by = ${user.id}
+        OR ${isAdmin ? 1 : 0} = 1
+      )
+  `;
+  const jrReqDraft = jrReqRows[0];
+
+  if (jrReqDraft) {
+    const data = jrReqDraft.jr_req_draft_data
+      ? parseDraftData(jrReqDraft.jr_req_draft_data)
+      : parseJrReqDraftData(jrReqDraft);
+
+    return {
+      id: jrReqDraft.jr_req_id,
+      status: "ACTIVE",
+      employeeNo: jrReqDraft.jr_req_emp_no || jrReqDraft.jr_req_cr_by || "",
+      data,
+    };
+  }
+
   const rows = await prisma.$queryRaw<DraftRow[]>`
     SELECT TOP (1)
       jr_draft_id,
@@ -145,7 +293,7 @@ export async function getJrDraft(draftId: string, user: SessionUser) {
     WHERE jr_draft_id = ${draftId}
       AND (
         jr_draft_emp_no = ${user.id}
-        OR ${user.id} = 'LOCAL-ADMIN'
+        OR ${isAdmin ? 1 : 0} = 1
       )
   `;
   const draft = rows[0];
@@ -160,23 +308,26 @@ export async function getJrDraft(draftId: string, user: SessionUser) {
   };
 }
 
-export async function markJrDraftConverted(draftId: string, user: SessionUser, jrNo: string) {
+export async function markJrDraftConverted(draftId: string, user: SessionUser) {
+  const isAdmin = await isAdminUser(user);
+
   await prisma.$executeRaw`
-    UPDATE dbo.jr_draft
-    SET jr_draft_status = ${"CONVERTED"},
-        jr_draft_jr_no = ${jrNo},
-        jr_draft_upd_by = ${user.id},
-        jr_draft_upd_dt = SYSDATETIME()
-    WHERE jr_draft_id = ${draftId}
+    UPDATE dbo.jr_req
+    SET jr_req_draft_data = NULL,
+        jr_req_upd_by = ${user.id},
+        jr_req_upd_dt = SYSDATETIME()
+    WHERE CONVERT(varchar(30), jr_req_id) = ${draftId}
       AND (
-        jr_draft_emp_no = ${user.id}
-        OR ${user.id} = 'LOCAL-ADMIN'
+        jr_req_emp_no = ${user.id}
+        OR jr_req_cr_by = ${user.id}
+        OR ${isAdmin ? 1 : 0} = 1
       )
   `;
 }
 
 export async function deleteJrDraft(draftId: string, user: SessionUser) {
   const draft = await getJrDraft(draftId, user);
+  const isAdmin = await isAdminUser(user);
 
   if (!draft || draft.status !== "ACTIVE") {
     return false;
@@ -184,15 +335,28 @@ export async function deleteJrDraft(draftId: string, user: SessionUser) {
 
   const tempIds = getDraftTempAttachmentIds(draft.data);
 
-  await prisma.$executeRaw`
-    DELETE FROM dbo.jr_draft
-    WHERE jr_draft_id = ${draftId}
-      AND jr_draft_status = ${"ACTIVE"}
+  const result = await prisma.$executeRaw`
+    DELETE FROM dbo.jr_req
+    WHERE CONVERT(varchar(30), jr_req_id) = ${draftId}
+      AND jr_req_status = ${JR_STATUS.DRAFT}
       AND (
-        jr_draft_emp_no = ${user.id}
-        OR ${user.id} = 'LOCAL-ADMIN'
+        jr_req_emp_no = ${user.id}
+        OR jr_req_cr_by = ${user.id}
+        OR ${isAdmin ? 1 : 0} = 1
       )
   `;
+
+  if (result === 0) {
+    await prisma.$executeRaw`
+      DELETE FROM dbo.jr_draft
+      WHERE jr_draft_id = ${draftId}
+        AND jr_draft_status = ${"ACTIVE"}
+        AND (
+          jr_draft_emp_no = ${user.id}
+          OR ${isAdmin ? 1 : 0} = 1
+        )
+    `;
+  }
 
   await Promise.all(tempIds.map((tempId) => removeTempAttachment(tempId)));
 
@@ -342,6 +506,9 @@ export function emptyJrDraftData(): JrDraftData {
     requesterDepartment: "",
     requesterCostCenter: "",
     machineCode: "",
+    machineName: "",
+    problemCode: "",
+    problemDetail: "",
     requestDate: "",
     accountingCostType: "",
     budgetNo: "",
@@ -389,6 +556,54 @@ function parseDraftData(value: string) {
   } catch {
     return emptyJrDraftData();
   }
+}
+
+function parseJrReqDraftData(row: JrReqDraftRow): JrDraftData {
+  const parsedWorkDetail = parseStoredWorkDetail(row.jr_req_detail || "");
+
+  return {
+    ...emptyJrDraftData(),
+    jrNo: row.jr_req_no || "",
+    requesterId: row.jr_req_emp_no || "",
+    requesterName: row.jr_req_emp_name || "",
+    requesterDepartment: row.jr_req_dept || "",
+    requesterCostCenter: row.jr_req_cc || "",
+    machineCode: row.jr_req_mc_code || "",
+    machineName: "",
+    requestDate: row.jr_req_need_dt || "",
+    accountingCostType: row.jr_req_cost_type || "",
+    budgetNo: row.jr_req_budget_no || "",
+    costElement: row.jr_req_ac_code || "",
+    costElementName: row.jr_req_ac_name || "",
+    workType: row.jr_req_work_type || "",
+    ranking: row.jr_req_rank || "",
+    problemCode: row.jr_req_pbm_code || parsedWorkDetail.problemCode,
+    problemDetail: row.jr_req_pbm_detail || parsedWorkDetail.problemDetail,
+    workDetail: parsedWorkDetail.workDetail,
+    operationStatus: row.jr_req_op_status || "",
+  };
+}
+
+function parseStoredWorkDetail(value: string) {
+  const lines = value.split(/\r?\n/);
+  const firstLine = lines[0]?.trim() ?? "";
+  const problemPrefix = "ปัญหา:";
+  const isProblemLine =
+    firstLine.startsWith(problemPrefix) ||
+    firstLine.toLowerCase().startsWith("problem:");
+
+  if (!isProblemLine) {
+    return { problemCode: "", problemDetail: "", workDetail: value };
+  }
+
+  const problemText = firstLine.replace(problemPrefix, "").replace(/^problem:/i, "").trim();
+  const [problemCode = "", ...detailParts] = problemText.split(/\s+-\s+/);
+
+  return {
+    problemCode: problemCode.trim(),
+    problemDetail: detailParts.join(" - ").trim(),
+    workDetail: lines.slice(1).join("\n").trim(),
+  };
 }
 
 function getString(formData: FormData, name: string) {

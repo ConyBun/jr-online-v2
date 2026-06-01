@@ -132,6 +132,20 @@ export async function markApprovalTokenUsed(token: string, usedBy: string) {
   `;
 }
 
+export async function revokeApprovalTokensForRequest(jrReqId: string, revokedBy: string) {
+  await ensureApprovalTokenTable();
+
+  await prisma.$executeRaw`
+    UPDATE dbo.jr_appr_token
+    SET jr_tok_status = ${"REVOKED"},
+        jr_tok_used_dt = SYSDATETIME(),
+        jr_tok_used_by = ${revokedBy}
+    WHERE jr_tok_req_id = ${jrReqId}
+      AND jr_tok_status = ${"ACTIVE"}
+      AND jr_tok_used_dt IS NULL
+  `;
+}
+
 async function ensureApprovalTokenTable() {
   await prisma.$executeRaw`
     IF OBJECT_ID('dbo.jr_appr_token', 'U') IS NULL

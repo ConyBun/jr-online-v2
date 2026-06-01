@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import AppSidebar from "@/components/app-sidebar";
 import UserAvatar from "@/components/user-avatar";
 import { prisma } from "@/lib/db";
+import { isAdminUser } from "@/lib/roles";
 import { verifySessionToken } from "@/lib/session";
 import {
   CalendarDays,
@@ -41,9 +42,12 @@ type JrCalendarItem = {
 };
 
 type DraftTaskItem = {
-  jr_draft_id: string;
-  jr_draft_date: string;
-  jr_draft_data: string;
+  jr_req_id: string;
+  jr_req_date: string;
+  jr_req_draft_data: string | null;
+  jr_req_work_type: string | null;
+  jr_req_mc_code: string | null;
+  jr_req_emp_name: string | null;
 };
 
 type DailyTaskItem =
@@ -78,6 +82,7 @@ export default async function MainPage({ searchParams }: MainPageProps) {
   if (!token) redirect("/login");
 
   const user = await verifySessionToken(token);
+  const isAdmin = await isAdminUser(user);
   const params = (await searchParams) ?? {};
   const createdJrNo = getValue(params.createdJrNo);
   const currentDate = getBangkokDateKey();
@@ -94,17 +99,18 @@ export default async function MainPage({ searchParams }: MainPageProps) {
       monthInfo.startDate,
       monthInfo.endDate,
       user.id,
+      isAdmin,
     ),
-    getDraftTasks(selectedDate, user.id),
+    getDraftTasks(selectedDate, user.id, isAdmin),
     createdJrNo
-      ? getCreatedAttachments(createdJrNo, user.id, user.companyCode)
+      ? getCreatedAttachments(createdJrNo, user.id, user.companyCode, isAdmin)
       : Promise.resolve([]),
   ]);
   const itemsByDate = groupByDate(calendarItems);
   const selectedItems = itemsByDate.get(selectedDate) ?? [];
   const selectedTasks: DailyTaskItem[] = [
     ...draftTasks.map((draft) => {
-      const data = parseDraftTaskData(draft.jr_draft_data);
+      const data = parseDraftTaskData(draft);
 
       return {
         kind: "draft" as const,
@@ -137,11 +143,14 @@ export default async function MainPage({ searchParams }: MainPageProps) {
               username={user.username as string}
             />
 
-            <div className="text-right text-sm">
-              <p className="font-semibold text-white">
+            <div className="text-right">
+              <p className="text-sm font-bold uppercase tracking-wide text-white">
                 {user.username as string}
               </p>
-              <p className="text-slate-400 text-xs">{user.name as string}</p>
+              <p className="text-xs font-medium text-slate-300">{user.name as string}</p>
+              <p className="mt-0.5 text-[13px] font-semibold leading-4 text-slate-400">
+                {user.department || "No department"}
+              </p>
             </div>
 
             <form action="/api/logout" method="post">
@@ -346,7 +355,7 @@ export default async function MainPage({ searchParams }: MainPageProps) {
               <div className="space-y-3">
                 {selectedTasks.map((item) => (
                   <article
-                    key={item.kind === "draft" ? item.jr_draft_id : item.jr_req_id}
+                    key={item.jr_req_id}
                     className="rounded-xl border border-white/10 bg-white/[0.06] p-4"
                   >
                     <div className="mb-3 flex items-start justify-between gap-3">
@@ -461,6 +470,7 @@ async function getCalendarItems(
   startDate: string,
   endDate: string,
   userId: string,
+  isAdmin: boolean,
 ) {
   return await prisma.$queryRaw<JrCalendarItem[]>`
     SELECT
@@ -478,8 +488,9 @@ async function getCalendarItems(
       ON s.jr_status_code = r.jr_req_status
     WHERE r.jr_req_cr_dt >= ${startDate}
       AND r.jr_req_cr_dt < ${endDate}
+      AND r.jr_req_status <> ${"DRAFT"}
       AND (
-        ${userId} = 'LOCAL-ADMIN'
+        ${isAdmin ? 1 : 0} = 1
         OR r.jr_req_emp_no = ${userId}
       )
     ORDER BY r.jr_req_cr_dt DESC, r.jr_req_id DESC
@@ -490,6 +501,7 @@ async function getCreatedAttachments(
   jrNo: string,
   userId: string,
   companyCode: string | null,
+  isAdmin: boolean,
 ) {
   return await prisma.$queryRaw<CreatedAttachment[]>`
     SELECT
@@ -501,7 +513,7 @@ async function getCreatedAttachments(
     JOIN dbo.jr_req r ON r.jr_req_id = a.jr_attach_req_id
     WHERE r.jr_req_no = ${jrNo}
       AND (
-        ${userId} = 'LOCAL-ADMIN'
+        ${isAdmin ? 1 : 0} = 1
         OR r.jr_req_emp_no = ${userId}
         OR r.jr_req_com_code = ${companyCode}
         OR EXISTS (
@@ -515,21 +527,25 @@ async function getCreatedAttachments(
   `;
 }
 
-async function getDraftTasks(selectedDate: string, userId: string) {
+async function getDraftTasks(selectedDate: string, userId: string, isAdmin: boolean) {
   return await prisma.$queryRaw<DraftTaskItem[]>`
     SELECT
-      jr_draft_id,
-      CONVERT(varchar(10), jr_draft_upd_dt, 23) AS jr_draft_date,
-      jr_draft_data
-    FROM dbo.jr_draft
-    WHERE jr_draft_status = ${"ACTIVE"}
-      AND jr_draft_upd_dt >= ${selectedDate}
-      AND jr_draft_upd_dt < DATEADD(day, 1, CONVERT(date, ${selectedDate}))
+      CONVERT(varchar(30), jr_req_id) AS jr_req_id,
+      CONVERT(varchar(10), jr_req_upd_dt, 23) AS jr_req_date,
+      jr_req_draft_data,
+      jr_req_work_type,
+      jr_req_mc_code,
+      jr_req_emp_name
+    FROM dbo.jr_req
+    WHERE jr_req_status = ${"DRAFT"}
+      AND jr_req_upd_dt >= ${selectedDate}
+      AND jr_req_upd_dt < DATEADD(day, 1, CONVERT(date, ${selectedDate}))
       AND (
-        jr_draft_emp_no = ${userId}
-        OR ${userId} = 'LOCAL-ADMIN'
+        jr_req_emp_no = ${userId}
+        OR jr_req_cr_by = ${userId}
+        OR ${isAdmin ? 1 : 0} = 1
       )
-    ORDER BY jr_draft_upd_dt DESC
+    ORDER BY jr_req_upd_dt DESC
   `;
 }
 
@@ -568,24 +584,24 @@ function getMonthInfo(monthKey: string) {
   };
 }
 
-function parseDraftTaskData(value: string) {
+function parseDraftTaskData(draft: DraftTaskItem) {
   try {
-    const data = JSON.parse(value) as Partial<{
+    const data = draft.jr_req_draft_data ? JSON.parse(draft.jr_req_draft_data) as Partial<{
       workType: string;
       machineCode: string;
       requesterName: string;
-    }>;
+    }> : {};
 
     return {
-      workType: data.workType ?? "",
-      machineCode: data.machineCode ?? "",
-      requesterName: data.requesterName ?? "",
+      workType: data.workType ?? draft.jr_req_work_type ?? "",
+      machineCode: data.machineCode ?? draft.jr_req_mc_code ?? "",
+      requesterName: data.requesterName ?? draft.jr_req_emp_name ?? "",
     };
   } catch {
     return {
-      workType: "",
-      machineCode: "",
-      requesterName: "",
+      workType: draft.jr_req_work_type ?? "",
+      machineCode: draft.jr_req_mc_code ?? "",
+      requesterName: draft.jr_req_emp_name ?? "",
     };
   }
 }

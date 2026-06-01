@@ -1,9 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Search, X } from "lucide-react";
+import LookupPagination from "@/components/lookup-pagination";
 
 type Employee = {
+  rowKey?: string;
   id: string;
   username: string | null;
   name: string;
@@ -11,6 +13,13 @@ type Employee = {
   costCenter: string | null;
   email: string | null;
   manager?: Employee | null;
+};
+
+type Pagination = {
+  page: number;
+  pageSize: number;
+  total: number;
+  totalPages: number;
 };
 
 type EmployeeRequesterLookupProps = {
@@ -22,38 +31,78 @@ export default function EmployeeRequesterLookup({
 }: EmployeeRequesterLookupProps) {
   const [selectedEmployee, setSelectedEmployee] = useState(initialEmployee);
   const [department, setDepartment] = useState(initialEmployee.department ?? "");
-  const [costCenter, setCostCenter] = useState(initialEmployee.costCenter ?? "");
   const [isOpen, setIsOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [employees, setEmployees] = useState<Employee[]>([]);
+  const [pagination, setPagination] = useState<Pagination>({
+    page: 1,
+    pageSize: 5,
+    total: 0,
+    totalPages: 1,
+  });
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState("");
+  const searchRequestId = useRef(0);
 
-  const searchEmployees = async (searchValue = query) => {
+  const searchEmployees = useCallback(async (searchValue: string, page = 1) => {
     const searchText = searchValue.trim();
+    const requestId = searchRequestId.current + 1;
+    searchRequestId.current = requestId;
     setIsLoading(true);
     setError("");
 
     try {
-      const response = await fetch(`/api/employees/search?q=${encodeURIComponent(searchText)}`);
+      const params = new URLSearchParams({
+        q: searchText,
+        page: page.toString(),
+        pageSize: "10",
+      });
+      const response = await fetch(`/api/employees/search?${params.toString()}`);
 
       if (!response.ok) {
         throw new Error("search failed");
       }
 
-      const data = (await response.json()) as { employees: Employee[] };
-      setEmployees(data.employees);
+      const data = (await response.json()) as {
+        employees: Employee[];
+        pagination?: Pagination;
+      };
+      if (requestId !== searchRequestId.current) {
+        return;
+      }
+      if (data.employees.length > 0 || page === 1) {
+        setEmployees(data.employees);
+      }
+      setPagination(data.pagination ?? {
+        page,
+        pageSize: 10,
+        total: data.employees.length,
+        totalPages: 1,
+      });
     } catch {
-      setError("ค้นหาพนักงานไม่สำเร็จ");
+      if (requestId === searchRequestId.current) {
+        setError("ค้นหาพนักงานไม่สำเร็จ");
+      }
     } finally {
-      setIsLoading(false);
+      if (requestId === searchRequestId.current) {
+        setIsLoading(false);
+      }
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    if (!isOpen) return;
+
+    const timer = window.setTimeout(() => {
+      void searchEmployees(query, 1);
+    }, 350);
+
+    return () => window.clearTimeout(timer);
+  }, [isOpen, query, searchEmployees]);
 
   const selectEmployee = (employee: Employee) => {
     setSelectedEmployee(employee);
     setDepartment(employee.department ?? "");
-    setCostCenter(employee.costCenter ?? "");
     window.dispatchEvent(
       new CustomEvent("jr-requester-selected", {
         detail: {
@@ -71,12 +120,11 @@ export default function EmployeeRequesterLookup({
   const openLookup = () => {
     setIsOpen(true);
     setQuery("");
-    void searchEmployees("");
   };
 
   return (
     <div className="col-span-2 grid grid-cols-2 gap-x-5 gap-y-3">
-      <div className="col-span-2">
+      <div>
         <FieldLabel required>ชื่อผู้แจ้งงาน</FieldLabel>
         <div className="flex h-8">
           <input
@@ -102,21 +150,13 @@ export default function EmployeeRequesterLookup({
         onChange={setDepartment}
         required
       />
-      <EditableValue
-        label="Cost Center"
-        name="requesterCostCenter"
-        value={costCenter}
-        onChange={setCostCenter}
-        required
-      />
-
       <input type="hidden" name="requesterId" value={selectedEmployee.id} />
       <input type="hidden" name="requesterUsername" value={selectedEmployee.username ?? ""} />
       <input type="hidden" name="requesterName" value={selectedEmployee.name} />
 
       {isOpen ? (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4">
-          <div className="w-full max-w-3xl rounded-xl border border-slate-700 bg-[#f4f4f5] p-5 shadow-2xl">
+          <div className="w-full max-w-4xl rounded-xl border border-slate-700 bg-[#f4f4f5] p-5 shadow-2xl">
             <div className="mb-4 flex items-center justify-between">
               <h2 className="text-sm font-semibold text-[#7f1d1d]">ค้นหาผู้แจ้งงาน</h2>
               <button
@@ -135,7 +175,7 @@ export default function EmployeeRequesterLookup({
                 onKeyDown={(event) => {
                   if (event.key === "Enter") {
                     event.preventDefault();
-                    searchEmployees();
+                    void searchEmployees(query, 1);
                   }
                 }}
                 placeholder="พิมพ์เลขพนักงาน, username, ชื่อ หรือ นามสกุล"
@@ -144,7 +184,7 @@ export default function EmployeeRequesterLookup({
               />
               <button
                 type="button"
-                onClick={() => searchEmployees()}
+                onClick={() => searchEmployees(query, 1)}
                 className="flex w-24 items-center justify-center gap-2 rounded-r-md bg-[#7f1d1d] text-xs font-semibold text-white hover:bg-[#991b1b]"
               >
                 <Search size={16} />
@@ -153,11 +193,14 @@ export default function EmployeeRequesterLookup({
             </div>
 
             {error ? <p className="mt-2 text-xs text-red-600">{error}</p> : null}
+            {isLoading && employees.length > 0 ? (
+              <p className="mt-2 text-xs font-semibold text-[#7f1d1d]">กำลังอัปเดตข้อมูล...</p>
+            ) : null}
 
             <div className="mt-4 max-h-80 overflow-auto rounded-md border border-slate-300 bg-white">
               <table className="w-full table-fixed border-collapse text-xs text-slate-700">
                 <colgroup>
-                  <col className="w-[95px]" />
+                  <col className="w-[120px]" />
                   <col />
                   <col className="w-[150px]" />
                   <col className="w-[100px]" />
@@ -173,23 +216,31 @@ export default function EmployeeRequesterLookup({
                   </tr>
                 </thead>
                 <tbody>
-                  {isLoading ? (
-                    <tr>
-                      <td colSpan={5} className="px-3 py-5 text-center text-xs text-slate-500">
-                        กำลังค้นหา...
-                      </td>
-                    </tr>
-                  ) : employees.length > 0 ? (
-                    employees.map((employee) => (
-                      <tr key={employee.id} className="border-t border-slate-200">
+                  {employees.length > 0 ? (
+                    employees.map((employee, index) => (
+                      <tr
+                        key={employee.rowKey ?? `${employee.id}-${employee.username ?? ""}-${index}`}
+                        onClick={() => selectEmployee(employee)}
+                        tabIndex={0}
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter" || event.key === " ") {
+                            event.preventDefault();
+                            selectEmployee(employee);
+                          }
+                        }}
+                        className="cursor-pointer border-t border-slate-200 hover:bg-red-50 focus:bg-red-50 focus:outline-none"
+                      >
                         <td className="border-r border-slate-200 px-2 py-2">{employee.id}</td>
-                        <td className="border-r border-slate-200 px-2 py-2">{employee.name}</td>
+                        <td className="border-r border-slate-200 px-2 py-2 ">{employee.name}</td>
                         <td className="border-r border-slate-200 px-2 py-2">{employee.department ?? "-"}</td>
                         <td className="border-r border-slate-200 px-2 py-2">{employee.costCenter ?? "-"}</td>
                         <td className="px-2 py-1 text-center">
                           <button
                             type="button"
-                            onClick={() => selectEmployee(employee)}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              selectEmployee(employee);
+                            }}
                             className="h-7 w-14 rounded-sm bg-[#7f1d1d] text-[11px] font-semibold text-white hover:bg-[#991b1b]"
                           >
                             เลือก
@@ -197,6 +248,12 @@ export default function EmployeeRequesterLookup({
                         </td>
                       </tr>
                     ))
+                  ) : isLoading ? (
+                    <tr>
+                      <td colSpan={5} className="px-3 py-5 text-center text-xs text-slate-500">
+                        กำลังค้นหา...
+                      </td>
+                    </tr>
                   ) : (
                     <tr>
                       <td colSpan={5} className="px-3 py-5 text-center text-xs text-slate-500">
@@ -207,6 +264,13 @@ export default function EmployeeRequesterLookup({
                 </tbody>
               </table>
             </div>
+            <LookupPagination
+              page={pagination.page}
+              totalPages={pagination.totalPages}
+              total={pagination.total}
+              isLoading={isLoading}
+              onGoPage={(targetPage) => searchEmployees(query, targetPage)}
+            />
           </div>
         </div>
       ) : null}

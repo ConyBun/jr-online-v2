@@ -28,7 +28,7 @@ body {
 @media print {
   @page {
     size: A4;
-    margin: 12mm;
+    margin: 6mm;
   }
 
   * {
@@ -40,15 +40,96 @@ body {
     background: #ffffff;
   }
 
+  html,
+  body {
+    width: 210mm;
+    min-height: 297mm;
+  }
+
   .no-print {
     display: none !important;
   }
 
   .jr-print-page {
-    width: 186mm;
-    min-height: 273mm;
+    width: 198mm;
+    min-height: 0;
     margin: 0 auto;
     color: #111827;
     page-break-after: avoid;
+    break-after: avoid;
+    font-size: 10px;
+    line-height: 1.18;
+  }
+
+  .jr-print-page * {
+    box-shadow: none !important;
+  }
+
+  .jr-print-page > div,
+  .jr-print-page section,
+  .jr-print-page aside {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .jr-print-page .print-compact-header {
+    margin-bottom: 8px !important;
+    padding-bottom: 8px !important;
+    gap: 10px !important;
+  }
+
+  .jr-print-page .print-compact-title {
+    font-size: 20px !important;
+    line-height: 1.1 !important;
+  }
+
+  .jr-print-page .print-compact-jr-no {
+    font-size: 14px !important;
+    line-height: 1.15 !important;
+  }
+
+  .jr-print-page .print-compact-body {
+    gap: 10px !important;
+  }
+
+  .jr-print-page .print-compact-list {
+    gap: 5px !important;
+    font-size: 11px !important;
+  }
+
+  .jr-print-page .print-compact-aside {
+    padding: 8px !important;
+    gap: 7px !important;
+    font-size: 10px !important;
+    line-height: 1.2 !important;
+  }
+
+  .jr-print-page .print-compact-line {
+    grid-template-columns: 120px 1fr !important;
+    gap: 6px !important;
+    padding-bottom: 4px !important;
+  }
+
+  .jr-print-page .print-compact-box {
+    padding: 6px !important;
+  }
+
+  .jr-print-page .print-compact-signatures {
+    margin-top: 10px !important;
+    gap: 8px !important;
+    padding-top: 8px !important;
+  }
+
+  .jr-print-page .print-compact-signature {
+    box-shadow: none !important;
+  }
+
+  .jr-print-page .print-compact-signature-title {
+    font-size: 12px !important;
+    line-height: 1.15 !important;
+  }
+
+  .jr-print-page .print-compact-signature-pad {
+    height: 34px !important;
   }
 }

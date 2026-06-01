@@ -162,3 +162,77 @@ When asked to review, prioritize:
 - Code readability
 
 Report findings with file and line references. Do not edit code during review unless the user confirms.
+
+## Safe Editing Rules
+
+When modifying existing code:
+
+- Preserve existing functionality unless explicitly requested.
+- Avoid rewriting unrelated sections.
+- Prefer minimal scoped changes.
+- Do not remove imports/functions unless confirmed unused.
+- Keep naming conventions consistent.
+- Prefer surgical edits over full rewrites.
+
+## Bug Prevention
+
+Before finalizing code:
+
+- Check null/undefined handling.
+- Validate async/await usage.
+- Prevent hydration mismatch.
+- Ensure loading and error states exist.
+- Avoid duplicated state.
+- Check TypeScript compatibility.
+
+## Performance Rules
+
+- Avoid unnecessary client components.
+- Avoid unnecessary re-renders.
+- Lazy load large components when possible.
+- Prefer server components for data fetching.
+- Optimize Prisma queries.
+
+## UI Consistency
+
+- Use rounded-xl design.
+- Keep spacing/layout consistent.
+- Reuse existing table/card/form styles.
+- Ensure responsive mobile layouts.
+- Avoid cluttered interfaces.
+
+## File Structure Rules
+
+- Shared UI components belong in `components/`
+- Shared business logic belongs in `lib/`
+- Reusable hooks belong in `hooks/`
+- Validation logic belongs in `validators/`
+- Shared types belong in `types/`
+- External integrations belong in `services/`
+- Avoid files over 300-400 lines when practical.
+- Split large components into smaller reusable units.
+
+## Self Review
+
+Before returning code:
+
+1. Check for TypeScript errors.
+2. Check imports.
+3. Check authorization impact.
+4. Check responsive behavior.
+5. Check loading/error states.
+6. Check DB transaction safety.
+7. Ensure no unrelated code was modified.
+
+## Senior Engineer Mindset
+
+Act like a senior software engineer.
+
+Prioritize:
+1. Stability
+2. Maintainability
+3. Scalability
+4. Readability
+5. Performance
+
+Avoid temporary hacks unless explicitly requested.

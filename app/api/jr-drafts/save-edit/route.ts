@@ -34,7 +34,7 @@ export async function POST(request: Request) {
     );
   }
 
-  redirect(`/create-jr?draftId=${encodeURIComponent(savedDraftId)}&saved=1`);
+  redirect(`/my-jr?saved=1&draftId=${encodeURIComponent(savedDraftId)}`);
 }
 
 function getString(formData: FormData, name: string) {

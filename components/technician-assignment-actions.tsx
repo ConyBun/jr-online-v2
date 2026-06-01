@@ -6,17 +6,21 @@ import SubmitConfirmButton from "@/components/submit-confirm-button";
 
 type TechnicianAssignmentActionsProps = {
   assignmentId: string;
+  showAccept?: boolean;
 };
 
 export default function TechnicianAssignmentActions({
   assignmentId,
+  showAccept = true,
 }: TechnicianAssignmentActionsProps) {
   const [isRejectOpen, setIsRejectOpen] = useState(false);
   const [remark, setRemark] = useState("");
 
   return (
     <>
-      <form action="/api/jr-assignments/accept" method="post">
+      {showAccept ? (
+
+        <form action="/api/jr-assignments/accept" method="post">
         <input type="hidden" name="assignmentId" value={assignmentId} />
         <SubmitConfirmButton
           title="ยืนยันการรับงาน"
@@ -28,6 +32,8 @@ export default function TechnicianAssignmentActions({
           รับงาน
         </SubmitConfirmButton>
       </form>
+
+      ) : null}
 
       <button
         type="button"

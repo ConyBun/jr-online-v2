@@ -7,6 +7,7 @@ import {
   getJrRequestInput,
   JrRequestValidationError,
   resubmitRevisedJrRequest,
+  submitDraftJrRequest,
 } from "@/lib/jr-request";
 import { verifySessionToken } from "@/lib/session";
 
@@ -33,6 +34,8 @@ export async function POST(request: Request) {
   try {
     result = jrId
       ? await resubmitRevisedJrRequest(jrId, input, user)
+      : draftId
+      ? await submitDraftJrRequest(draftId, input, user)
       : await createJrRequest(input, user);
   } catch (error) {
     if (error instanceof JrRequestValidationError) {
@@ -46,7 +49,7 @@ export async function POST(request: Request) {
   }
 
   if (draftId) {
-    await markJrDraftConverted(draftId, user, result.jrNo);
+    await markJrDraftConverted(draftId, user);
   }
 
   await sendJrSubmittedEmail({

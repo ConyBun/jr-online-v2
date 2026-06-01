@@ -10,9 +10,11 @@ import {
   FileText,
 } from "lucide-react";
 import AppSidebar from "@/components/app-sidebar";
+import AssignmentDecisionActions from "@/components/assignment-decision-actions";
 import AssignmentPanel from "@/components/assignment-panel";
 import { prisma } from "@/lib/db";
 import { ensureJrAssignTable, getJrAssignments } from "@/lib/jr-assignment";
+import { isAdminUser } from "@/lib/roles";
 import { verifySessionToken, type SessionUser } from "@/lib/session";
 
 type AssignedJrPageProps = {
@@ -34,6 +36,7 @@ type JrAssignListRow = {
 type JrAssignDetailRow = JrAssignListRow & {
   jr_req_need_dt: string | null;
   jr_req_emp_no: string | null;
+  jr_req_emp_email: string | null;
   jr_req_dept: string | null;
   jr_req_cc: string | null;
   jr_req_rank: string | null;
@@ -56,22 +59,27 @@ type AttachmentRow = {
   jr_attach_size: string;
 };
 
-export default async function AssignedJrPage({ searchParams }: AssignedJrPageProps) {
+export default async function AssignedJrPage({
+  searchParams,
+}: AssignedJrPageProps) {
   const cookieStore = await cookies();
   const token = cookieStore.get("session")?.value;
 
   if (!token) redirect("/login");
 
   const user = await verifySessionToken(token);
+  const isAdmin = await isAdminUser(user);
   const params = (await searchParams) ?? {};
   const selectedJrId = getValue(params.jrId);
   const assigned = getValue(params.assigned) === "1";
+  const revised = getValue(params.revised) === "1";
+  const rejected = getValue(params.rejected) === "1";
   const error = getValue(params.error);
-  const jrRows = await getAssignableJrRows(user);
+  const jrRows = await getAssignableJrRows(user, isAdmin);
   const activeJrId = selectedJrId || jrRows[0]?.jr_req_id || "";
   const detailData = activeJrId
     ? await Promise.all([
-        getJrDetail(activeJrId, user),
+        getJrDetail(activeJrId, user, isAdmin),
         getApproverStamps(activeJrId),
         getAttachments(activeJrId),
         getJrAssignments(activeJrId),
@@ -95,7 +103,8 @@ export default async function AssignedJrPage({ searchParams }: AssignedJrPagePro
               </p>
               <h1 className="mt-1 text-2xl font-bold text-white">มอบหมายงาน</h1>
               <p className="mt-1 text-sm text-slate-400">
-                ตรวจสอบ JR ที่อนุมัติครบแล้ว แล้วมอบหมายให้ PM / UT / ENG พร้อมเลือกพนักงานรับผิดชอบ
+                ตรวจสอบ JR ที่อนุมัติครบแล้ว แล้วมอบหมายให้ M / UT / ENG
+                พร้อมเลือกพนักงานรับผิดชอบ
               </p>
             </div>
             <div className="rounded-lg border border-red-900/40 bg-[#7f1d1d]/20 px-4 py-3 text-right text-sm">
@@ -109,6 +118,14 @@ export default async function AssignedJrPage({ searchParams }: AssignedJrPagePro
           <div className="mb-5 flex items-center gap-2 rounded-xl border border-green-200 bg-green-50 px-4 py-3 text-sm font-semibold text-green-800">
             <CheckCircle2 size={18} />
             มอบหมายงานเรียบร้อยแล้ว และส่งเมลแจ้งผู้รับผิดชอบตามที่เลือก
+          </div>
+        ) : null}
+        {revised || rejected ? (
+          <div className="mb-5 flex items-center gap-2 rounded-xl border border-green-200 bg-green-50 px-4 py-3 text-sm font-semibold text-green-800">
+            <CheckCircle2 size={18} />
+            {revised
+              ? "ส่ง JR กลับให้ User แก้ไขเรียบร้อยแล้ว และส่งอีเมลแจ้งผู้แจ้งงานแล้ว"
+              : "Reject JR เรียบร้อยแล้ว และส่งอีเมลแจ้งผู้แจ้งงานแล้ว"}
           </div>
         ) : null}
         {error ? (
@@ -127,6 +144,10 @@ export default async function AssignedJrPage({ searchParams }: AssignedJrPagePro
               {detail ? (
                 <>
                   <JrPreviewCard detail={detail} attachments={attachments} />
+                  <AssignmentDecisionActions
+                    jrId={detail.jr_req_id}
+                    status={detail.jr_req_status}
+                  />
                   <AssignmentPanel
                     jrId={detail.jr_req_id}
                     initialAssignments={assignments.map((assignment) => ({
@@ -137,6 +158,7 @@ export default async function AssignedJrPage({ searchParams }: AssignedJrPagePro
                       costCenter: assignment.jr_asg_cc,
                       email: assignment.jr_asg_email,
                       status: assignment.jr_asg_status,
+                      remark: assignment.jr_asg_remark,
                     }))}
                   />
                 </>
@@ -169,32 +191,45 @@ function JrQueueList({
       </div>
       <div className="space-y-2">
         {rows.map((row) => (
-          <Link
-            key={row.jr_req_id}
-            href={`/assigned-jr?jrId=${encodeURIComponent(row.jr_req_id)}`}
-            className={[
-              "block rounded-lg border p-3 text-sm transition",
-              row.jr_req_id === activeJrId
-                ? "border-[#7f1d1d] bg-red-50"
-                : "border-slate-200 bg-slate-50 hover:border-[#7f1d1d]/50 hover:bg-white",
-            ].join(" ")}
-          >
-            <div className="font-bold text-[#111827]">{row.jr_req_no}</div>
-            <div className="mt-1 truncate text-xs text-slate-500">
-              {row.jr_req_work_type || "-"}
-            </div>
-            <div className="mt-2 flex items-center justify-between gap-2">
-              <span className="truncate text-xs text-slate-500">
-                {row.jr_req_emp_name || "-"}
-              </span>
-              <span className="rounded-full bg-green-100 px-2 py-0.5 text-[11px] font-bold text-green-700">
-                {row.jr_status_name || row.jr_req_status}
-              </span>
-            </div>
-          </Link>
+          <JrQueueItem key={row.jr_req_id} row={row} activeJrId={activeJrId} />
         ))}
       </div>
     </aside>
+  );
+}
+
+function JrQueueItem({
+  row,
+  activeJrId,
+}: {
+  row: JrAssignListRow;
+  activeJrId: string;
+}) {
+  const statusView = getAssignmentStatusView(row.jr_req_status, row.jr_status_name);
+
+  return (
+    <Link
+      href={`/assigned-jr?jrId=${encodeURIComponent(row.jr_req_id)}`}
+      className={[
+        "block rounded-lg border p-3 text-sm transition",
+        row.jr_req_id === activeJrId
+          ? "border-[#7f1d1d] bg-red-50"
+          : "border-slate-200 bg-slate-50 hover:border-[#7f1d1d]/50 hover:bg-white",
+      ].join(" ")}
+    >
+      <div className="font-bold text-[#111827]">{row.jr_req_no}</div>
+      <div className="mt-1 truncate text-xs text-slate-500">
+        {row.jr_req_work_type || "-"}
+      </div>
+      <div className="mt-2 flex items-center justify-between gap-2">
+        <span className="truncate text-xs text-slate-500">
+          {row.jr_req_emp_name || "-"}
+        </span>
+        <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${statusView.badgeClass}`}>
+          {statusView.label}
+        </span>
+      </div>
+    </Link>
   );
 }
 
@@ -205,6 +240,8 @@ function JrPreviewCard({
   detail: JrAssignDetailRow;
   attachments: AttachmentRow[];
 }) {
+  const statusView = getAssignmentStatusView(detail.jr_req_status, detail.jr_status_name);
+
   return (
     <section className="rounded-xl border border-slate-300 bg-white p-6 shadow-sm">
       <div className="mb-5 flex items-center justify-between border-b-2 border-[#111827] pb-4">
@@ -212,11 +249,15 @@ function JrPreviewCard({
           <p className="text-xs font-semibold uppercase tracking-[0.24em] text-[#7f1d1d]">
             Preview JR
           </p>
-          <h2 className="text-2xl font-bold text-[#111827]">{detail.jr_req_no}</h2>
+          <h2 className="text-2xl font-bold text-[#111827]">
+            {detail.jr_req_no}
+          </h2>
         </div>
-        <div className="rounded-md bg-[#111827] px-4 py-2 text-right text-xs text-white">
+        <div className={`rounded-md px-4 py-2 text-right text-xs ${statusView.detailClass}`}>
           <div className="text-slate-400">Status</div>
-          <div className="font-semibold text-red-200">{detail.jr_status_name}</div>
+          <div className="font-semibold">
+            {statusView.label}
+          </div>
         </div>
       </div>
 
@@ -225,19 +266,32 @@ function JrPreviewCard({
           label="ชื่อผู้แจ้งงาน"
           value={`${detail.jr_req_emp_no || "-"} ${detail.jr_req_emp_name || ""}`.trim()}
         />
-        <PreviewItem label="รหัสเครื่องจักร" value={detail.jr_req_mc_code || "-"} />
+        <PreviewItem
+          label="รหัสเครื่องจักร"
+          value={detail.jr_req_mc_code || "-"}
+        />
         <PreviewItem label="แผนก/หน่วยงาน" value={detail.jr_req_dept || "-"} />
         <PreviewItem label="Cost Center" value={detail.jr_req_cc || "-"} />
         <PreviewItem label="ประเภทงาน" value={detail.jr_req_work_type || "-"} />
-        <PreviewItem label="Ranking" value={formatRanking(detail.jr_req_rank)} />
-        <PreviewItem label="Operation status" value={detail.jr_req_op_status || "-"} />
+        <PreviewItem
+          label="Ranking"
+          value={formatRanking(detail.jr_req_rank)}
+        />
+        <PreviewItem
+          label="Operation status"
+          value={detail.jr_req_op_status || "-"}
+        />
       </div>
 
       <AttachmentList attachments={attachments} />
 
       <div className="mt-5 rounded-md border border-slate-200 bg-slate-50 p-4">
-        <div className="mb-1 text-sm font-semibold text-[#111827]">รายละเอียดงาน</div>
-        <p className="text-sm leading-6 text-[#7f1d1d]">{detail.jr_req_detail || "-"}</p>
+        <div className="mb-1 text-sm font-semibold text-[#111827]">
+          รายละเอียดงาน
+        </div>
+        <p className="whitespace-pre-wrap text-sm leading-6 text-[#7f1d1d]">
+          {detail.jr_req_detail || "-"}
+        </p>
       </div>
     </section>
   );
@@ -300,6 +354,8 @@ function PreviewItem({ label, value }: { label: string; value: string }) {
 
 function formatRanking(value: string | null) {
   const labels: Record<string, string> = {
+    B1: "ภายในวันที่แจ้ง (B1)",
+    B2: "ภายใน 7 วัน (B2)",
     P1: "ภายใน 15 วัน (P1)",
     P2: "ภายใน 30 วัน (P2)",
     P3: "ภายใน 90 วัน (P3)",
@@ -307,7 +363,7 @@ function formatRanking(value: string | null) {
     E2: "ภายใน 180 วัน (E2)",
   };
 
-  return value ? labels[value] ?? value : "-";
+  return value ? (labels[value] ?? value) : "-";
 }
 
 function ApprovalTimeline({ stamps }: { stamps: JrApproverStampRow[] }) {
@@ -315,7 +371,9 @@ function ApprovalTimeline({ stamps }: { stamps: JrApproverStampRow[] }) {
     <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
       <div className="mb-4 flex items-center gap-2">
         <BadgeCheck size={20} className="text-[#7f1d1d]" />
-        <h2 className="text-sm font-bold text-[#111827]">ผู้อนุมัติที่ Stamp แล้ว</h2>
+        <h2 className="text-sm font-bold text-[#111827]">
+          ผู้อนุมัติที่ Stamp แล้ว
+        </h2>
       </div>
 
       <div className="space-y-3">
@@ -337,7 +395,8 @@ function ApprovalTimeline({ stamps }: { stamps: JrApproverStampRow[] }) {
               </div>
             </div>
             <div className="mt-2 text-sm font-semibold text-[#111827]">
-              {stamp.jr_appr_seq}. {stamp.jr_appr_emp_no || "-"} {stamp.jr_appr_name || ""}
+              {stamp.jr_appr_seq}. {stamp.jr_appr_emp_no || "-"}{" "}
+              {stamp.jr_appr_name || ""}
             </div>
           </div>
         ))}
@@ -350,7 +409,9 @@ function EmptyState() {
   return (
     <div className="rounded-xl border border-dashed border-slate-300 bg-white px-4 py-14 text-center">
       <FileText className="mx-auto mb-3 text-slate-400" size={38} />
-      <div className="font-semibold text-[#111827]">ยังไม่มี JR ที่พร้อมมอบหมายงาน</div>
+      <div className="font-semibold text-[#111827]">
+        ยังไม่มี JR ที่พร้อมมอบหมายงาน
+      </div>
       <p className="mt-1 text-sm text-slate-500">
         เมื่อ JR อนุมัติครบ สถานะ APPROVED จะมาแสดงในหน้านี้
       </p>
@@ -358,7 +419,39 @@ function EmptyState() {
   );
 }
 
-async function getAssignableJrRows(user: SessionUser) {
+function getAssignmentStatusView(status: string | null, statusName: string | null) {
+  if (status === "REJECTED") {
+    return {
+      label: "Reject",
+      badgeClass: "bg-red-100 text-red-700",
+      detailClass: "border border-red-800/50 bg-red-950 text-red-100",
+    };
+  }
+
+  if (status === "WAIT_ACCEPT" || status === "ASSIGNED" || status === "ACCEPTED") {
+    return {
+      label: "มอบหมายงานแล้ว",
+      badgeClass: "bg-green-100 text-green-700",
+      detailClass: "border border-green-800/50 bg-green-950 text-green-100",
+    };
+  }
+
+  if (status === "WAIT_ASSIGN" || status === "APPROVED" || status === "TEC_REJECT") {
+    return {
+      label: status === "TEC_REJECT" ? "Technician rejected" : "รอมอบหมาย",
+      badgeClass: "bg-blue-100 text-blue-700",
+      detailClass: "border border-blue-800/50 bg-blue-950 text-blue-100",
+    };
+  }
+
+  return {
+    label: statusName || status || "-",
+    badgeClass: "bg-slate-100 text-slate-700",
+    detailClass: "border border-slate-700 bg-[#111827] text-white",
+  };
+}
+
+async function getAssignableJrRows(user: SessionUser, isAdmin: boolean) {
   await ensureJrAssignTable();
 
   return await prisma.$queryRaw<JrAssignListRow[]>`
@@ -375,20 +468,33 @@ async function getAssignableJrRows(user: SessionUser) {
     FROM dbo.jr_req r
     LEFT JOIN dbo.jr_status s
       ON s.jr_status_code = r.jr_req_status
-    WHERE r.jr_req_status IN (${"APPROVED"}, ${"ASSIGNED"})
+    WHERE r.jr_req_status IN (
+    ${"WAIT_ASSIGN"},
+    ${"WAIT_ACCEPT"},
+    ${"APPROVED"},
+    ${"ASSIGNED"},
+    ${"TEC_REJECT"}
+  )
       AND (
-        ${user.id} = 'LOCAL-ADMIN'
+        ${isAdmin ? 1 : 0} = 1
         OR r.jr_req_com_code = ${user.companyCode}
         OR r.jr_req_emp_no = ${user.id}
       )
     ORDER BY
-      CASE r.jr_req_status WHEN 'APPROVED' THEN 1 ELSE 2 END,
+      CASE r.jr_req_status
+        WHEN 'WAIT_ASSIGN' THEN 1
+        WHEN 'TEC_REJECT' THEN 1
+        WHEN 'APPROVED' THEN 2
+        WHEN 'WAIT_ACCEPT' THEN 3
+        WHEN 'ASSIGNED' THEN 3
+        ELSE 9
+      END,
       r.jr_req_upd_dt DESC,
       r.jr_req_id DESC
   `;
 }
 
-async function getJrDetail(jrId: string, user: SessionUser) {
+async function getJrDetail(jrId: string, user: SessionUser, isAdmin: boolean) {
   const rows = await prisma.$queryRaw<JrAssignDetailRow[]>`
     SELECT TOP (1)
       CONVERT(varchar(30), r.jr_req_id) AS jr_req_id,
@@ -400,6 +506,7 @@ async function getJrDetail(jrId: string, user: SessionUser) {
       r.jr_req_mc_code,
       r.jr_req_emp_name,
       r.jr_req_emp_no,
+      requester.emp_email_bus AS jr_req_emp_email,
       r.jr_req_dept,
       r.jr_req_cc,
       r.jr_req_rank,
@@ -410,10 +517,13 @@ async function getJrDetail(jrId: string, user: SessionUser) {
     FROM dbo.jr_req r
     LEFT JOIN dbo.jr_status s
       ON s.jr_status_code = r.jr_req_status
+    LEFT JOIN dbo.emp_mstr requester
+      ON requester.emp_person_num = r.jr_req_emp_no
+      OR requester.emp_user_id = r.jr_req_emp_no
     WHERE r.jr_req_id = ${jrId}
-      AND r.jr_req_status IN (${"APPROVED"}, ${"ASSIGNED"})
+      AND r.jr_req_status IN (${"WAIT_ASSIGN"}, ${"WAIT_ACCEPT"}, ${"APPROVED"}, ${"ASSIGNED"}, ${"TEC_REJECT"})
       AND (
-        ${user.id} = 'LOCAL-ADMIN'
+        ${isAdmin ? 1 : 0} = 1
         OR r.jr_req_com_code = ${user.companyCode}
         OR r.jr_req_emp_no = ${user.id}
       )

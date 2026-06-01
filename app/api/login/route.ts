@@ -27,9 +27,10 @@ const prisma = new PrismaClient({ adapter });
 
 export async function POST(req: Request) {
   const startedAt = Date.now();
-  const { username, password } = await req.json();
+  const { username, password, plantCode } = await req.json();
   const rawUsername = typeof username === "string" ? username.trim() : "";
   const rawPassword = typeof password === "string" ? password : "";
+  const selectedPlantCode = normalizePlantCode(plantCode);
   const loginName = normalizeLoginName(rawUsername);
 
   if (!loginName || !rawPassword) {
@@ -39,7 +40,7 @@ export async function POST(req: Request) {
     );
   }
 
-  const localAdminResult = await tryLocalAdminLogin(loginName, rawPassword);
+  const localAdminResult = await tryLocalAdminLogin(loginName, rawPassword, selectedPlantCode);
 
   if (localAdminResult) {
     console.log(`[login] local admin completed in ${Date.now() - startedAt}ms`);
@@ -78,6 +79,10 @@ export async function POST(req: Request) {
       emp_email_bus: true,
       emp_th_dept: true,
       emp_en_dept: true,
+      emp_th_div: true,
+      emp_en_div: true,
+      emp_th_sec: true,
+      emp_en_sec: true,
       emp_cc_code: true,
       emp_com_code: true,
       emp_user_id: true,
@@ -150,9 +155,10 @@ export async function POST(req: Request) {
       username: bindUsername,
       name: thaiName || englishName || bindUsername,
       email: user.emp_email_bus,
-      department: user.emp_th_dept || user.emp_en_dept,
+      department: getEmployeeDepartment(user),
       costCenter: user.emp_cc_code,
       companyCode: user.emp_com_code,
+      plantCode: selectedPlantCode,
     };
 
     const token = await createSessionToken(sessionUser);
@@ -191,6 +197,25 @@ function normalizeLoginName(username: string) {
   return nameOnly.trim();
 }
 
+function getEmployeeDepartment(user: {
+  emp_en_div?: string | null;
+  emp_th_div?: string | null;
+  emp_en_dept?: string | null;
+  emp_th_dept?: string | null;
+  emp_en_sec?: string | null;
+  emp_th_sec?: string | null;
+}) {
+  return (
+    user.emp_en_div ||
+    user.emp_th_div ||
+    user.emp_en_dept ||
+    user.emp_th_dept ||
+    user.emp_en_sec ||
+    user.emp_th_sec ||
+    null
+  );
+}
+
 function getNumberEnv(name: string, fallback: number) {
   const rawValue = process.env[name];
   const value = rawValue ? Number(rawValue) : NaN;
@@ -198,7 +223,7 @@ function getNumberEnv(name: string, fallback: number) {
   return Number.isFinite(value) && value > 0 ? value : fallback;
 }
 
-async function tryLocalAdminLogin(username: string, password: string) {
+async function tryLocalAdminLogin(username: string, password: string, plantCode: string) {
   const enabled = process.env.LOCAL_ADMIN_ENABLED === "true";
   const adminUsername = process.env.LOCAL_ADMIN_USERNAME?.trim();
   const adminPassword = process.env.LOCAL_ADMIN_PASSWORD ?? "";
@@ -221,6 +246,7 @@ async function tryLocalAdminLogin(username: string, password: string) {
     department: "System Admin",
     costCenter: null,
     companyCode: null,
+    plantCode,
   };
 
   const token = await createSessionToken(sessionUser);
@@ -238,6 +264,13 @@ async function tryLocalAdminLogin(username: string, password: string) {
     success: true,
     user: sessionUser,
   });
+}
+
+function normalizePlantCode(value: unknown) {
+  const allowedPlantCodes = new Set(["SCG", "NKIE", "HK", "NK1", "NK2"]);
+  const plantCode = typeof value === "string" ? value.trim().toUpperCase() : "";
+
+  return allowedPlantCodes.has(plantCode) ? plantCode : "SCG";
 }
 
 function getErrorDetail(error: unknown) {

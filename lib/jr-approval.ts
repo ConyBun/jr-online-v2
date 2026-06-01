@@ -3,6 +3,7 @@ import {
   sendJrApprovalEmailFromRequest,
   sendJrRequesterDecisionEmailFromRequest,
 } from "@/lib/jr-email";
+import { getDefaultStatusSeq, JR_STATUS } from "@/lib/jr-status";
 
 export type ApprovalAction = "APPROVED" | "REJECTED" | "REVISE";
 
@@ -36,6 +37,7 @@ export async function processJrApproval({
   remark,
   requestOrigin,
   allowLocalAdmin = false,
+  allowAdminOverride = false,
   bypassActorCheck = false,
 }: {
   jrId: string;
@@ -44,6 +46,7 @@ export async function processJrApproval({
   remark: string;
   requestOrigin?: string;
   allowLocalAdmin?: boolean;
+  allowAdminOverride?: boolean;
   bypassActorCheck?: boolean;
 }) {
   const currentApprover = await getCurrentApprover(jrId);
@@ -55,7 +58,8 @@ export async function processJrApproval({
   if (
     !bypassActorCheck &&
     currentApprover.jr_appr_emp_no !== actorId &&
-    !(allowLocalAdmin && actorId === "LOCAL-ADMIN")
+    !(allowLocalAdmin && actorId === "LOCAL-ADMIN") &&
+    !allowAdminOverride
   ) {
     throw new JrApprovalError("Approver is not allowed for this step", "FORBIDDEN");
   }
@@ -124,7 +128,8 @@ async function approveCurrentStep(
     if (!nextSeq) {
       await tx.$executeRaw`
         UPDATE dbo.jr_req
-        SET jr_req_status = ${"APPROVED"},
+        SET jr_req_status = ${JR_STATUS.WAIT_ASSIGN},
+            jr_req_status_seq = ${getDefaultStatusSeq(JR_STATUS.WAIT_ASSIGN)},
             jr_req_upd_by = ${actorId},
             jr_req_upd_dt = SYSDATETIME()
         WHERE jr_req_id = ${currentApprover.jr_req_id}
@@ -145,7 +150,7 @@ async function approveCurrentStep(
         ${currentApprover.jr_req_id},
         ${"APPROVE"},
         ${"WAIT_APPROVE"},
-        ${nextSeq ? "WAIT_APPROVE" : "APPROVED"},
+        ${nextSeq ? "WAIT_APPROVE" : "WAIT_ASSIGN"},
         ${actorId},
         SYSDATETIME(),
         ${remark || `Approve step ${currentApprover.jr_appr_seq}`}
@@ -177,6 +182,7 @@ async function closeRequestWithDecision(
     await tx.$executeRaw`
       UPDATE dbo.jr_req
       SET jr_req_status = ${action},
+          jr_req_status_seq = ${getDefaultStatusSeq(action)},
           jr_req_upd_by = ${actorId},
           jr_req_upd_dt = SYSDATETIME()
       WHERE jr_req_id = ${currentApprover.jr_req_id}

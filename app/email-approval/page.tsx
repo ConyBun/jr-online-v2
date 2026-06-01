@@ -6,7 +6,9 @@ type EmailApprovalPageProps = {
   searchParams?: Promise<Record<string, string | string[] | undefined>>;
 };
 
-export default async function EmailApprovalPage({ searchParams }: EmailApprovalPageProps) {
+export default async function EmailApprovalPage({
+  searchParams,
+}: EmailApprovalPageProps) {
   const params = (await searchParams) ?? {};
   const token = getValue(params.token);
   const error = getValue(params.error);
@@ -16,16 +18,25 @@ export default async function EmailApprovalPage({ searchParams }: EmailApprovalP
     redirect("/email-approval/result?status=invalid");
   }
 
-  if (tokenRow.jr_tok_action === "APPROVED") {
-    redirect(`/api/email-approval?token=${encodeURIComponent(token)}`);
-  }
-
-  const actionLabel = tokenRow.jr_tok_action === "REVISE" ? "Revise" : "Reject";
-  const actionThai = tokenRow.jr_tok_action === "REVISE" ? "ส่งกลับแก้ไข" : "ไม่อนุมัติ";
+  const actionLabel =
+    tokenRow.jr_tok_action === "APPROVED"
+      ? "Approve"
+      : tokenRow.jr_tok_action === "REVISE"
+        ? "Revise"
+        : "Reject";
+  const actionThai =
+    tokenRow.jr_tok_action === "APPROVED"
+      ? "อนุมัติ"
+      : tokenRow.jr_tok_action === "REVISE"
+        ? "ส่งกลับแก้ไข"
+        : "ไม่อนุมัติ";
   const actionClass =
-    tokenRow.jr_tok_action === "REVISE"
-      ? "bg-amber-500 hover:bg-amber-600"
-      : "bg-[#7f1d1d] hover:bg-[#991b1b]";
+    tokenRow.jr_tok_action === "APPROVED"
+      ? "bg-green-600 hover:bg-green-700"
+      : tokenRow.jr_tok_action === "REVISE"
+        ? "bg-amber-500 hover:bg-amber-600"
+        : "bg-[#7f1d1d] hover:bg-[#991b1b]";
+  const remarkRequired = tokenRow.jr_tok_action !== "APPROVED";
 
   return (
     <main className="flex min-h-screen items-center justify-center bg-[#0f1115] px-6 py-10 text-[#111827]">
@@ -38,7 +49,8 @@ export default async function EmailApprovalPage({ searchParams }: EmailApprovalP
             {actionLabel} JR {tokenRow.jr_req_no}
           </h1>
           <p className="mt-1 text-sm text-slate-500">
-            ผู้อนุมัติลำดับ {tokenRow.jr_appr_seq}: {tokenRow.jr_appr_emp_no} {tokenRow.jr_appr_name}
+            ผู้อนุมัติลำดับ {tokenRow.jr_appr_seq}: {tokenRow.jr_appr_emp_no}{" "}
+            {tokenRow.jr_appr_name}
           </p>
         </div>
 
@@ -53,13 +65,22 @@ export default async function EmailApprovalPage({ searchParams }: EmailApprovalP
           <div>
             <label className="block text-sm font-bold text-[#111827]">
               เหตุผลสำหรับการ{actionThai}
+              {!remarkRequired ? (
+                <span className="ml-2 text-xs font-semibold text-slate-500">
+                  (ไม่บังคับ)
+                </span>
+              ) : null}
             </label>
             <textarea
               name="remark"
-              required
+              required={remarkRequired}
               rows={5}
               className="mt-2 w-full resize-none rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-sm outline-none focus:border-[#7f1d1d] focus:bg-white"
-              placeholder="กรุณาระบุเหตุผล"
+              placeholder={
+                remarkRequired
+                  ? "กรุณาระบุเหตุผล"
+                  : "ระบุความคิดเห็นเพิ่มเติมได้ถ้ามี"
+              }
             />
           </div>
           <div className="flex flex-wrap justify-end gap-3">

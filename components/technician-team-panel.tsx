@@ -1,10 +1,13 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import { Plus, Search, Trash2, Users, X } from "lucide-react";
+import LookupPagination from "@/components/lookup-pagination";
 import SubmitConfirmButton from "@/components/submit-confirm-button";
 
 type Employee = {
+  rowKey?: string;
   id: string;
   username: string | null;
   name: string;
@@ -17,58 +20,136 @@ type TeamMember = Employee & {
   teamId?: string;
 };
 
+type Pagination = {
+  page: number;
+  pageSize: number;
+  total: number;
+  totalPages: number;
+};
+
 type TechnicianTeamPanelProps = {
   assignmentId: string;
   initialMembers: TeamMember[];
+  readOnly?: boolean;
+  acceptOnSubmit?: boolean;
+  footerActions?: ReactNode;
 };
 
 export default function TechnicianTeamPanel({
   assignmentId,
   initialMembers,
+  readOnly = false,
+  acceptOnSubmit = false,
+  footerActions,
 }: TechnicianTeamPanelProps) {
   const [members, setMembers] = useState<TeamMember[]>(initialMembers);
   const [isOpen, setIsOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [employees, setEmployees] = useState<Employee[]>([]);
+  const [pagination, setPagination] = useState<Pagination>({
+    page: 1,
+    pageSize: 10,
+    total: 0,
+    totalPages: 1,
+  });
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState("");
+  const searchRequestId = useRef(0);
   const membersJson = useMemo(() => JSON.stringify(members), [members]);
+  const submitTitle = acceptOnSubmit ? "Confirm job acceptance" : "Confirm team update";
+  const submitMessage = acceptOnSubmit
+    ? members.length > 0
+      ? "Accept this job and save the selected team members?"
+      : "Accept this job without additional team members?"
+    : members.length > 0
+      ? "Save the selected team members?"
+      : "Confirm that there are no additional team members?";
+  const submitConfirmLabel = acceptOnSubmit ? "Accept Job" : "Save Team";
+
 
   const openLookup = () => {
     setIsOpen(true);
     setQuery("");
+    setPagination({
+      page: 1,
+      pageSize: 10,
+      total: 0,
+      totalPages: 1,
+    });
     setError("");
-    void searchEmployees("");
   };
 
   const closeLookup = () => {
     setIsOpen(false);
     setQuery("");
     setEmployees([]);
+    setPagination({
+      page: 1,
+      pageSize: 10,
+      total: 0,
+      totalPages: 1,
+    });
     setError("");
   };
 
-  const searchEmployees = async (searchValue = query) => {
+  const searchEmployees = useCallback(async (searchValue: string, page = 1) => {
     const searchText = searchValue.trim();
+    const requestId = searchRequestId.current + 1;
+    searchRequestId.current = requestId;
 
     setIsLoading(true);
     setError("");
 
     try {
-      const response = await fetch(`/api/employees/search?q=${encodeURIComponent(searchText)}`);
+      const params = new URLSearchParams({
+        q: searchText,
+        page: page.toString(),
+        pageSize: "10",
+      });
+      const response = await fetch(
+        `/api/employees/search?${params.toString()}`,
+      );
 
       if (!response.ok) {
         throw new Error("search failed");
       }
 
-      const data = (await response.json()) as { employees: Employee[] };
+      const data = (await response.json()) as {
+        employees: Employee[];
+        pagination?: Pagination;
+      };
+      if (requestId !== searchRequestId.current) {
+        return;
+      }
       setEmployees(data.employees);
+      setPagination(
+        data.pagination ?? {
+          page,
+          pageSize: 10,
+          total: data.employees.length,
+          totalPages: 1,
+        },
+      );
     } catch {
-      setError("ค้นหาพนักงานไม่สำเร็จ");
+      if (requestId === searchRequestId.current) {
+        setError("ค้นหาพนักงานไม่สำเร็จ");
+      }
     } finally {
-      setIsLoading(false);
+      if (requestId === searchRequestId.current) {
+        setIsLoading(false);
+      }
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    if (!isOpen) return;
+
+    const timer = window.setTimeout(() => {
+      void searchEmployees(query, 1);
+    }, 350);
+
+    return () => window.clearTimeout(timer);
+  }, [isOpen, query, searchEmployees]);
 
   const addMember = (employee: Employee) => {
     setMembers((current) => {
@@ -81,7 +162,9 @@ export default function TechnicianTeamPanel({
   };
 
   const removeMember = (employeeId: string) => {
-    setMembers((current) => current.filter((member) => member.id !== employeeId));
+    setMembers((current) =>
+      current.filter((member) => member.id !== employeeId),
+    );
   };
 
   return (
@@ -92,18 +175,20 @@ export default function TechnicianTeamPanel({
           <div>
             <h3 className="text-sm font-bold text-[#111827]">ทีมช่างร่วมงาน</h3>
             <p className="text-xs text-slate-500">
-              เพิ่มช่างที่เข้าร่วมงานนี้ได้หลายคน หลังจากรับงานแล้ว
+              เพิ่มช่างที่เข้าร่วมงานนี้ได้หลายคน
             </p>
           </div>
         </div>
-        <button
-          type="button"
-          onClick={openLookup}
-          className="flex h-8 items-center gap-2 rounded-md bg-[#111827] px-3 text-xs font-bold text-white hover:bg-black"
-        >
-          <Plus size={14} />
-          เพิ่มทีม
-        </button>
+        {!readOnly && (
+          <button
+            type="button"
+            onClick={openLookup}
+            className="flex h-8 items-center gap-2 rounded-md bg-[#111827] px-3 text-xs font-bold text-white hover:bg-black"
+          >
+            <Plus size={14} />
+            Add team
+          </button>
+        )}
       </div>
 
       {members.length > 0 ? (
@@ -124,14 +209,16 @@ export default function TechnicianTeamPanel({
               <div className="truncate text-xs text-slate-500">
                 {member.email || "-"}
               </div>
-              <button
-                type="button"
-                onClick={() => removeMember(member.id)}
-                className="flex h-8 w-8 items-center justify-center rounded-sm bg-[#7f1d1d] text-white hover:bg-[#991b1b]"
-                title={`ลบ ${member.name}`}
-              >
-                <Trash2 size={14} />
-              </button>
+              {!readOnly && (
+                <button
+                  type="button"
+                  onClick={() => removeMember(member.id)}
+                  className="flex h-8 w-8 items-center justify-center rounded-sm bg-[#7f1d1d] text-white hover:bg-[#991b1b]"
+                  title={`ลบ ${member.name}`}
+                >
+                  <Trash2 size={14} />
+                </button>
+              )}
             </div>
           ))}
         </div>
@@ -141,32 +228,39 @@ export default function TechnicianTeamPanel({
         </div>
       )}
 
-      <form action="/api/jr-assignments/team" method="post" className="mt-3 flex justify-end">
-        <input type="hidden" name="assignmentId" value={assignmentId} />
-        <input type="hidden" name="teamMembers" value={membersJson} />
-        <SubmitConfirmButton
-          title={members.length > 0 ? "ยืนยันบันทึกทีมงาน" : "ยืนยันไม่เพิ่มทีมงาน"}
-          message={
-            members.length > 0
-              ? "ต้องการบันทึกทีมช่างร่วมงานตามรายชื่อที่เลือกใช่หรือไม่?"
-              : "ต้องการยืนยันรับงานโดยไม่มีทีมงานเพิ่มเติมใช่หรือไม่?"
-          }
-          confirmLabel={members.length > 0 ? "บันทึกทีม" : "ยืนยันรับงาน"}
-          icon={null}
-          className="h-9 rounded-md bg-[#7f1d1d] px-4 text-xs font-bold text-white shadow-md hover:bg-[#991b1b] disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-500"
-        >
-          บันทึกทีม
-        </SubmitConfirmButton>
-      </form>
+      {!readOnly ? (
+        <div className="mt-3 flex flex-wrap justify-end gap-3">
+          <form
+            action={acceptOnSubmit ? "/api/jr-assignments/accept" : "/api/jr-assignments/team"}
+            method="post"
+          >
+            <input type="hidden" name="assignmentId" value={assignmentId} />
+            <input type="hidden" name="teamMembers" value={membersJson} />
+
+            <SubmitConfirmButton
+              title={submitTitle}
+              message={submitMessage}
+              confirmLabel={submitConfirmLabel}
+              icon={null}
+              className="h-10 rounded-md bg-[#7f1d1d] px-5 text-sm font-bold text-white shadow-md hover:bg-[#991b1b]"
+            >
+              {submitConfirmLabel}
+            </SubmitConfirmButton>
+          </form>
+          {footerActions}
+        </div>
+      ) : null}
 
       {isOpen ? (
         <EmployeeLookupModal
           query={query}
           setQuery={setQuery}
           employees={employees}
+          pagination={pagination}
           isLoading={isLoading}
           error={error}
-          onSearch={() => searchEmployees()}
+          onSearch={() => searchEmployees(query, 1)}
+          onGoPage={(targetPage) => searchEmployees(query, targetPage)}
           onClose={closeLookup}
           onAdd={addMember}
         />
@@ -179,18 +273,22 @@ function EmployeeLookupModal({
   query,
   setQuery,
   employees,
+  pagination,
   isLoading,
   error,
   onSearch,
+  onGoPage,
   onClose,
   onAdd,
 }: {
   query: string;
   setQuery: (value: string) => void;
   employees: Employee[];
+  pagination: Pagination;
   isLoading: boolean;
   error: string;
   onSearch: () => void;
+  onGoPage: (page: number) => void;
   onClose: () => void;
   onAdd: (employee: Employee) => void;
 }) {
@@ -198,7 +296,9 @@ function EmployeeLookupModal({
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4">
       <div className="w-full max-w-3xl rounded-xl border border-slate-700 bg-[#f4f4f5] p-5 shadow-2xl">
         <div className="mb-4 flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-[#7f1d1d]">ค้นหาพนักงานเข้าทีม</h2>
+          <h2 className="text-sm font-semibold text-[#7f1d1d]">
+            ค้นหาพนักงานเข้าทีม
+          </h2>
           <button
             type="button"
             onClick={onClose}
@@ -233,6 +333,11 @@ function EmployeeLookupModal({
         </div>
 
         {error ? <p className="mt-2 text-xs text-red-600">{error}</p> : null}
+        {isLoading && employees.length > 0 ? (
+          <p className="mt-2 text-xs font-semibold text-[#7f1d1d]">
+            กำลังอัปเดตข้อมูล...
+          </p>
+        ) : null}
 
         <div className="mt-4 max-h-80 overflow-auto rounded-md border border-slate-300 bg-white">
           <table className="w-full table-fixed border-collapse text-xs text-slate-700">
@@ -245,25 +350,45 @@ function EmployeeLookupModal({
             </colgroup>
             <thead className="sticky top-0 bg-[#181b22] text-center text-[11px] font-semibold text-white">
               <tr>
-                <th className="border-b border-r border-slate-300 px-2 py-2">รหัส</th>
-                <th className="border-b border-r border-slate-300 px-2 py-2">ชื่อ-นามสกุล</th>
-                <th className="border-b border-r border-slate-300 px-2 py-2">แผนก</th>
-                <th className="border-b border-r border-slate-300 px-2 py-2">Cost Center</th>
+                <th className="border-b border-r border-slate-300 px-2 py-2">
+                  รหัส
+                </th>
+                <th className="border-b border-r border-slate-300 px-2 py-2">
+                  ชื่อ-นามสกุล
+                </th>
+                <th className="border-b border-r border-slate-300 px-2 py-2">
+                  แผนก
+                </th>
+                <th className="border-b border-r border-slate-300 px-2 py-2">
+                  Cost Center
+                </th>
                 <th className="border-b border-slate-300 px-2 py-2">เพิ่ม</th>
               </tr>
             </thead>
             <tbody>
-              {isLoading ? (
-                <tr>
-                  <td colSpan={5} className="px-3 py-5 text-center text-xs text-slate-500">
-                    กำลังค้นหา...
-                  </td>
-                </tr>
-              ) : employees.length > 0 ? (
-                employees.map((employee) => (
-                  <tr key={employee.id} className="border-t border-slate-200">
-                    <td className="border-r border-slate-200 px-2 py-2">{employee.id}</td>
-                    <td className="border-r border-slate-200 px-2 py-2">{employee.name}</td>
+              {employees.length > 0 ? (
+                employees.map((employee, index) => (
+                  <tr
+                    key={
+                      employee.rowKey ??
+                      `${employee.id}-${employee.username ?? ""}-${index}`
+                    }
+                    onClick={() => onAdd(employee)}
+                    tabIndex={0}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter" || event.key === " ") {
+                        event.preventDefault();
+                        onAdd(employee);
+                      }
+                    }}
+                    className="cursor-pointer border-t border-slate-200 hover:bg-red-50 focus:bg-red-50 focus:outline-none"
+                  >
+                    <td className="border-r border-slate-200 px-2 py-2">
+                      {employee.id}
+                    </td>
+                    <td className="border-r border-slate-200 px-2 py-2">
+                      {employee.name}
+                    </td>
                     <td className="border-r border-slate-200 px-2 py-2">
                       {employee.department ?? "-"}
                     </td>
@@ -273,7 +398,10 @@ function EmployeeLookupModal({
                     <td className="px-2 py-1 text-center">
                       <button
                         type="button"
-                        onClick={() => onAdd(employee)}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          onAdd(employee);
+                        }}
                         className="h-7 w-14 rounded-sm bg-[#7f1d1d] text-[11px] font-semibold text-white hover:bg-[#991b1b]"
                       >
                         เพิ่ม
@@ -281,9 +409,21 @@ function EmployeeLookupModal({
                     </td>
                   </tr>
                 ))
+              ) : isLoading ? (
+                <tr>
+                  <td
+                    colSpan={5}
+                    className="px-3 py-5 text-center text-xs text-slate-500"
+                  >
+                    กำลังค้นหา...
+                  </td>
+                </tr>
               ) : (
                 <tr>
-                  <td colSpan={5} className="px-3 py-5 text-center text-xs text-slate-500">
+                  <td
+                    colSpan={5}
+                    className="px-3 py-5 text-center text-xs text-slate-500"
+                  >
                     พิมพ์คำค้นหาแล้วกดค้นหา
                   </td>
                 </tr>
@@ -291,6 +431,13 @@ function EmployeeLookupModal({
             </tbody>
           </table>
         </div>
+        <LookupPagination
+          page={pagination.page}
+          totalPages={pagination.totalPages}
+          total={pagination.total}
+          isLoading={isLoading}
+          onGoPage={onGoPage}
+        />
       </div>
     </div>
   );

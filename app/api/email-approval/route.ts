@@ -41,11 +41,11 @@ export async function POST(request: Request) {
   const remark = getString(formData, "remark");
   const tokenRow = token ? await getApprovalToken(token) : null;
 
-  if (!tokenRow || tokenRow.jr_tok_action === "APPROVED") {
+  if (!tokenRow) {
     redirect("/email-approval/result?status=invalid");
   }
 
-  if (!remark) {
+  if (tokenRow.jr_tok_action !== "APPROVED" && !remark) {
     redirect(`/email-approval?token=${encodeURIComponent(token)}&error=remark`);
   }
 

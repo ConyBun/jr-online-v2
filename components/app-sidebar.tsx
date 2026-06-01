@@ -5,11 +5,12 @@ import {
   ClipboardList,
   FilePlus2,
   Home,
-  MailCheck,
   MessageCircleQuestion,
+  ShieldCheck,
   Users,
   Wrench,
 } from "lucide-react";
+import { isAdminUser } from "@/lib/roles";
 
 type ActiveMenu = "home" | "create" | "list" | "assigned" | "technician" | "admin" | "qa";
 
@@ -23,7 +24,7 @@ const menuItems = [
   { key: "list", href: "/my-jr", label: "My JR", icon: <ClipboardList size={34} /> },
   { key: "assigned", href: "/assigned-jr", label: "มอบหมายงาน", icon: <Users size={34} /> },
   { key: "technician", href: "/technician-jr", label: "งานช่าง", icon: <Wrench size={34} /> },
-  { key: "admin", href: "/admin/mail-test", label: "Admin Mail", icon: <MailCheck size={34} /> },
+  { key: "admin", href: "/admin/users", label: "Admin", icon: <ShieldCheck size={34} /> },
   { key: "qa", label: "ถาม-ตอบ", icon: <MessageCircleQuestion size={34} /> },
 ] satisfies Array<{
   key: ActiveMenu;
@@ -36,8 +37,9 @@ export default async function AppSidebar({ active }: AppSidebarProps) {
   const cookieStore = await cookies();
   const token = cookieStore.get("session")?.value;
   const user = token ? await verifySessionToken(token).catch(() => null) : null;
+  const isAdmin = await isAdminUser(user);
   const visibleMenuItems = menuItems.filter(
-    (item) => item.key !== "admin" || user?.id === "LOCAL-ADMIN",
+    (item) => item.key !== "admin" || isAdmin,
   );
 
   return (

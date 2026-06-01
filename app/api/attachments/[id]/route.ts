@@ -2,6 +2,7 @@ import { readFile, stat } from "fs/promises";
 import path from "path";
 import { cookies } from "next/headers";
 import { prisma } from "@/lib/db";
+import { isAdminUser } from "@/lib/roles";
 import { verifySessionToken } from "@/lib/session";
 
 export const runtime = "nodejs";
@@ -41,6 +42,7 @@ export async function GET(
   }
 
   const user = await verifySessionToken(token);
+  const isAdmin = await isAdminUser(user);
   const { id } = await params;
   const attachmentId = Number(id);
 
@@ -73,7 +75,7 @@ export async function GET(
   }
 
   const canAccess =
-    canAccessAttachment(user, attachment) ||
+    canAccessAttachment(user, attachment, isAdmin) ||
     (await canAccessAssignedAttachment(user.id, attachment.jr_req_id));
 
   if (!canAccess) {
@@ -111,8 +113,9 @@ export async function GET(
 function canAccessAttachment(
   user: { id: string; companyCode: string | null },
   attachment: AttachmentRow,
+  isAdmin: boolean,
 ) {
-  if (user.id === "LOCAL-ADMIN") return true;
+  if (isAdmin) return true;
   if (attachment.jr_req_emp_no === user.id) return true;
   if (attachment.jr_req_cr_by === user.id) return true;
   if (attachment.jr_appr_emp_no === user.id) return true;

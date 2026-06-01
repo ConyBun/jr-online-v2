@@ -1,0 +1,280 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Search, ShieldCheck, X } from "lucide-react";
+
+type Employee = {
+  rowKey?: string;
+  id: string;
+  username: string | null;
+  name: string;
+  department: string | null;
+  costCenter: string | null;
+  email: string | null;
+};
+
+const emptyEmployee: Employee = {
+  id: "",
+  username: "",
+  name: "",
+  department: "",
+  costCenter: "",
+  email: "",
+};
+
+export default function AdminRoleUserForm() {
+  const [selectedEmployee, setSelectedEmployee] = useState<Employee>(emptyEmployee);
+  const [isOpen, setIsOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [employees, setEmployees] = useState<Employee[]>([]);
+  const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState("");
+  const searchRequestId = useRef(0);
+
+  const searchEmployees = useCallback(async (searchValue: string) => {
+    const searchText = searchValue.trim();
+    const requestId = searchRequestId.current + 1;
+    searchRequestId.current = requestId;
+    setIsLoading(true);
+    setError("");
+
+    try {
+      const params = new URLSearchParams({
+        q: searchText,
+        pageSize: "10",
+      });
+      const response = await fetch(`/api/employees/search?${params.toString()}`);
+
+      if (!response.ok) {
+        throw new Error("search failed");
+      }
+
+      const data = (await response.json()) as { employees: Employee[] };
+      if (requestId !== searchRequestId.current) {
+        return;
+      }
+      setEmployees(data.employees);
+    } catch {
+      if (requestId === searchRequestId.current) {
+        setError("Search employee failed");
+      }
+    } finally {
+      if (requestId === searchRequestId.current) {
+        setIsLoading(false);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!isOpen) return;
+
+    const timer = window.setTimeout(() => {
+      void searchEmployees(query);
+    }, 350);
+
+    return () => window.clearTimeout(timer);
+  }, [isOpen, query, searchEmployees]);
+
+  const openLookup = () => {
+    setIsOpen(true);
+    setQuery("");
+  };
+
+  const selectEmployee = (employee: Employee) => {
+    setSelectedEmployee(employee);
+    setIsOpen(false);
+    setQuery("");
+    setEmployees([]);
+    setError("");
+  };
+
+  return (
+    <>
+      <form action="/api/admin/role-users" method="post" className="space-y-4">
+        <input type="hidden" name="action" value="save" />
+        <input type="hidden" name="empNo" value={selectedEmployee.id} />
+        <input type="hidden" name="username" value={selectedEmployee.username ?? ""} />
+        <input type="hidden" name="name" value={selectedEmployee.name} />
+        <input type="hidden" name="email" value={selectedEmployee.email ?? ""} />
+
+        <label className="block">
+          <span className="mb-1 block text-sm font-semibold text-slate-600">
+            Employee<span className="text-[#7f1d1d]">*</span>
+          </span>
+          <div className="flex h-11">
+            <input
+              value={
+                selectedEmployee.id
+                  ? `${selectedEmployee.id} / ${selectedEmployee.name}`
+                  : "Select employee from SQL"
+              }
+              readOnly
+              className="min-w-0 flex-1 rounded-l-md border border-r-0 border-slate-300 bg-slate-100 px-3 text-sm font-semibold text-[#111827] outline-none"
+            />
+            <button
+              type="button"
+              onClick={openLookup}
+              className="flex w-12 items-center justify-center rounded-r-md bg-[#7f1d1d] text-white hover:bg-[#991b1b]"
+              title="Search employee"
+            >
+              <Search size={20} />
+            </button>
+          </div>
+        </label>
+
+        <div className="grid gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm">
+          <ReadOnlyLine label="Employee No." value={selectedEmployee.id} />
+          <ReadOnlyLine label="Username" value={selectedEmployee.username} />
+          <ReadOnlyLine label="Name" value={selectedEmployee.name} />
+          <ReadOnlyLine label="Department" value={selectedEmployee.department} />
+          <ReadOnlyLine label="Cost Center" value={selectedEmployee.costCenter} />
+          <ReadOnlyLine label="Email" value={selectedEmployee.email} />
+        </div>
+
+        <label className="block">
+          <span className="mb-1 block text-sm font-semibold text-slate-600">Role</span>
+          <select
+            name="role"
+            defaultValue="ADMIN"
+            className="h-11 w-full rounded-md border border-slate-300 bg-white px-3 text-sm font-semibold text-[#111827] outline-none focus:border-[#7f1d1d]"
+          >
+            <option value="ADMIN">ADMIN</option>
+            <option value="DISPATCHER">DISPATCHER</option>
+            <option value="TECHNICIAN">TECHNICIAN</option>
+          </select>
+        </label>
+
+        <button
+          disabled={!selectedEmployee.id}
+          className="flex h-11 w-full items-center justify-center gap-2 rounded-md bg-[#7f1d1d] px-5 text-sm font-bold text-white shadow-md hover:bg-[#991b1b] disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-500"
+        >
+          <ShieldCheck size={16} />
+          Save Role
+        </button>
+      </form>
+
+      {isOpen ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4">
+          <div className="w-full max-w-4xl rounded-xl border border-slate-700 bg-[#f4f4f5] p-5 shadow-2xl">
+            <div className="mb-4 flex items-center justify-between">
+              <h2 className="text-sm font-semibold text-[#7f1d1d]">
+                Search Employee From SQL
+              </h2>
+              <button
+                type="button"
+                onClick={() => setIsOpen(false)}
+                className="flex h-8 w-8 items-center justify-center rounded-md text-slate-500 hover:bg-white"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="flex h-10">
+              <input
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    void searchEmployees(query);
+                  }
+                }}
+                placeholder="Employee no, username, name, lastname, or cost center"
+                className="min-w-0 flex-1 rounded-l-md border border-r-0 border-slate-300 px-3 text-sm text-slate-700 outline-none focus:border-[#7f1d1d]"
+                autoFocus
+              />
+              <button
+                type="button"
+                onClick={() => searchEmployees(query)}
+                className="flex w-28 items-center justify-center gap-2 rounded-r-md bg-[#7f1d1d] text-xs font-semibold text-white hover:bg-[#991b1b]"
+              >
+                <Search size={16} />
+                Search
+              </button>
+            </div>
+
+            {error ? <p className="mt-2 text-xs text-red-600">{error}</p> : null}
+            {isLoading && employees.length > 0 ? (
+              <p className="mt-2 text-xs font-semibold text-[#7f1d1d]">Updating results...</p>
+            ) : null}
+
+            <div className="mt-4 max-h-96 overflow-auto rounded-md border border-slate-300 bg-white">
+              <table className="w-full table-fixed border-collapse text-xs text-slate-700">
+                <colgroup>
+                  <col className="w-[110px]" />
+                  <col className="w-[120px]" />
+                  <col />
+                  <col className="w-[160px]" />
+                  <col className="w-[110px]" />
+                  <col className="w-[84px]" />
+                </colgroup>
+                <thead className="sticky top-0 bg-[#181b22] text-center text-[11px] font-semibold text-white">
+                  <tr>
+                    <th className="border-b border-r border-slate-300 px-2 py-2">Emp No.</th>
+                    <th className="border-b border-r border-slate-300 px-2 py-2">Username</th>
+                    <th className="border-b border-r border-slate-300 px-2 py-2">Name</th>
+                    <th className="border-b border-r border-slate-300 px-2 py-2">Department</th>
+                    <th className="border-b border-r border-slate-300 px-2 py-2">Cost Center</th>
+                    <th className="border-b border-slate-300 px-2 py-2">Select</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {employees.length > 0 ? (
+                    employees.map((employee, index) => (
+                      <tr
+                        key={employee.rowKey ?? `${employee.id}-${employee.username ?? ""}-${index}`}
+                        className="border-t border-slate-200"
+                      >
+                        <td className="border-r border-slate-200 px-2 py-2">{employee.id}</td>
+                        <td className="border-r border-slate-200 px-2 py-2">
+                          {employee.username ?? "-"}
+                        </td>
+                        <td className="border-r border-slate-200 px-2 py-2">{employee.name}</td>
+                        <td className="border-r border-slate-200 px-2 py-2">
+                          {employee.department ?? "-"}
+                        </td>
+                        <td className="border-r border-slate-200 px-2 py-2">
+                          {employee.costCenter ?? "-"}
+                        </td>
+                        <td className="px-2 py-1 text-center">
+                          <button
+                            type="button"
+                            onClick={() => selectEmployee(employee)}
+                            className="h-7 w-16 rounded-sm bg-[#7f1d1d] text-[11px] font-semibold text-white hover:bg-[#991b1b]"
+                          >
+                            Select
+                          </button>
+                        </td>
+                      </tr>
+                    ))
+                  ) : isLoading ? (
+                    <tr>
+                      <td colSpan={6} className="px-3 py-5 text-center text-xs text-slate-500">
+                        Searching...
+                      </td>
+                    </tr>
+                  ) : (
+                    <tr>
+                      <td colSpan={6} className="px-3 py-5 text-center text-xs text-slate-500">
+                        Type a keyword and press Search.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+function ReadOnlyLine({ label, value }: { label: string; value: string | null }) {
+  return (
+    <div className="grid grid-cols-[110px_1fr] gap-3">
+      <span className="font-semibold text-slate-500">{label}</span>
+      <span className="font-bold text-[#111827]">{value || "-"}</span>
+    </div>
+  );
+}

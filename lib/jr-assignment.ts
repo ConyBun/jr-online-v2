@@ -1,8 +1,10 @@
 import { prisma } from "@/lib/db";
 import { sendJrAssignedEmail } from "@/lib/jr-email";
+import { isAdminUser } from "@/lib/roles";
+import { getDefaultStatusSeq, JR_STATUS } from "@/lib/jr-status";
 import type { SessionUser } from "@/lib/session";
 
-export type AssignmentUnitCode = "PM" | "UT" | "ENG";
+export type AssignmentUnitCode = "M" | "UT" | "ENG";
 
 export type JrAssignmentInput = {
   jrId: string;
@@ -26,6 +28,7 @@ type JrAssignmentRow = {
   jr_asg_cc: string | null;
   jr_asg_email: string | null;
   jr_asg_status: string | null;
+  jr_asg_remark: string | null;
 };
 
 type JrAssignRequestRow = {
@@ -119,12 +122,13 @@ export async function getJrAssignments(jrId: string) {
       jr_asg_dept,
       jr_asg_cc,
       jr_asg_email,
-      jr_asg_status
+      jr_asg_status,
+      jr_asg_remark
     FROM dbo.jr_assign
     WHERE jr_asg_req_id = ${jrId}
     ORDER BY
       CASE jr_asg_unit
-        WHEN 'PM' THEN 1
+        WHEN 'M' THEN 1
         WHEN 'UT' THEN 2
         WHEN 'ENG' THEN 3
         ELSE 9
@@ -144,7 +148,8 @@ export async function assignJrToTechnicians(
   }
 
   const invalid = input.assignments.find(
-    (assignment) => !assignment.unit || !assignment.empNo || !assignment.empName,
+    (assignment) =>
+      !assignment.unit || !assignment.empNo || !assignment.empName,
   );
 
   if (invalid) {
@@ -159,7 +164,7 @@ export async function assignJrToTechnicians(
         jr_req_status
       FROM dbo.jr_req WITH (UPDLOCK, HOLDLOCK)
       WHERE jr_req_id = ${input.jrId}
-        AND jr_req_status IN (${ "APPROVED" }, ${ "ASSIGNED" })
+        AND jr_req_status IN (${JR_STATUS.WAIT_ASSIGN}, ${JR_STATUS.WAIT_ACCEPT}, ${JR_STATUS.APPROVED}, ${JR_STATUS.TEC_REJECT})
     `;
     const jr = requestRows[0];
 
@@ -185,6 +190,8 @@ export async function assignJrToTechnicians(
             jr_asg_cc = ${assignment.costCenter || null},
             jr_asg_email = ${assignment.email || null},
             jr_asg_status = ${"ASSIGNED"},
+            jr_asg_accept_dt = NULL,
+            jr_asg_remark = NULL,
             jr_asg_upd_by = ${user.id},
             jr_asg_upd_dt = SYSDATETIME()
         WHEN NOT MATCHED THEN
@@ -221,7 +228,8 @@ export async function assignJrToTechnicians(
 
     await tx.$executeRaw`
       UPDATE dbo.jr_req
-      SET jr_req_status = ${"ASSIGNED"},
+      SET jr_req_status = ${JR_STATUS.WAIT_ACCEPT},
+          jr_req_status_seq = ${getDefaultStatusSeq(JR_STATUS.WAIT_ACCEPT)},
           jr_req_upd_by = ${user.id},
           jr_req_upd_dt = SYSDATETIME()
       WHERE jr_req_id = ${input.jrId}
@@ -240,8 +248,8 @@ export async function assignJrToTechnicians(
       VALUES (
         ${input.jrId},
         ${"ASSIGN"},
-        ${jr.jr_req_status || "APPROVED"},
-        ${"ASSIGNED"},
+        ${jr.jr_req_status || JR_STATUS.WAIT_ASSIGN},
+        ${JR_STATUS.WAIT_ACCEPT},
         ${user.id},
         SYSDATETIME(),
         ${`Assign JR ${jr.jr_req_no} to ${input.assignments.map((assignment) => `${assignment.unit}:${assignment.empNo}`).join(", ")}`}
@@ -274,17 +282,20 @@ export async function acceptJrAssignment(
   user: SessionUser,
 ) {
   await ensureJrAssignTable();
+  const isAdmin = await isAdminUser(user);
 
   return await prisma.$transaction(async (tx) => {
-    const assignmentRows = await tx.$queryRaw<Array<{
-      jr_asg_id: string;
-      jr_asg_req_id: string;
-      jr_asg_unit: string;
-      jr_asg_emp_no: string | null;
-      jr_asg_status: string | null;
-      jr_req_no: string;
-      jr_req_status: string | null;
-    }>>`
+    const assignmentRows = await tx.$queryRaw<
+      Array<{
+        jr_asg_id: string;
+        jr_asg_req_id: string;
+        jr_asg_unit: string;
+        jr_asg_emp_no: string | null;
+        jr_asg_status: string | null;
+        jr_req_no: string;
+        jr_req_status: string | null;
+      }>
+    >`
       SELECT TOP (1)
         CONVERT(varchar(30), a.jr_asg_id) AS jr_asg_id,
         CONVERT(varchar(30), a.jr_asg_req_id) AS jr_asg_req_id,
@@ -299,7 +310,7 @@ export async function acceptJrAssignment(
       WHERE a.jr_asg_id = ${assignmentId}
         AND (
           a.jr_asg_emp_no = ${user.id}
-          OR ${user.id} = 'LOCAL-ADMIN'
+          OR ${isAdmin ? 1 : 0} = 1
         )
     `;
     const assignment = assignmentRows[0];
@@ -336,7 +347,8 @@ export async function acceptJrAssignment(
     if (totalOpen === 0) {
       await tx.$executeRaw`
         UPDATE dbo.jr_req
-        SET jr_req_status = ${"ACCEPTED"},
+        SET jr_req_status = ${JR_STATUS.ACCEPTED},
+            jr_req_status_seq = ${getDefaultStatusSeq(JR_STATUS.ACCEPTED)},
             jr_req_upd_by = ${user.id},
             jr_req_upd_dt = SYSDATETIME()
         WHERE jr_req_id = ${assignment.jr_asg_req_id}
@@ -356,8 +368,8 @@ export async function acceptJrAssignment(
       VALUES (
         ${assignment.jr_asg_req_id},
         ${"ACCEPT_ASSIGN"},
-        ${assignment.jr_req_status || "ASSIGNED"},
-        ${totalOpen === 0 ? "ACCEPTED" : "ASSIGNED"},
+        ${assignment.jr_req_status || JR_STATUS.WAIT_ACCEPT},
+        ${totalOpen === 0 ? JR_STATUS.ACCEPTED : JR_STATUS.WAIT_ACCEPT},
         ${user.id},
         SYSDATETIME(),
         ${`Accept ${assignment.jr_asg_unit} assignment for JR ${assignment.jr_req_no}`}
@@ -380,6 +392,7 @@ export async function rejectJrAssignment({
   await ensureJrAssignTable();
 
   const reason = remark.trim();
+  const isAdmin = await isAdminUser(user);
 
   if (!reason) {
     throw new Error("กรุณาระบุเหตุผลที่ไม่รับงาน");
@@ -390,15 +403,17 @@ export async function rejectJrAssignment({
   }
 
   return await prisma.$transaction(async (tx) => {
-    const assignmentRows = await tx.$queryRaw<Array<{
-      jr_asg_id: string;
-      jr_asg_req_id: string;
-      jr_asg_unit: string;
-      jr_asg_emp_no: string | null;
-      jr_asg_status: string | null;
-      jr_req_no: string;
-      jr_req_status: string | null;
-    }>>`
+    const assignmentRows = await tx.$queryRaw<
+      Array<{
+        jr_asg_id: string;
+        jr_asg_req_id: string;
+        jr_asg_unit: string;
+        jr_asg_emp_no: string | null;
+        jr_asg_status: string | null;
+        jr_req_no: string;
+        jr_req_status: string | null;
+      }>
+    >`
       SELECT TOP (1)
         CONVERT(varchar(30), a.jr_asg_id) AS jr_asg_id,
         CONVERT(varchar(30), a.jr_asg_req_id) AS jr_asg_req_id,
@@ -414,13 +429,15 @@ export async function rejectJrAssignment({
         AND a.jr_asg_status = ${"ASSIGNED"}
         AND (
           a.jr_asg_emp_no = ${user.id}
-          OR ${user.id} = 'LOCAL-ADMIN'
+          OR ${isAdmin ? 1 : 0} = 1
         )
     `;
     const assignment = assignmentRows[0];
 
     if (!assignment) {
-      throw new Error("ไม่พบงานที่สามารถ Reject ได้ หรือคุณไม่มีสิทธิ์ในงานนี้");
+      throw new Error(
+        "ไม่พบงานที่สามารถ Reject ได้ หรือคุณไม่มีสิทธิ์ในงานนี้",
+      );
     }
 
     await tx.$executeRaw`
@@ -431,7 +448,14 @@ export async function rejectJrAssignment({
           jr_asg_upd_dt = SYSDATETIME()
       WHERE jr_asg_id = ${assignmentId}
     `;
-
+    await tx.$executeRaw`
+      UPDATE dbo.jr_req
+      SET jr_req_status = ${JR_STATUS.WAIT_ASSIGN},
+          jr_req_status_seq = ${getDefaultStatusSeq(JR_STATUS.WAIT_ASSIGN)},
+          jr_req_upd_by = ${user.id},
+          jr_req_upd_dt = SYSDATETIME()
+      WHERE jr_req_id = ${assignment.jr_asg_req_id}
+    `;
     await tx.$executeRaw`
       INSERT INTO dbo.jr_log (
         jr_log_req_id,
@@ -445,8 +469,8 @@ export async function rejectJrAssignment({
       VALUES (
         ${assignment.jr_asg_req_id},
         ${"REJECT_ASSIGN"},
-        ${assignment.jr_req_status || "ASSIGNED"},
-        ${"ASSIGNED"},
+        ${JR_STATUS.TEC_REJECT},
+        ${JR_STATUS.WAIT_ASSIGN},
         ${user.id},
         SYSDATETIME(),
         ${`Reject ${assignment.jr_asg_unit} assignment for JR ${assignment.jr_req_no}: ${reason}`}
@@ -506,20 +530,23 @@ export async function addJrAssignmentTeamMembers({
 }) {
   await ensureJrAssignTable();
   const shouldRequireTeamMember = false;
+  const isAdmin = await isAdminUser(user);
 
   if (shouldRequireTeamMember && members.length === 0) {
     throw new Error("กรุณาเลือกสมาชิกทีมอย่างน้อย 1 คน");
   }
 
   return await prisma.$transaction(async (tx) => {
-    const assignmentRows = await tx.$queryRaw<Array<{
-      jr_asg_id: string;
-      jr_asg_req_id: string;
-      jr_asg_emp_no: string | null;
-      jr_asg_status: string | null;
-      jr_asg_unit: string;
-      jr_req_no: string;
-    }>>`
+    const assignmentRows = await tx.$queryRaw<
+      Array<{
+        jr_asg_id: string;
+        jr_asg_req_id: string;
+        jr_asg_emp_no: string | null;
+        jr_asg_status: string | null;
+        jr_asg_unit: string;
+        jr_req_no: string;
+      }>
+    >`
       SELECT TOP (1)
         CONVERT(varchar(30), a.jr_asg_id) AS jr_asg_id,
         CONVERT(varchar(30), a.jr_asg_req_id) AS jr_asg_req_id,
@@ -533,17 +560,22 @@ export async function addJrAssignmentTeamMembers({
       WHERE a.jr_asg_id = ${assignmentId}
         AND (
           a.jr_asg_emp_no = ${user.id}
-          OR ${user.id} = 'LOCAL-ADMIN'
+          OR ${isAdmin ? 1 : 0} = 1
         )
     `;
     const assignment = assignmentRows[0];
 
     if (!assignment) {
-      throw new Error("ไม่พบงานที่มอบหมาย หรือคุณไม่มีสิทธิ์เพิ่มทีมให้รายการนี้");
+      throw new Error(
+        "ไม่พบงานที่มอบหมาย หรือคุณไม่มีสิทธิ์เพิ่มทีมให้รายการนี้",
+      );
     }
 
-    if (assignment.jr_asg_status !== "ACCEPTED") {
-      throw new Error("ต้องกดรับงานก่อนจึงจะเพิ่มทีมได้");
+    if (
+      assignment.jr_asg_status !== "ASSIGNED" &&
+      assignment.jr_asg_status !== "ACCEPTED"
+    ) {
+      throw new Error("สถานะงานไม่ถูกต้อง");
     }
 
     for (const member of members) {

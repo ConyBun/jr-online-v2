@@ -1,12 +1,22 @@
 const JR_TIME_ZONE = "Asia/Bangkok";
 const JR_PREVIEW_SEQUENCE = "00x";
 
-export function getTodayJrNoPreview() {
-  return `${getBangkokDateKey()}-${JR_PREVIEW_SEQUENCE}`;
+export function getTodayJrNoPreview(plantCode?: string | null) {
+  return formatJrNoPreview(getBangkokDateKey(), plantCode);
 }
 
-export function formatJrNo(dateKey: string, sequence: number) {
-  return `${dateKey}-${String(sequence).padStart(3, "0")}`;
+export function formatJrNo(dateKey: string, sequence: number, plantCode?: string | null) {
+  return `${formatJrNoPrefix(plantCode)}${dateKey}-${String(sequence).padStart(3, "0")}`;
+}
+
+function formatJrNoPreview(dateKey: string, plantCode?: string | null) {
+  return `${formatJrNoPrefix(plantCode)}${dateKey}-${JR_PREVIEW_SEQUENCE}`;
+}
+
+function formatJrNoPrefix(plantCode?: string | null) {
+  const normalizedPlantCode = plantCode?.trim().toUpperCase();
+
+  return normalizedPlantCode ? `${normalizedPlantCode}-` : "";
 }
 
 export function getBangkokDateKey() {

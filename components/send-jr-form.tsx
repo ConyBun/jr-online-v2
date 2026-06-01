@@ -11,6 +11,8 @@ const fields = [
   "requesterDepartment",
   "requesterCostCenter",
   "machineCode",
+  "problemCode",
+  "problemDetail",
   "requestDate",
   "accountingCostType",
   "budgetNo",

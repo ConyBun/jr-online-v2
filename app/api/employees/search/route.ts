@@ -1,23 +1,30 @@
-import { PrismaClient } from "@/generated/prisma/client";
-import { PrismaMssql } from "@prisma/adapter-mssql";
 import { cookies } from "next/headers";
+import { prisma } from "@/lib/db";
 import { verifySessionToken } from "@/lib/session";
 
 export const runtime = "nodejs";
 
-const adapter = new PrismaMssql({
-  server: process.env.DB_SERVER!,
-  port: Number(process.env.DB_PORT),
-  database: process.env.DB_NAME!,
-  user: process.env.DB_USER!,
-  password: process.env.DB_PASSWORD!,
-  options: {
-    encrypt: true,
-    trustServerCertificate: true,
-  },
-});
-
-const prisma = new PrismaClient({ adapter });
+type EmployeeRow = {
+  emp_person_num: string;
+  emp_scg_emp_id: string | null;
+  emp_user_id: string | null;
+  emp_th_firstname: string | null;
+  emp_th_lastname: string | null;
+  emp_en_firstname: string | null;
+  emp_en_lastname: string | null;
+  emp_th_dept: string | null;
+  emp_en_dept: string | null;
+  emp_th_div: string | null;
+  emp_en_div: string | null;
+  emp_th_sec: string | null;
+  emp_en_sec: string | null;
+  emp_cc_code: string | null;
+  emp_email_bus: string | null;
+  emp_manager_per_num: string | null;
+  emp_manager_name: string | null;
+  emp_manager_user_id: string | null;
+  emp_manager_email: string | null;
+};
 
 export async function GET(request: Request) {
   const cookieStore = await cookies();
@@ -31,42 +38,229 @@ export async function GET(request: Request) {
 
   const { searchParams } = new URL(request.url);
   const query = searchParams.get("q")?.trim();
+  const includeManagers = searchParams.get("includeManagers") === "1";
+  const fastMode = searchParams.get("fast") === "1";
+  const page = getPositiveInt(searchParams.get("page"), 1);
+  const pageSize = Math.min(getPositiveInt(searchParams.get("pageSize"), query ? 20 : 5), 50);
+  const fetchSize = fastMode ? pageSize + 1 : pageSize;
+  const offset = (page - 1) * pageSize;
+  const codeLikeQuery = `${query ?? ""}%`;
+  const nameLikeQuery = `%${query ?? ""}%`;
 
-  const employees = await prisma.emp_mstr.findMany({
-    where: query
-      ? {
-          OR: [
-            { emp_person_num: { contains: query } },
-            { emp_user_id: { contains: query } },
-            { emp_th_firstname: { contains: query } },
-            { emp_th_lastname: { contains: query } },
-            { emp_en_firstname: { contains: query } },
-            { emp_en_lastname: { contains: query } },
-            { emp_cc_code: { contains: query } },
-          ],
-        }
-      : undefined,
-    select: {
-      emp_person_num: true,
-      emp_user_id: true,
-      emp_th_firstname: true,
-      emp_th_lastname: true,
-      emp_en_firstname: true,
-      emp_en_lastname: true,
-      emp_th_dept: true,
-      emp_en_dept: true,
-      emp_cc_code: true,
-      emp_email_bus: true,
-      emp_manager_per_num: true,
-      emp_manager_name: true,
-      emp_manager_user_id: true,
-      emp_manager_email: true,
-    },
-    orderBy: {
-      emp_person_num: "asc",
-    },
-    take: query ? 20 : 5,
-  });
+  const rows = query
+    ? includeManagers
+      ? await prisma.$queryRaw<EmployeeRow[]>`
+        WITH employee_matches AS (
+          SELECT
+            emp_person_num,
+            emp_scg_emp_id,
+            emp_user_id,
+            emp_th_firstname,
+            emp_th_lastname,
+            emp_en_firstname,
+            emp_en_lastname,
+            emp_th_dept,
+            emp_en_dept,
+            emp_th_div,
+            emp_en_div,
+            emp_th_sec,
+            emp_en_sec,
+            emp_cc_code,
+            emp_email_bus,
+            emp_manager_per_num,
+            emp_manager_name,
+            emp_manager_user_id,
+            emp_manager_email,
+            CAST(0 AS int) AS source_priority
+          FROM dbo.emp_mstr
+          WHERE
+            emp_person_num LIKE ${codeLikeQuery}
+            OR emp_scg_emp_id LIKE ${codeLikeQuery}
+            OR emp_user_id LIKE ${codeLikeQuery}
+            OR emp_cc_code LIKE ${codeLikeQuery}
+            OR emp_th_firstname LIKE ${nameLikeQuery}
+            OR emp_th_lastname LIKE ${nameLikeQuery}
+            OR emp_en_firstname LIKE ${nameLikeQuery}
+            OR emp_en_lastname LIKE ${nameLikeQuery}
+        ),
+        manager_matches AS (
+          SELECT
+            CONCAT('manager:', COALESCE(emp_manager_per_num, emp_manager_user_id, emp_manager_email, emp_manager_name)) AS emp_person_num,
+            emp_manager_per_num AS emp_scg_emp_id,
+            emp_manager_user_id AS emp_user_id,
+            emp_manager_name AS emp_th_firstname,
+            CAST(NULL AS nvarchar(255)) AS emp_th_lastname,
+            emp_manager_name AS emp_en_firstname,
+            CAST(NULL AS nvarchar(255)) AS emp_en_lastname,
+            CAST(NULL AS nvarchar(255)) AS emp_th_dept,
+            CAST(NULL AS nvarchar(255)) AS emp_en_dept,
+            CAST(NULL AS nvarchar(255)) AS emp_th_div,
+            CAST(NULL AS nvarchar(255)) AS emp_en_div,
+            CAST(NULL AS nvarchar(255)) AS emp_th_sec,
+            CAST(NULL AS nvarchar(255)) AS emp_en_sec,
+            CAST(NULL AS nvarchar(255)) AS emp_cc_code,
+            emp_manager_email AS emp_email_bus,
+            CAST(NULL AS nvarchar(255)) AS emp_manager_per_num,
+            CAST(NULL AS nvarchar(255)) AS emp_manager_name,
+            CAST(NULL AS nvarchar(255)) AS emp_manager_user_id,
+            CAST(NULL AS nvarchar(255)) AS emp_manager_email,
+            CAST(1 AS int) AS source_priority
+          FROM dbo.emp_mstr
+          WHERE
+            (emp_manager_per_num IS NOT NULL OR emp_manager_user_id IS NOT NULL OR emp_manager_name IS NOT NULL)
+            AND (
+              emp_manager_per_num LIKE ${codeLikeQuery}
+              OR emp_manager_user_id LIKE ${codeLikeQuery}
+              OR emp_manager_name LIKE ${nameLikeQuery}
+              OR emp_manager_email LIKE ${nameLikeQuery}
+            )
+          GROUP BY
+            emp_manager_per_num,
+            emp_manager_user_id,
+            emp_manager_name,
+            emp_manager_email
+        )
+        SELECT
+          emp_person_num,
+          emp_scg_emp_id,
+          emp_user_id,
+          emp_th_firstname,
+          emp_th_lastname,
+          emp_en_firstname,
+          emp_en_lastname,
+          emp_th_dept,
+          emp_en_dept,
+          emp_th_div,
+          emp_en_div,
+          emp_th_sec,
+          emp_en_sec,
+          emp_cc_code,
+          emp_email_bus,
+          emp_manager_per_num,
+          emp_manager_name,
+          emp_manager_user_id,
+          emp_manager_email
+        FROM (
+          SELECT * FROM employee_matches
+          UNION ALL
+          SELECT * FROM manager_matches
+          WHERE NOT EXISTS (
+            SELECT 1
+            FROM employee_matches e
+            WHERE e.emp_scg_emp_id = manager_matches.emp_scg_emp_id
+              OR e.emp_user_id = manager_matches.emp_user_id
+          )
+        ) matched
+        ORDER BY
+          source_priority ASC,
+          CASE
+            WHEN emp_scg_emp_id LIKE ${codeLikeQuery}
+              OR emp_person_num LIKE ${codeLikeQuery}
+              OR emp_user_id LIKE ${codeLikeQuery}
+              OR emp_cc_code LIKE ${codeLikeQuery}
+            THEN 0
+            ELSE 1
+          END ASC,
+          CASE
+            WHEN LEFT(LTRIM(COALESCE(emp_scg_emp_id, emp_user_id, '')), 1) LIKE '[0-9]' THEN 0
+            ELSE 1
+          END ASC,
+          COALESCE(emp_th_firstname, emp_en_firstname, emp_user_id, emp_scg_emp_id, '') ASC,
+          COALESCE(emp_th_lastname, emp_en_lastname, '') ASC,
+          COALESCE(emp_scg_emp_id, emp_user_id, emp_person_num) ASC,
+          emp_person_num ASC
+        OFFSET ${offset} ROWS FETCH NEXT ${fetchSize} ROWS ONLY
+      `
+      : await prisma.$queryRaw<EmployeeRow[]>`
+        SELECT
+          emp_person_num,
+          emp_scg_emp_id,
+          emp_user_id,
+          emp_th_firstname,
+          emp_th_lastname,
+          emp_en_firstname,
+          emp_en_lastname,
+          emp_th_dept,
+          emp_en_dept,
+          emp_th_div,
+          emp_en_div,
+          emp_th_sec,
+          emp_en_sec,
+          emp_cc_code,
+          emp_email_bus,
+          emp_manager_per_num,
+          emp_manager_name,
+          emp_manager_user_id,
+          emp_manager_email
+        FROM dbo.emp_mstr
+        WHERE
+          emp_person_num LIKE ${codeLikeQuery}
+          OR emp_scg_emp_id LIKE ${codeLikeQuery}
+          OR emp_user_id LIKE ${codeLikeQuery}
+          OR emp_cc_code LIKE ${codeLikeQuery}
+          OR emp_th_firstname LIKE ${nameLikeQuery}
+          OR emp_th_lastname LIKE ${nameLikeQuery}
+          OR emp_en_firstname LIKE ${nameLikeQuery}
+          OR emp_en_lastname LIKE ${nameLikeQuery}
+        ORDER BY
+          CASE
+            WHEN emp_scg_emp_id LIKE ${codeLikeQuery}
+              OR emp_person_num LIKE ${codeLikeQuery}
+              OR emp_user_id LIKE ${codeLikeQuery}
+              OR emp_cc_code LIKE ${codeLikeQuery}
+            THEN 0
+            ELSE 1
+          END ASC,
+          CASE
+            WHEN LEFT(LTRIM(COALESCE(emp_scg_emp_id, emp_user_id, '')), 1) LIKE '[0-9]' THEN 0
+            ELSE 1
+          END ASC,
+          COALESCE(emp_th_firstname, emp_en_firstname, emp_user_id, emp_scg_emp_id, '') ASC,
+          COALESCE(emp_th_lastname, emp_en_lastname, '') ASC,
+          COALESCE(emp_scg_emp_id, emp_user_id, emp_person_num) ASC,
+          emp_person_num ASC
+        OFFSET ${offset} ROWS FETCH NEXT ${fetchSize} ROWS ONLY
+      `
+    : await prisma.$queryRaw<EmployeeRow[]>`
+        SELECT
+          emp_person_num,
+          emp_scg_emp_id,
+          emp_user_id,
+          emp_th_firstname,
+          emp_th_lastname,
+          emp_en_firstname,
+          emp_en_lastname,
+          emp_th_dept,
+          emp_en_dept,
+          emp_th_div,
+          emp_en_div,
+          emp_th_sec,
+          emp_en_sec,
+          emp_cc_code,
+          emp_email_bus,
+          emp_manager_per_num,
+          emp_manager_name,
+          emp_manager_user_id,
+          emp_manager_email
+        FROM dbo.emp_mstr
+        ORDER BY
+          CASE
+            WHEN LEFT(LTRIM(COALESCE(emp_scg_emp_id, emp_user_id, '')), 1) LIKE '[0-9]' THEN 0
+            ELSE 1
+          END ASC,
+          COALESCE(emp_th_firstname, emp_en_firstname, emp_user_id, emp_scg_emp_id, '') ASC,
+          COALESCE(emp_th_lastname, emp_en_lastname, '') ASC,
+          COALESCE(emp_scg_emp_id, emp_user_id, emp_person_num) ASC,
+          emp_person_num ASC
+        OFFSET ${offset} ROWS FETCH NEXT ${fetchSize} ROWS ONLY
+      `;
+
+  const hasNextPage = fastMode && rows.length > pageSize;
+  const employees = hasNextPage ? rows.slice(0, pageSize) : rows;
+  const exactTotal = fastMode
+    ? null
+    : await getEmployeeTotal(query, codeLikeQuery, nameLikeQuery, includeManagers);
+  const total = exactTotal ?? offset + employees.length + (hasNextPage ? 1 : 0);
 
   return Response.json({
     employees: employees.map((employee) => {
@@ -74,10 +268,17 @@ export async function GET(request: Request) {
       const englishName = `${employee.emp_en_firstname ?? ""} ${employee.emp_en_lastname ?? ""}`.trim();
 
       return {
-        id: employee.emp_person_num,
+        rowKey: employee.emp_person_num,
+        id: employee.emp_scg_emp_id || employee.emp_user_id || "",
         username: employee.emp_user_id,
-        name: thaiName || englishName || employee.emp_user_id || employee.emp_person_num,
-        department: employee.emp_th_dept || employee.emp_en_dept,
+        name: thaiName || englishName || employee.emp_user_id || employee.emp_scg_emp_id,
+        department:
+          employee.emp_en_div ||
+          employee.emp_th_div ||
+          employee.emp_en_dept ||
+          employee.emp_th_dept ||
+          employee.emp_en_sec ||
+          employee.emp_th_sec,
         costCenter: employee.emp_cc_code,
         email: employee.emp_email_bus,
         manager: employee.emp_manager_per_num || employee.emp_manager_user_id || employee.emp_manager_name
@@ -92,5 +293,96 @@ export async function GET(request: Request) {
           : null,
       };
     }),
+    pagination: {
+      page,
+      pageSize,
+      total,
+      totalPages: Math.max(1, fastMode ? page + (hasNextPage ? 1 : 0) : Math.ceil(total / pageSize)),
+    },
   });
+}
+
+async function getEmployeeTotal(
+  query: string | undefined,
+  codeLikeQuery: string,
+  nameLikeQuery: string,
+  includeManagers: boolean,
+) {
+  const countRows = query
+    ? includeManagers
+      ? await prisma.$queryRaw<Array<{ total: number }>>`
+        WITH employee_matches AS (
+          SELECT
+            emp_person_num,
+            emp_scg_emp_id,
+            emp_user_id
+          FROM dbo.emp_mstr
+          WHERE
+            emp_person_num LIKE ${codeLikeQuery}
+            OR emp_scg_emp_id LIKE ${codeLikeQuery}
+            OR emp_user_id LIKE ${codeLikeQuery}
+            OR emp_cc_code LIKE ${codeLikeQuery}
+            OR emp_th_firstname LIKE ${nameLikeQuery}
+            OR emp_th_lastname LIKE ${nameLikeQuery}
+            OR emp_en_firstname LIKE ${nameLikeQuery}
+            OR emp_en_lastname LIKE ${nameLikeQuery}
+        ),
+        manager_matches AS (
+          SELECT
+            CONCAT('manager:', COALESCE(emp_manager_per_num, emp_manager_user_id, emp_manager_email, emp_manager_name)) AS emp_person_num,
+            emp_manager_per_num AS emp_scg_emp_id,
+            emp_manager_user_id AS emp_user_id
+          FROM dbo.emp_mstr
+          WHERE
+            (emp_manager_per_num IS NOT NULL OR emp_manager_user_id IS NOT NULL OR emp_manager_name IS NOT NULL)
+            AND (
+              emp_manager_per_num LIKE ${codeLikeQuery}
+              OR emp_manager_user_id LIKE ${codeLikeQuery}
+              OR emp_manager_name LIKE ${nameLikeQuery}
+              OR emp_manager_email LIKE ${nameLikeQuery}
+            )
+          GROUP BY
+            emp_manager_per_num,
+            emp_manager_user_id,
+            emp_manager_name,
+            emp_manager_email
+        )
+        SELECT COUNT(1) AS total
+        FROM (
+          SELECT emp_person_num FROM employee_matches
+          UNION ALL
+          SELECT emp_person_num
+          FROM manager_matches
+          WHERE NOT EXISTS (
+            SELECT 1
+            FROM employee_matches e
+            WHERE e.emp_scg_emp_id = manager_matches.emp_scg_emp_id
+              OR e.emp_user_id = manager_matches.emp_user_id
+          )
+        ) matched
+      `
+      : await prisma.$queryRaw<Array<{ total: number }>>`
+        SELECT COUNT(1) AS total
+        FROM dbo.emp_mstr
+        WHERE
+          emp_person_num LIKE ${codeLikeQuery}
+          OR emp_scg_emp_id LIKE ${codeLikeQuery}
+          OR emp_user_id LIKE ${codeLikeQuery}
+          OR emp_cc_code LIKE ${codeLikeQuery}
+          OR emp_th_firstname LIKE ${nameLikeQuery}
+          OR emp_th_lastname LIKE ${nameLikeQuery}
+          OR emp_en_firstname LIKE ${nameLikeQuery}
+          OR emp_en_lastname LIKE ${nameLikeQuery}
+      `
+    : await prisma.$queryRaw<Array<{ total: number }>>`
+        SELECT COUNT(1) AS total
+        FROM dbo.emp_mstr
+      `;
+
+  return Number(countRows[0]?.total ?? 0);
+}
+
+function getPositiveInt(value: string | null, fallback: number) {
+  const parsed = Number(value);
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback;
 }

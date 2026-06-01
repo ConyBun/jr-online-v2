@@ -5,6 +5,7 @@ import {
   JrApprovalError,
   processJrApproval,
 } from "@/lib/jr-approval";
+import { isAdminUser } from "@/lib/roles";
 import { verifySessionToken } from "@/lib/session";
 
 export const runtime = "nodejs";
@@ -18,6 +19,7 @@ export async function POST(request: Request) {
   }
 
   const user = await verifySessionToken(token);
+  const isAdmin = await isAdminUser(user);
   const formData = await request.formData();
   const jrId = getString(formData, "jrId");
   const action = getApprovalAction(getString(formData, "action"));
@@ -35,6 +37,7 @@ export async function POST(request: Request) {
       remark,
       requestOrigin: new URL(request.url).origin,
       allowLocalAdmin: true,
+      allowAdminOverride: isAdmin,
     });
   } catch (error) {
     if (error instanceof JrApprovalError) {

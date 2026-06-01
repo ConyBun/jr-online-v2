@@ -1,15 +1,26 @@
 "use client";
 
 import { Plus, Search, Trash2, User, X } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { ReactNode } from "react";
+import LookupPagination from "@/components/lookup-pagination";
+import { WORK_TYPE_CHANGED_EVENT } from "@/components/ranking-select-gate";
 
 type Employee = {
+  rowKey?: string;
   id: string;
   username: string | null;
   name: string;
   department: string | null;
   costCenter: string | null;
   email: string | null;
+};
+
+type Pagination = {
+  page: number;
+  pageSize: number;
+  total: number;
+  totalPages: number;
 };
 
 type ApproverRow = {
@@ -23,6 +34,7 @@ type WorkTypeApprovalRuleProps = {
   initialApprover?: Employee | null;
   initialWorkType?: string;
   initialApprovers?: string[];
+  rankingSlot?: ReactNode;
 };
 
 export default function WorkTypeApprovalRule({
@@ -30,6 +42,7 @@ export default function WorkTypeApprovalRule({
   initialApprover,
   initialWorkType,
   initialApprovers = [],
+  rankingSlot,
 }: WorkTypeApprovalRuleProps) {
   const initialRows = useMemo(
     () =>
@@ -52,8 +65,16 @@ export default function WorkTypeApprovalRule({
   const [activeRowId, setActiveRowId] = useState<number | null>(null);
   const [query, setQuery] = useState("");
   const [employees, setEmployees] = useState<Employee[]>([]);
+  const [pagination, setPagination] = useState<Pagination>({
+    page: 1,
+    pageSize: 5,
+    total: 0,
+    totalPages: 1,
+  });
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState("");
+  const searchRequestId = useRef(0);
+  const managerResolveRequestId = useRef(0);
   const isBreakdown = selectedWorkType.includes("Breakdown");
 
   const approverText = useMemo(
@@ -63,11 +84,52 @@ export default function WorkTypeApprovalRule({
 
   const selectWorkType = (workType: string) => {
     setSelectedWorkType(workType);
+    window.dispatchEvent(
+      new CustomEvent(WORK_TYPE_CHANGED_EVENT, { detail: { workType } }),
+    );
 
     if (workType.includes("Breakdown")) {
       setApprovers((current) => [current[0] ?? initialRow]);
     }
   };
+
+  const resolveManagerEmployee = useCallback(async (manager: Employee) => {
+    const managerSearchKey = manager.id || manager.username || manager.email || manager.name;
+    const requestId = managerResolveRequestId.current + 1;
+    managerResolveRequestId.current = requestId;
+
+    if (!managerSearchKey) {
+      return manager;
+    }
+
+    try {
+      const params = new URLSearchParams({
+        q: managerSearchKey,
+        page: "1",
+        pageSize: "10",
+        fast: "1",
+        includeManagers: "1",
+      });
+      const response = await fetch(`/api/employees/search?${params.toString()}`);
+
+      if (!response.ok) {
+        throw new Error("manager lookup failed");
+      }
+
+      const data = (await response.json()) as { employees: Employee[] };
+      if (requestId !== managerResolveRequestId.current) {
+        return null;
+      }
+
+      return findBestEmployeeMatch(data.employees, manager) ?? manager;
+    } catch {
+      if (requestId !== managerResolveRequestId.current) {
+        return null;
+      }
+
+      return manager;
+    }
+  }, []);
 
   useEffect(() => {
     const updateRequesterManager = (event: Event) => {
@@ -75,15 +137,19 @@ export default function WorkTypeApprovalRule({
 
       if (!manager) return;
 
-      setApprovers((current) => {
-        const firstRow = current[0] ?? initialRow;
-        const updatedFirstRow = {
-          ...firstRow,
-          employee: manager,
-          value: formatEmployee(manager),
-        };
+      void resolveManagerEmployee(manager).then((resolvedManager) => {
+        if (!resolvedManager) return;
 
-        return isBreakdown ? [updatedFirstRow] : [updatedFirstRow, ...current.slice(1)];
+        setApprovers((current) => {
+          const firstRow = current[0] ?? initialRow;
+          const updatedFirstRow = {
+            ...firstRow,
+            employee: resolvedManager,
+            value: formatEmployee(resolvedManager),
+          };
+
+          return isBreakdown ? [updatedFirstRow] : [updatedFirstRow, ...current.slice(1)];
+        });
       });
     };
 
@@ -92,7 +158,7 @@ export default function WorkTypeApprovalRule({
     return () => {
       window.removeEventListener("jr-requester-selected", updateRequesterManager);
     };
-  }, [initialRow, isBreakdown]);
+  }, [initialRow, isBreakdown, resolveManagerEmployee]);
 
   const addApprover = () => {
     if (isBreakdown) return;
@@ -122,7 +188,6 @@ export default function WorkTypeApprovalRule({
     setQuery("");
     setEmployees([]);
     setError("");
-    void searchEmployees("");
   };
 
   const closeLookup = () => {
@@ -132,26 +197,62 @@ export default function WorkTypeApprovalRule({
     setError("");
   };
 
-  const searchEmployees = async (searchValue = query) => {
+  const searchEmployees = useCallback(async (searchValue: string, page = 1) => {
     const searchText = searchValue.trim();
+    const requestId = searchRequestId.current + 1;
+    searchRequestId.current = requestId;
     setIsLoading(true);
     setError("");
 
     try {
-      const response = await fetch(`/api/employees/search?q=${encodeURIComponent(searchText)}`);
+      const params = new URLSearchParams({
+        q: searchText,
+        page: page.toString(),
+        pageSize: "10",
+        includeManagers: "1",
+      });
+      const response = await fetch(`/api/employees/search?${params.toString()}`);
 
       if (!response.ok) {
         throw new Error("search failed");
       }
 
-      const data = (await response.json()) as { employees: Employee[] };
-      setEmployees(data.employees);
+      const data = (await response.json()) as {
+        employees: Employee[];
+        pagination?: Pagination;
+      };
+      if (requestId !== searchRequestId.current) {
+        return;
+      }
+      if (data.employees.length > 0 || page === 1) {
+        setEmployees(data.employees);
+      }
+      setPagination(data.pagination ?? {
+        page,
+        pageSize: 10,
+        total: data.employees.length,
+        totalPages: 1,
+      });
     } catch {
-      setError("ค้นหาพนักงานไม่สำเร็จ");
+      if (requestId === searchRequestId.current) {
+        setError("ค้นหาพนักงานไม่สำเร็จ");
+      }
     } finally {
-      setIsLoading(false);
+      if (requestId === searchRequestId.current) {
+        setIsLoading(false);
+      }
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    if (activeRowId === null) return;
+
+    const timer = window.setTimeout(() => {
+      void searchEmployees(query, 1);
+    }, 350);
+
+    return () => window.clearTimeout(timer);
+  }, [activeRowId, query, searchEmployees]);
 
   const selectEmployee = (employee: Employee) => {
     if (activeRowId === null) return;
@@ -204,6 +305,8 @@ export default function WorkTypeApprovalRule({
           </div>
         </div>
       </div>
+
+      {rankingSlot}
 
       <section className="rounded-md border border-slate-200 bg-slate-50 p-3">
         <div className="mb-2 flex items-center justify-between gap-3">
@@ -289,7 +392,7 @@ export default function WorkTypeApprovalRule({
                 onKeyDown={(event) => {
                   if (event.key === "Enter") {
                     event.preventDefault();
-                    searchEmployees();
+                    void searchEmployees(query, 1);
                   }
                 }}
                 placeholder="พิมพ์เลขพนักงาน, username, ชื่อ หรือ นามสกุล"
@@ -298,7 +401,7 @@ export default function WorkTypeApprovalRule({
               />
               <button
                 type="button"
-                onClick={() => searchEmployees()}
+                onClick={() => searchEmployees(query, 1)}
                 className="flex w-24 items-center justify-center gap-2 rounded-r-md bg-[#7f1d1d] text-xs font-semibold text-white hover:bg-[#991b1b]"
               >
                 <Search size={16} />
@@ -307,6 +410,9 @@ export default function WorkTypeApprovalRule({
             </div>
 
             {error ? <p className="mt-2 text-xs text-red-600">{error}</p> : null}
+            {isLoading && employees.length > 0 ? (
+              <p className="mt-2 text-xs font-semibold text-[#7f1d1d]">กำลังอัปเดตข้อมูล...</p>
+            ) : null}
 
             <div className="mt-4 max-h-80 overflow-auto rounded-md border border-slate-300 bg-white">
               <table className="w-full table-fixed border-collapse text-xs text-slate-700">
@@ -327,15 +433,20 @@ export default function WorkTypeApprovalRule({
                   </tr>
                 </thead>
                 <tbody>
-                  {isLoading ? (
-                    <tr>
-                      <td colSpan={5} className="px-3 py-5 text-center text-xs text-slate-500">
-                        กำลังค้นหา...
-                      </td>
-                    </tr>
-                  ) : employees.length > 0 ? (
-                    employees.map((employee) => (
-                      <tr key={employee.id} className="border-t border-slate-200">
+                  {employees.length > 0 ? (
+                    employees.map((employee, index) => (
+                      <tr
+                        key={employee.rowKey ?? `${employee.id}-${employee.username ?? ""}-${index}`}
+                        onClick={() => selectEmployee(employee)}
+                        tabIndex={0}
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter" || event.key === " ") {
+                            event.preventDefault();
+                            selectEmployee(employee);
+                          }
+                        }}
+                        className="cursor-pointer border-t border-slate-200 hover:bg-red-50 focus:bg-red-50 focus:outline-none"
+                      >
                         <td className="border-r border-slate-200 px-2 py-2">{employee.id}</td>
                         <td className="border-r border-slate-200 px-2 py-2">{employee.name}</td>
                         <td className="border-r border-slate-200 px-2 py-2">{employee.department ?? "-"}</td>
@@ -343,7 +454,10 @@ export default function WorkTypeApprovalRule({
                         <td className="px-2 py-1 text-center">
                           <button
                             type="button"
-                            onClick={() => selectEmployee(employee)}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              selectEmployee(employee);
+                            }}
                             className="h-7 w-14 rounded-sm bg-[#7f1d1d] text-[11px] font-semibold text-white hover:bg-[#991b1b]"
                           >
                             เลือก
@@ -351,6 +465,12 @@ export default function WorkTypeApprovalRule({
                         </td>
                       </tr>
                     ))
+                  ) : isLoading ? (
+                    <tr>
+                      <td colSpan={5} className="px-3 py-5 text-center text-xs text-slate-500">
+                        กำลังค้นหา...
+                      </td>
+                    </tr>
                   ) : (
                     <tr>
                       <td colSpan={5} className="px-3 py-5 text-center text-xs text-slate-500">
@@ -361,6 +481,13 @@ export default function WorkTypeApprovalRule({
                 </tbody>
               </table>
             </div>
+            <LookupPagination
+              page={pagination.page}
+              totalPages={pagination.totalPages}
+              total={pagination.total}
+              isLoading={isLoading}
+              onGoPage={(targetPage) => searchEmployees(query, targetPage)}
+            />
           </div>
         </div>
       ) : null}
@@ -412,4 +539,49 @@ function formatEmployee(employee?: Employee | null) {
   if (!employee) return "";
 
   return `${employee.id} ${employee.name}`.trim();
+}
+
+function findBestEmployeeMatch(employees: Employee[], manager: Employee) {
+  const managerKeys = [
+    manager.rowKey,
+    manager.id,
+    manager.username,
+    manager.email,
+    manager.name,
+  ]
+    .flatMap((value) => getSearchKeys(value))
+    .filter(Boolean);
+
+  return (
+    employees.find((employee) => {
+      const employeeKeys = [
+        employee.rowKey,
+        employee.id,
+        employee.username,
+        employee.email,
+        employee.name,
+      ]
+        .flatMap((value) => getSearchKeys(value))
+        .filter(Boolean);
+
+      return managerKeys.some((managerKey) => employeeKeys.includes(managerKey));
+    }) ?? employees[0] ?? null
+  );
+}
+
+function getSearchKeys(value?: string | null) {
+  const normalized = normalizeSearchText(value);
+  const titleless = normalizeSearchText(
+    value?.replace(/\b(MR|MRS|MISS|MS|DR)\.?\b/gi, ""),
+  );
+
+  return [normalized, titleless].filter(Boolean);
+}
+
+function normalizeSearchText(value?: string | null) {
+  return (value ?? "")
+    .replace(/[.\-,]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toUpperCase();
 }

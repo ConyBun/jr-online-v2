@@ -1,12 +1,20 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Search, X } from "lucide-react";
+import LookupPagination from "@/components/lookup-pagination";
 
 type CostElement = {
   code: string;
   descriptionThai: string;
   descriptionEnglishShort: string;
+};
+
+type Pagination = {
+  page: number;
+  pageSize: number;
+  total: number;
+  totalPages: number;
 };
 
 type CostElementLookupProps = {
@@ -23,34 +31,75 @@ export default function CostElementLookup({
   const [isOpen, setIsOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [items, setItems] = useState<CostElement[]>([]);
+  const [pagination, setPagination] = useState<Pagination>({
+    page: 1,
+    pageSize: 5,
+    total: 0,
+    totalPages: 1,
+  });
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState("");
+  const searchRequestId = useRef(0);
 
-  const searchCostElements = async (searchValue = query) => {
+  const searchCostElements = useCallback(async (searchValue: string, page = 1) => {
     const searchText = searchValue.trim();
+    const requestId = searchRequestId.current + 1;
+    searchRequestId.current = requestId;
     setIsLoading(true);
     setError("");
 
     try {
-      const response = await fetch(`/api/cost-elements/search?q=${encodeURIComponent(searchText)}`);
+      const params = new URLSearchParams({
+        q: searchText,
+        page: page.toString(),
+        pageSize: "10",
+      });
+      const response = await fetch(`/api/cost-elements/search?${params.toString()}`);
 
       if (!response.ok) {
         throw new Error("search failed");
       }
 
-      const data = (await response.json()) as { costElements: CostElement[] };
-      setItems(data.costElements);
+      const data = (await response.json()) as {
+        costElements: CostElement[];
+        pagination?: Pagination;
+      };
+      if (requestId !== searchRequestId.current) {
+        return;
+      }
+      if (data.costElements.length > 0 || page === 1) {
+        setItems(data.costElements);
+      }
+      setPagination(data.pagination ?? {
+        page,
+        pageSize: 10,
+        total: data.costElements.length,
+        totalPages: 1,
+      });
     } catch {
-      setError("ค้นหา Cost Element ไม่สำเร็จ");
+      if (requestId === searchRequestId.current) {
+        setError("Search Cost Element failed");
+      }
     } finally {
-      setIsLoading(false);
+      if (requestId === searchRequestId.current) {
+        setIsLoading(false);
+      }
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    if (!isOpen) return;
+
+    const timer = window.setTimeout(() => {
+      void searchCostElements(query, 1);
+    }, 350);
+
+    return () => window.clearTimeout(timer);
+  }, [isOpen, query, searchCostElements]);
 
   const openSearch = () => {
     setQuery(code);
     setIsOpen(true);
-    void searchCostElements(code);
   };
 
   const selectCostElement = (item: CostElement) => {
@@ -120,16 +169,16 @@ export default function CostElementLookup({
                 onKeyDown={(event) => {
                   if (event.key === "Enter") {
                     event.preventDefault();
-                    searchCostElements();
+                    void searchCostElements(query, 1);
                   }
                 }}
-                placeholder="พิมพ์ ac_code เพื่อค้นหา Cost Element"
+                placeholder="Type cost element code or Thai description"
                 className="min-w-0 flex-1 rounded-l-md border border-r-0 border-slate-300 px-3 text-sm text-slate-700 outline-none focus:border-[#7f1d1d]"
                 autoFocus
               />
               <button
                 type="button"
-                onClick={() => searchCostElements()}
+                onClick={() => searchCostElements(query, 1)}
                 className="flex w-24 items-center justify-center gap-2 rounded-r-md bg-[#7f1d1d] text-xs font-semibold text-white hover:bg-[#991b1b]"
               >
                 <Search size={16} />
@@ -138,6 +187,9 @@ export default function CostElementLookup({
             </div>
 
             {error ? <p className="mt-2 text-xs text-red-600">{error}</p> : null}
+            {isLoading && items.length > 0 ? (
+              <p className="mt-2 text-xs font-semibold text-[#7f1d1d]">Updating results...</p>
+            ) : null}
 
             <div className="mt-4 max-h-80 overflow-auto rounded-md border border-slate-300 bg-white">
               <table className="w-full table-fixed border-collapse text-xs text-slate-700">
@@ -149,46 +201,67 @@ export default function CostElementLookup({
                 </colgroup>
                 <thead className="sticky top-0 bg-[#181b22] text-center text-[11px] font-semibold text-white">
                   <tr>
-                    <th className="border-b border-r border-slate-300 px-2 py-2">ac_code</th>
-                    <th className="border-b border-r border-slate-300 px-2 py-2">ac_desc_thai</th>
-                    <th className="border-b border-r border-slate-300 px-2 py-2">ac_desc_eng short</th>
-                    <th className="border-b border-slate-300 px-2 py-2">เลือก</th>
+                    <th className="border-b border-r border-slate-300 px-2 py-2">Code</th>
+                    <th className="border-b border-r border-slate-300 px-2 py-2">Thai Description</th>
+                    <th className="border-b border-r border-slate-300 px-2 py-2">English Description</th>
+                    <th className="border-b border-slate-300 px-2 py-2">Select</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {isLoading ? (
-                    <tr>
-                      <td colSpan={4} className="px-3 py-5 text-center text-xs text-slate-500">
-                        กำลังค้นหา...
-                      </td>
-                    </tr>
-                  ) : items.length > 0 ? (
-                    items.map((item) => (
-                      <tr key={item.code} className="border-t border-slate-200">
+                  {items.length > 0 ? (
+                    items.map((item, index) => (
+                      <tr
+                        key={`${item.code}-${item.descriptionThai}-${pagination.page}-${index}`}
+                        onClick={() => selectCostElement(item)}
+                        tabIndex={0}
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter" || event.key === " ") {
+                            event.preventDefault();
+                            selectCostElement(item);
+                          }
+                        }}
+                        className="cursor-pointer border-t border-slate-200 hover:bg-red-50 focus:bg-red-50 focus:outline-none"
+                      >
                         <td className="border-r border-slate-200 px-2 py-2 font-semibold">{item.code}</td>
                         <td className="border-r border-slate-200 px-2 py-2">{item.descriptionThai || "-"}</td>
                         <td className="border-r border-slate-200 px-2 py-2">{item.descriptionEnglishShort || "-"}</td>
                         <td className="px-2 py-1 text-center">
                           <button
                             type="button"
-                            onClick={() => selectCostElement(item)}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              selectCostElement(item);
+                            }}
                             className="h-7 w-14 rounded-sm bg-[#7f1d1d] text-[11px] font-semibold text-white hover:bg-[#991b1b]"
                           >
-                            เลือก
+                            Select
                           </button>
                         </td>
                       </tr>
                     ))
+                  ) : isLoading ? (
+                    <tr>
+                      <td colSpan={4} className="px-3 py-5 text-center text-xs text-slate-500">
+                        Searching...
+                      </td>
+                    </tr>
                   ) : (
                     <tr>
                       <td colSpan={4} className="px-3 py-5 text-center text-xs text-slate-500">
-                        พิมพ์คำค้นหาแล้วกดค้นหา
+                        Type a keyword to search.
                       </td>
                     </tr>
                   )}
                 </tbody>
               </table>
             </div>
+            <LookupPagination
+              page={pagination.page}
+              totalPages={pagination.totalPages}
+              total={pagination.total}
+              isLoading={isLoading}
+              onGoPage={(targetPage) => searchCostElements(query, targetPage)}
+            />
           </div>
         </div>
       ) : null}

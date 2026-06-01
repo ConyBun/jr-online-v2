@@ -1,12 +1,15 @@
 import { cookies } from "next/headers";
+import Image from "next/image";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import PrintButton from "@/components/print-button";
+import SubmitConfirmButton from "@/components/submit-confirm-button";
 import { prisma } from "@/lib/db";
 import { getJrDraft } from "@/lib/jr-draft";
 import { getTodayJrNoPreview } from "@/lib/jr-number";
+import { isAdminUser } from "@/lib/roles";
 import { verifySessionToken, type SessionUser } from "@/lib/session";
-import { ArrowLeftCircle, Download, Edit3, Eye, Paperclip } from "lucide-react";
+import { ArrowLeftCircle, Download, Edit3, Eye, Mail, Paperclip, RotateCcw } from "lucide-react";
 
 type PreviewJrPageProps = {
   searchParams?: Promise<Record<string, string | string[] | undefined>>;
@@ -17,10 +20,13 @@ type JrPreviewRow = {
   jr_req_no: string;
   jr_req_need_dt: string | null;
   jr_req_emp_no: string | null;
+  jr_req_emp_display: string | null;
   jr_req_emp_name: string | null;
   jr_req_dept: string | null;
   jr_req_cc: string | null;
+  jr_req_cc_name: string | null;
   jr_req_mc_code: string | null;
+  jr_req_mc_name: string | null;
   jr_req_cost_type: string | null;
   jr_req_work_type: string | null;
   jr_req_rank: string | null;
@@ -30,6 +36,7 @@ type JrPreviewRow = {
   jr_req_detail: string | null;
   jr_req_op_status: string | null;
   jr_req_cr_by: string | null;
+  jr_req_cr_dt: string | null;
   jr_req_status: string | null;
   jr_status_name: string | null;
 };
@@ -50,34 +57,50 @@ type JrApproverRow = {
   jr_appr_remark: string | null;
 };
 
+type JrTechnicianStampRow = {
+  jr_asg_unit: string | null;
+  jr_asg_emp_no: string | null;
+  jr_asg_emp_name: string | null;
+  jr_asg_status: string | null;
+  jr_asg_accept_dt: string | null;
+};
+
 type CurrentApprovalRow = {
   jr_appr_seq: number;
   jr_appr_emp_no: string | null;
 };
 
 const rankingLabels: Record<string, string> = {
-  P1: "P1=ภายใน 15 วัน",
-  P2: "P2=ภายใน 30 วัน",
-  P3: "P3=ภายใน 90 วัน",
-  E1: "E1=ภายใน 120 วัน",
-  E2: "E2=ภายใน 180 วัน",
+  B1: "ภายในวันที่รับ",
+  B2: "ภายใน 2 วัน",
+  P1: "ภายใน 15 วัน",
+  P2: "ภายใน 30 วัน",
+  P3: "ภายใน 90 วัน",
+  E1: "ภายใน 120 วัน",
+  E2: "ภายใน 180 วัน",
 };
 
 export default async function PreviewJrPage({ searchParams }: PreviewJrPageProps) {
   const cookieStore = await cookies();
   const token = cookieStore.get("session")?.value;
+  const params = (await searchParams) ?? {};
 
-  if (!token) redirect("/login");
+  if (!token) redirect(`/login?next=${encodeURIComponent(getPreviewNextPath(params))}`);
 
   const user = await verifySessionToken(token);
-  const params = (await searchParams) ?? {};
+  const isAdmin = await isAdminUser(user);
   const draftId = getValue(params.draftId);
   const jrId = getValue(params.jrId);
   const intent = getApprovalIntent(getValue(params.intent));
+  const reminded = getValue(params.reminded) === "1";
   const draft = draftId ? await getJrDraft(draftId, user) : null;
-  const submitted = jrId ? await getSubmittedJr(jrId, user) : null;
+  const submitted = jrId ? await getSubmittedJr(jrId, user, isAdmin) : null;
   const currentApproval = jrId ? await getCurrentApproval(jrId) : null;
   const draftData = draft?.data;
+  const draftCostCenterName =
+    !submitted && draftData?.requesterCostCenter
+      ? await getCostCenterName(draftData.requesterCostCenter)
+      : "";
   const data = submitted
     ? submitted.data
     : {
@@ -87,7 +110,11 @@ export default async function PreviewJrPage({ searchParams }: PreviewJrPageProps
         requesterName: draftData?.requesterName || "",
         requesterDepartment: draftData?.requesterDepartment || "",
         requesterCostCenter: draftData?.requesterCostCenter || "",
+        requesterCostCenterName: draftCostCenterName,
         machineCode: draftData?.machineCode || "",
+        machineName: draftData?.machineName || "",
+        problemCode: draftData?.problemCode || "",
+        problemDetail: draftData?.problemDetail || "",
         requestDate: draftData?.requestDate || "",
         accountingCostType: draftData?.accountingCostType || "",
         budgetNo: draftData?.budgetNo || "",
@@ -99,10 +126,13 @@ export default async function PreviewJrPage({ searchParams }: PreviewJrPageProps
         ranking: draftData?.ranking || "",
         workDetail: draftData?.workDetail || "",
         operationStatus: draftData?.operationStatus || "",
+        status: "DRAFT",
         statusName: "Draft",
         preparedBy: `${user.id} / ${user.name}`,
+        preparedAt: "",
         attachments: [],
         approverRows: [],
+        technicianRows: [],
       };
 
   if ((draftId && !draft) || (jrId && !submitted)) {
@@ -117,7 +147,11 @@ export default async function PreviewJrPage({ searchParams }: PreviewJrPageProps
     Boolean(jrId) &&
     data.statusName !== "Draft" &&
     Boolean(currentApproval) &&
-    (currentApproval?.jr_appr_emp_no === user.id || user.id === "LOCAL-ADMIN");
+    (currentApproval?.jr_appr_emp_no === user.id || isAdmin);
+  const canRequesterManageApproval =
+    Boolean(jrId) &&
+    submitted?.data.status === "WAIT_APPROVE" &&
+    (submitted.data.requesterId === user.id || isAdmin);
 
   return (
     <main className="min-h-screen bg-[#0f1115] px-10 py-8 text-[#111827] print:bg-white print:px-0 print:py-0">
@@ -133,39 +167,56 @@ export default async function PreviewJrPage({ searchParams }: PreviewJrPageProps
         <PrintButton />
       </div>
 
-      <section className="jr-print-page mx-auto max-w-5xl rounded-xl border border-slate-300 bg-white px-8 py-7 shadow-2xl print:max-w-none print:rounded-none print:border-0 print:px-0 print:py-0 print:shadow-none">
-        <div className="mb-5 grid grid-cols-[1fr_auto_1fr] items-center gap-5 border-b-2 border-[#111827] pb-4">
-          <div>
-            <div className="text-xs font-semibold uppercase tracking-[0.24em] text-[#7f1d1d]">
-              JR Online
-            </div>
-            <div className="mt-1 text-sm font-semibold text-slate-600">
-              Job Request Form
-            </div>
+      {reminded ? (
+        <div className="no-print mx-auto mb-5 max-w-5xl rounded-xl border border-green-200 bg-green-50 px-4 py-3 text-sm font-semibold text-green-800">
+          ส่งเมลย้ำผู้อนุมัติเรียบร้อยแล้ว และ token approval เก่าของรอบนี้ถูกยกเลิกแล้ว
+        </div>
+      ) : null}
+
+      <section className="jr-print-page relative isolate mx-auto max-w-5xl overflow-hidden rounded-xl border border-slate-300 bg-white px-8 py-7 shadow-2xl print:max-w-none print:rounded-none print:border-0 print:px-0 print:py-0 print:shadow-none">
+        <DocumentWatermark status={data.status} />
+
+        <div className="print-compact-header relative z-10 mb-5 grid grid-cols-[1fr_auto_1fr] items-center gap-5 border-b-2 border-[#111827] pb-4">
+          <div className="flex items-center">
+            <Image
+              src="/logo_scg.png"
+              alt="SCG Decor"
+              width={170}
+              height={60}
+              className="h-18 w-auto object-contain print:h-10"
+              priority
+            />
           </div>
-          <h2 className="text-3xl font-bold text-[#111827]">
+          <h2 className="print-compact-title text-3xl font-bold text-[#111827]">
             {submitted ? "JR Document" : "Preview JR"}
           </h2>
           <div className="text-right text-sm">
             <div className="font-semibold text-slate-500">JR NO.</div>
-            <div className="text-xl font-bold text-[#7f1d1d]">{data.jrNo}</div>
+            <div className="print-compact-jr-no text-xl font-bold text-[#7f1d1d]">{data.jrNo}</div>
             <div className="mt-1 text-xs font-semibold text-slate-500">
               {data.statusName}
             </div>
           </div>
         </div>
 
-        <div className="grid grid-cols-[1fr_250px] gap-6 print:grid-cols-[1fr_210px]">
-          <div className="space-y-3 text-[15px] leading-tight">
+        <div className="print-compact-body relative z-10 grid grid-cols-[1fr_250px] gap-6 print:grid-cols-[1fr_210px]">
+          <div className="print-compact-list space-y-3 text-[15px] leading-tight">
             <PreviewLine
               label="ชื่อผู้แจ้งงาน"
               value={`${data.requesterId || "-"} ${data.requesterName || ""}`.trim()}
             />
             <PreviewLine label="รหัสเครื่องจักร" value={data.machineCode} />
+            <PreviewLine label="ชื่อเครื่องจักร" value={data.machineName} />
+            <PreviewLine label="รหัสปัญหา" value={data.problemCode} />
+            <PreviewLine label="รายละเอียดปัญหา" value={data.problemDetail} />
             <PreviewLine label="แผนก/หน่วยงาน" value={data.requesterDepartment} />
             <PreviewLine label="วันที่ผู้ขอต้องการ" value={data.requestDate} />
             <PreviewLine label="ประเภทค่าใช้จ่าย" value={data.accountingCostType} />
-            <PreviewLine label="Cost Center" value={data.requesterCostCenter} />
+            <PreviewLine
+              label="Cost Center"
+              value={data.requesterCostCenter}
+              note={data.requesterCostCenterName}
+            />
             <PreviewLine label="เลขที่งบประมาณ" value={data.budgetNo} />
             <PreviewLine
               label="Cost Element"
@@ -177,29 +228,44 @@ export default async function PreviewJrPage({ searchParams }: PreviewJrPageProps
               attachmentNames={data.attachmentNames}
               attachments={data.attachments}
             />
-            <PreviewLine label="Ranking" value={rankingLabels[data.ranking] ?? data.ranking} />
+            <PreviewLine
+              label="Ranking"
+              value={data.ranking}
+              note={rankingLabels[data.ranking]}
+            />
             <PreviewLine label="รายละเอียดงาน" value={data.workDetail} multiline />
             <div className="pt-4">
               <PreviewLine label="Operation status" value={data.operationStatus} />
-              <PreviewLine label="ผู้บันทึก" value={data.preparedBy} mutedValue />
             </div>
-            <ApproverPreview approvers={approverList} />
+            {data.approverRows.length === 0 ? (
+              <ApproverPreview approvers={approverList} />
+            ) : null}
             <ApprovalTimeline approvers={data.approverRows} />
+            <TechnicianTimeline technicians={data.technicianRows} />
           </div>
 
-          <aside className="space-y-4 rounded-lg border border-slate-300 bg-slate-50 p-4 text-sm leading-relaxed text-slate-600 print:bg-white">
+          <aside className="print-compact-aside space-y-4 rounded-lg border border-slate-300 bg-slate-50 p-4 text-sm leading-relaxed text-slate-600 print:bg-white">
             <InfoBlock title="Requester" value={data.requesterName} note={data.requesterId} />
+            <InfoBlock title="Prepared By" value={data.preparedBy} note={data.preparedAt} />
             <InfoBlock title="Department" value={data.requesterDepartment} />
-            <InfoBlock title="Cost Center" value={data.requesterCostCenter} />
+            <InfoBlock
+              title="Cost Center"
+              value={data.requesterCostCenter}
+              note={data.requesterCostCenterName}
+            />
             <InfoBlock title="Requested Date" value={data.requestDate} />
             <InfoBlock title="Status" value={data.statusName} />
+            <JrSideActions
+              jrId={jrId}
+              canRequesterManageApproval={canRequesterManageApproval}
+            />
           </aside>
         </div>
 
-        <div className="mt-7 grid grid-cols-3 gap-4 border-t border-slate-300 pt-5 text-center text-xs text-slate-500">
-          <SignatureBox title="Prepared By" value={data.preparedBy} />
-          <SignatureBox title="Approved By" value={approverList[0] ?? "-"} />
-          <SignatureBox title="Received By" value="-" />
+        <div className="print-compact-signatures relative z-10 mt-7 grid grid-cols-3 gap-4 border-t border-slate-300 pt-5 text-center text-xs text-slate-500">
+          <SignatureBox title="Requester" value={data.preparedBy} time={data.preparedAt} />
+          <SignatureBox title="Approved" value={formatApprovedBy(data.approverRows)} time={formatApprovedAt(data.approverRows)} />
+          <SignatureBox title="Received" value={formatReceivedBy(data.technicianRows)} time={formatReceivedAt(data.technicianRows)} />
         </div>
       </section>
 
@@ -221,13 +287,6 @@ export default async function PreviewJrPage({ searchParams }: PreviewJrPageProps
             Edit Draft
           </Link>
         ) : null}
-        <Link
-          href="/my-jr"
-          className="flex h-11 w-40 items-center justify-center gap-2 rounded-md bg-[#111827] text-sm font-semibold text-white shadow-md hover:bg-black"
-        >
-          <ArrowLeftCircle size={20} />
-          กลับ My JR
-        </Link>
       </div>
     </main>
   );
@@ -250,17 +309,20 @@ async function getCurrentApproval(jrId: string) {
   return rows[0] ?? null;
 }
 
-async function getSubmittedJr(jrId: string, user: SessionUser) {
+async function getSubmittedJr(jrId: string, user: SessionUser, isAdmin: boolean) {
   const rows = await prisma.$queryRaw<JrPreviewRow[]>`
     SELECT TOP (1)
       CONVERT(varchar(30), r.jr_req_id) AS jr_req_id,
       r.jr_req_no,
       CONVERT(varchar(10), r.jr_req_need_dt, 23) AS jr_req_need_dt,
       r.jr_req_emp_no,
+      COALESCE(requester.emp_scg_emp_id, r.jr_req_emp_no) AS jr_req_emp_display,
       r.jr_req_emp_name,
       r.jr_req_dept,
       r.jr_req_cc,
+      cc.cc_desc_eng AS jr_req_cc_name,
       r.jr_req_mc_code,
+      mc.tmm_mc_name AS jr_req_mc_name,
       r.jr_req_cost_type,
       r.jr_req_work_type,
       r.jr_req_rank,
@@ -270,14 +332,36 @@ async function getSubmittedJr(jrId: string, user: SessionUser) {
       r.jr_req_detail,
       r.jr_req_op_status,
       r.jr_req_cr_by,
+      CONVERT(varchar(16), r.jr_req_cr_dt, 120) AS jr_req_cr_dt,
       r.jr_req_status,
       COALESCE(s.jr_status_name, r.jr_req_status) AS jr_status_name
     FROM dbo.jr_req r
     LEFT JOIN dbo.jr_status s
       ON s.jr_status_code = r.jr_req_status
+    LEFT JOIN dbo.emp_mstr requester
+      ON requester.emp_person_num = r.jr_req_emp_no
+      OR requester.emp_user_id = r.jr_req_emp_no
+      OR requester.emp_scg_emp_id = r.jr_req_emp_no
+    OUTER APPLY (
+      SELECT TOP (1)
+        cc.cc_desc_eng
+      FROM dbo.cc_mstr cc
+      WHERE LTRIM(RTRIM(cc.cc_ctr)) = LTRIM(RTRIM(r.jr_req_cc))
+        OR REPLACE(LTRIM(RTRIM(cc.cc_ctr)), '-', '') = REPLACE(LTRIM(RTRIM(r.jr_req_cc)), '-', '')
+      ORDER BY
+        CASE WHEN LTRIM(RTRIM(cc.cc_ctr)) = LTRIM(RTRIM(r.jr_req_cc)) THEN 0 ELSE 1 END,
+        cc.cc_ctr ASC
+    ) cc
+    OUTER APPLY (
+      SELECT TOP (1)
+        mc.tmm_mc_name
+      FROM dbo.tmm_mc_mstr mc
+      WHERE LTRIM(RTRIM(mc.tmm_mc_code)) = LTRIM(RTRIM(r.jr_req_mc_code))
+      ORDER BY mc.tmm_mc_code ASC
+    ) mc
     WHERE r.jr_req_id = ${jrId}
       AND (
-        ${user.id} = 'LOCAL-ADMIN'
+        ${isAdmin ? 1 : 0} = 1
         OR r.jr_req_emp_no = ${user.id}
         OR EXISTS (
           SELECT 1
@@ -285,13 +369,30 @@ async function getSubmittedJr(jrId: string, user: SessionUser) {
           WHERE ap.jr_appr_req_id = r.jr_req_id
             AND ap.jr_appr_emp_no = ${user.id}
         )
+        OR EXISTS (
+          SELECT 1
+          FROM dbo.jr_assign a
+          WHERE a.jr_asg_req_id = r.jr_req_id
+            AND a.jr_asg_emp_no = ${user.id}
+        )
+        OR EXISTS (
+          SELECT 1
+          FROM dbo.jr_assign_team t
+          WHERE t.jr_team_req_id = r.jr_req_id
+            AND t.jr_team_emp_no = ${user.id}
+            AND t.jr_team_status = ${"ACTIVE"}
+        )
       )
   `;
   const jr = rows[0];
 
   if (!jr) return null;
 
-  const [attachments, approvers] = await Promise.all([
+  const costCenterName = jr.jr_req_cc_name || await getCostCenterName(jr.jr_req_cc);
+  const machineName = jr.jr_req_mc_name || await getMachineName(jr.jr_req_mc_code);
+  const parsedWorkDetail = parseStoredWorkDetail(jr.jr_req_detail || "");
+
+  const [attachments, approvers, technicians] = await Promise.all([
     prisma.$queryRaw<JrAttachmentRow[]>`
       SELECT
         CONVERT(varchar(30), jr_attach_id) AS jr_attach_id,
@@ -314,17 +415,33 @@ async function getSubmittedJr(jrId: string, user: SessionUser) {
       WHERE jr_appr_req_id = ${jrId}
       ORDER BY jr_appr_seq ASC
     `,
+    prisma.$queryRaw<JrTechnicianStampRow[]>`
+      SELECT
+        jr_asg_unit,
+        jr_asg_emp_no,
+        jr_asg_emp_name,
+        jr_asg_status,
+        CONVERT(varchar(16), jr_asg_accept_dt, 120) AS jr_asg_accept_dt
+      FROM dbo.jr_assign
+      WHERE jr_asg_req_id = ${jrId}
+        AND jr_asg_status = ${"ACCEPTED"}
+      ORDER BY jr_asg_accept_dt ASC, jr_asg_id ASC
+    `,
   ]);
 
   return {
     data: {
       mode: "submitted",
       jrNo: jr.jr_req_no,
-      requesterId: jr.jr_req_emp_no || "",
+      requesterId: jr.jr_req_emp_display || jr.jr_req_emp_no || "",
       requesterName: jr.jr_req_emp_name || "",
       requesterDepartment: jr.jr_req_dept || "",
       requesterCostCenter: jr.jr_req_cc || "",
+      requesterCostCenterName: costCenterName,
       machineCode: jr.jr_req_mc_code || "",
+      machineName,
+      problemCode: parsedWorkDetail.problemCode,
+      problemDetail: parsedWorkDetail.problemDetail,
       requestDate: jr.jr_req_need_dt || "",
       accountingCostType: jr.jr_req_cost_type || "",
       budgetNo: jr.jr_req_budget_no || "",
@@ -342,12 +459,83 @@ async function getSubmittedJr(jrId: string, user: SessionUser) {
         .filter(Boolean)
         .join(", "),
       ranking: jr.jr_req_rank || "",
-      workDetail: jr.jr_req_detail || "",
+      workDetail: parsedWorkDetail.workDetail,
       operationStatus: jr.jr_req_op_status || "",
+      status: jr.jr_req_status || "",
       statusName: jr.jr_status_name || jr.jr_req_status || "",
-      preparedBy: jr.jr_req_cr_by || "",
+      preparedBy: `${jr.jr_req_emp_display || jr.jr_req_emp_no || "-"} ${jr.jr_req_emp_name || ""}`.trim(),
+      preparedAt: jr.jr_req_cr_dt || "",
       approverRows: approvers,
+      technicianRows: technicians,
     },
+  };
+}
+
+async function getMachineName(machineCode: string | null | undefined) {
+  const code = machineCode?.trim();
+
+  if (!code) {
+    return "";
+  }
+
+  const rows = await prisma.$queryRaw<Array<{ tmm_mc_name: string | null }>>`
+    SELECT TOP (1)
+      tmm_mc_name
+    FROM dbo.tmm_mc_mstr
+    WHERE LTRIM(RTRIM(tmm_mc_code)) = ${code}
+    ORDER BY tmm_mc_code ASC
+  `;
+
+  return rows[0]?.tmm_mc_name ?? "";
+}
+
+async function getCostCenterName(costCenter: string | null | undefined) {
+  const costCenterCode = costCenter?.trim();
+
+  if (!costCenterCode) {
+    return "";
+  }
+
+  const rows = await prisma.$queryRaw<Array<{ cc_desc_eng: string | null }>>`
+    SELECT TOP (1)
+      cc_desc_eng
+    FROM dbo.cc_mstr
+    WHERE LTRIM(RTRIM(cc_ctr)) = ${costCenterCode}
+      OR REPLACE(LTRIM(RTRIM(cc_ctr)), '-', '') = REPLACE(${costCenterCode}, '-', '')
+    ORDER BY
+      CASE WHEN LTRIM(RTRIM(cc_ctr)) = ${costCenterCode} THEN 0 ELSE 1 END,
+      cc_ctr ASC
+  `;
+
+  return rows[0]?.cc_desc_eng ?? "";
+}
+
+function parseStoredWorkDetail(value: string) {
+  const lines = value.split(/\r?\n/);
+  const firstLine = lines[0]?.trim() ?? "";
+  const problemPrefix = "\u0e1b\u0e31\u0e0d\u0e2b\u0e32:";
+  const isProblemLine =
+    firstLine.startsWith(problemPrefix) ||
+    firstLine.toLowerCase().startsWith("problem:");
+
+  if (!isProblemLine) {
+    return {
+      problemCode: "",
+      problemDetail: "",
+      workDetail: value,
+    };
+  }
+
+  const problemText = firstLine
+    .replace(problemPrefix, "")
+    .replace(/^problem:/i, "")
+    .trim();
+  const [problemCode = "", ...detailParts] = problemText.split(/\s+-\s+/);
+
+  return {
+    problemCode: problemCode.trim(),
+    problemDetail: detailParts.join(" - ").trim(),
+    workDetail: lines.slice(1).join("\n").trim(),
   };
 }
 
@@ -446,6 +634,61 @@ function ApprovalActions({
   );
 }
 
+function JrSideActions({
+  jrId,
+  canRequesterManageApproval,
+}: {
+  jrId: string;
+  canRequesterManageApproval: boolean;
+}) {
+  return (
+    <div className="no-print border-t border-slate-300 pt-4">
+      <div className="mb-2 text-xs font-bold uppercase tracking-[0.18em] text-[#7f1d1d]">
+        Actions
+      </div>
+      <div className="space-y-2">
+        {canRequesterManageApproval ? (
+          <>
+            <form action="/api/jr-requests/remind-approval" method="post">
+              <input type="hidden" name="jrId" value={jrId} />
+              <SubmitConfirmButton
+                title="ยืนยันการส่งเมลย้ำ"
+                message="ต้องการส่งเมลย้ำไปหาผู้อนุมัติปัจจุบันใช่หรือไม่? ระบบจะยกเลิก token ลิงก์เก่าและออก token ใหม่ให้ในเมลฉบับนี้"
+                confirmLabel="ส่งเมลย้ำ"
+                icon={<Mail size={16} />}
+                className="flex h-10 w-full items-center justify-center gap-2 rounded-md bg-[#7f1d1d] px-3 text-xs font-bold text-white shadow-md hover:bg-[#991b1b]"
+              >
+                Reminder
+              </SubmitConfirmButton>
+            </form>
+
+            <form action="/api/jr-requests/recall" method="post">
+              <input type="hidden" name="jrId" value={jrId} />
+              <SubmitConfirmButton
+                title="ยืนยันการดึง JR กลับ"
+                message="ต้องการดึง JR กลับมาแก้ไขใช่หรือไม่? เอกสารจะกลับเป็นสถานะ Revise, token ลิงก์ approval เก่าจะใช้งานไม่ได้ และระบบจะแจ้งเมลผู้เกี่ยวข้อง"
+                confirmLabel="ดึงกลับ"
+                icon={<RotateCcw size={16} />}
+                className="flex h-10 w-full items-center justify-center gap-2 rounded-md bg-[#111827] px-3 text-xs font-bold text-white shadow-md hover:bg-black"
+              >
+                ดึงกลับมาแก้ไข
+              </SubmitConfirmButton>
+            </form>
+          </>
+        ) : null}
+
+        <Link
+          href="/my-jr"
+          className="flex h-10 w-full items-center justify-center gap-2 rounded-md border border-slate-300 bg-white px-3 text-xs font-bold text-[#111827] shadow-sm hover:bg-slate-100"
+        >
+          <ArrowLeftCircle size={16} />
+          กลับ My JR
+        </Link>
+      </div>
+    </div>
+  );
+}
+
 function getApprovalIntent(value: string) {
   if (value === "approve" || value === "revise" || value === "reject") {
     return value;
@@ -479,7 +722,7 @@ function AttachmentPreview({
   }
 
   return (
-    <div className="rounded-md border border-slate-200 p-3">
+    <div className="print-compact-box rounded-md border border-slate-200 p-3">
       <div className="mb-2 flex items-center gap-2 font-semibold text-[#111827]">
         <Paperclip size={16} className="text-[#7f1d1d]" />
         ไฟล์แนบ
@@ -488,7 +731,7 @@ function AttachmentPreview({
         {attachments.map((attachment) => (
           <div
             key={attachment.jr_attach_id}
-            className="grid items-center gap-2 rounded-md border border-slate-200 bg-slate-50 px-3 py-2 sm:grid-cols-[1fr_74px_74px]"
+            className="print-compact-box grid items-center gap-2 rounded-md border border-slate-200 bg-slate-50 px-3 py-2 sm:grid-cols-[1fr_74px_74px]"
           >
             <div className="min-w-0">
               <div className="truncate text-sm font-semibold text-[#111827]">
@@ -539,10 +782,10 @@ function PreviewLine({
 
   if (multiline) {
     return (
-      <div className="space-y-2 rounded-md border border-slate-200 p-3">
+      <div className="print-compact-box space-y-2 rounded-md border border-slate-200 p-3">
         <div>
           <span className="font-semibold text-[#111827]">{label} : </span>
-          <span className="font-semibold text-[#7f1d1d]">{displayValue}</span>
+          <span className="whitespace-pre-wrap font-semibold text-[#7f1d1d]">{displayValue}</span>
         </div>
         <div className="text-xs text-slate-500">
           (วัตถุประสงค์ / รายละเอียด / อาการ / หมายเหตุ)
@@ -552,7 +795,7 @@ function PreviewLine({
   }
 
   return (
-    <div className="grid grid-cols-[170px_1fr] gap-3 border-b border-slate-200 pb-2">
+    <div className="print-compact-line grid grid-cols-[170px_1fr] gap-3 border-b border-slate-200 pb-2">
       <span className="font-semibold text-[#111827]">{label}</span>
       <span className={mutedValue ? "text-slate-500" : "font-semibold text-[#7f1d1d]"}>
         {displayValue}
@@ -574,7 +817,7 @@ function InfoBlock({ title, value, note }: { title: string; value: string; note?
 
 function ApproverPreview({ approvers }: { approvers: string[] }) {
   return (
-    <div className="rounded-md border border-slate-200 p-3">
+    <div className="print-compact-box rounded-md border border-slate-200 p-3">
       <div className="mb-2 font-semibold text-[#111827]">ผู้อนุมัติ</div>
       {approvers.length > 0 ? (
         <div className="space-y-1">
@@ -598,7 +841,7 @@ function ApprovalTimeline({ approvers }: { approvers: JrApproverRow[] }) {
   }
 
   return (
-    <div className="rounded-md border border-slate-200 p-3">
+    <div className="print-compact-box rounded-md border border-slate-200 p-3">
       <div className="mb-3 font-semibold text-[#111827]">Approval Timeline</div>
       <div className="space-y-2">
         {approvers.map((approver) => {
@@ -607,7 +850,7 @@ function ApprovalTimeline({ approvers }: { approvers: JrApproverRow[] }) {
           return (
           <div
             key={`${approver.jr_appr_seq}-${approver.jr_appr_emp_no || ""}`}
-            className="grid gap-2 rounded-md border border-slate-200 bg-slate-50 px-3 py-2 sm:grid-cols-[78px_1fr_120px]"
+            className="print-compact-box grid gap-2 rounded-md border border-slate-200 bg-slate-50 px-3 py-2 sm:grid-cols-[78px_1fr_120px]"
           >
             <div className="text-sm font-semibold text-slate-500">
               Step {approver.jr_appr_seq}
@@ -641,6 +884,129 @@ function ApprovalTimeline({ approvers }: { approvers: JrApproverRow[] }) {
       </div>
     </div>
   );
+}
+
+function TechnicianTimeline({ technicians }: { technicians: JrTechnicianStampRow[] }) {
+  if (technicians.length === 0) {
+    return null;
+  }
+
+  return (
+    <div className="print-compact-box rounded-md border border-slate-200 p-3">
+      <div className="mb-3 font-semibold text-[#111827]">Technician Timeline</div>
+      <div className="space-y-2">
+        {technicians.map((technician, index) => (
+          <div
+            key={`${technician.jr_asg_unit || "unit"}-${technician.jr_asg_emp_no || index}`}
+            className="print-compact-box grid gap-2 rounded-md border border-green-200 bg-green-50 px-3 py-2 sm:grid-cols-[78px_1fr_120px]"
+          >
+            <div className="text-sm font-semibold text-slate-500">
+              Step {index + 1}
+            </div>
+            <div className="min-w-0">
+              <div className="truncate text-sm font-semibold text-[#166534]">
+                {`${technician.jr_asg_emp_no || "-"} ${technician.jr_asg_emp_name || ""}`.trim()}
+              </div>
+              <div className="mt-0.5 text-xs text-slate-500">
+                {technician.jr_asg_unit || "-"} / {technician.jr_asg_accept_dt || "No accepted time"}
+              </div>
+            </div>
+            <div className="flex items-start justify-start sm:justify-end">
+              <span className="rounded-full bg-green-100 px-3 py-1 text-xs font-bold text-green-700">
+                Accepted
+              </span>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function formatReceivedBy(technicians: JrTechnicianStampRow[]) {
+  const firstTechnician = technicians[0];
+
+  if (!firstTechnician) return "-";
+
+  return `${firstTechnician.jr_asg_emp_no || "-"} ${firstTechnician.jr_asg_emp_name || ""}`.trim();
+}
+
+function formatReceivedAt(technicians: JrTechnicianStampRow[]) {
+  return technicians[0]?.jr_asg_accept_dt || "";
+}
+
+function formatApprovedBy(approvers: JrApproverRow[]) {
+  const approvedApprover = [...approvers]
+    .reverse()
+    .find((approver) => approver.jr_appr_status === "APPROVED");
+
+  if (!approvedApprover) return "-";
+
+  return `${approvedApprover.jr_appr_emp_no || "-"} ${approvedApprover.jr_appr_name || ""}`.trim();
+}
+
+function formatApprovedAt(approvers: JrApproverRow[]) {
+  const approvedApprover = [...approvers]
+    .reverse()
+    .find((approver) => approver.jr_appr_status === "APPROVED");
+
+  return approvedApprover?.jr_appr_dt || "";
+}
+
+function DocumentWatermark({ status }: { status: string }) {
+  const watermark = getDocumentWatermark(status);
+
+  return (
+    <div
+      aria-hidden="true"
+      className="pointer-events-none absolute inset-0 z-0 flex items-center justify-center"
+    >
+      <div
+        className={[
+          "select-none rounded-2xl border px-10 py-6 text-center font-black uppercase leading-none tracking-[0.18em]",
+          "rotate-[-25deg] text-[clamp(3rem,8vw,7.5rem)] opacity-[0.08] mix-blend-multiply",
+          "shadow-[0_0_70px_rgba(15,23,42,0.10)]",
+          watermark.className,
+        ].join(" ")}
+      >
+        {watermark.label}
+      </div>
+    </div>
+  );
+}
+
+function getDocumentWatermark(status: string) {
+  switch (status) {
+    case "APPROVED":
+    case "ASSIGNED":
+    case "ACCEPTED":
+    case "WAIT_ASSIGN":
+    case "WAIT_ACCEPT":
+    case "IN_PROGRESS":
+    case "CLOSED":
+      return {
+        label: "APPROVED",
+        className: "border-green-700 text-green-700",
+      };
+    case "REJECTED":
+    case "REJECT":
+    case "TEC_REJECT":
+      return {
+        label: "REJECTED",
+        className: "border-red-700 text-red-700",
+      };
+    case "REVISE":
+      return {
+        label: "REVISE REQUIRED",
+        className: "border-blue-700 text-blue-700",
+      };
+    case "WAIT_APPROVE":
+    default:
+      return {
+        label: "PENDING APPROVAL",
+        className: "border-amber-600 text-amber-600",
+      };
+  }
 }
 
 function getDisplayApprovalRemark(remark: string | null) {
@@ -681,12 +1047,29 @@ function getApprovalStatusClass(status: string | null) {
   }
 }
 
-function SignatureBox({ title, value }: { title: string; value: string }) {
+function SignatureBox({
+  title,
+  value,
+  time,
+}: {
+  title: string;
+  value: string;
+  time?: string;
+}) {
   return (
-    <div className="rounded-md border border-slate-300 p-3">
-      <div className="h-12 border-b border-slate-300" />
-      <div className="mt-2 font-semibold text-[#111827]">{title}</div>
-      <div className="mt-1 truncate">{value}</div>
+    <div className="print-compact-signature overflow-hidden rounded-lg border border-slate-300 bg-white shadow-sm">
+      <div className="border-b border-slate-200 bg-slate-50 px-4 py-2">
+        <div className="print-compact-signature-title text-sm font-bold uppercase tracking-[0.16em] text-[#111827]">
+          {title}
+        </div>
+      </div>
+
+      <div className="print-compact-signature-pad h-20 px-5" />
+
+      <div className="border-t border-slate-100 px-4 py-3">
+        <div className="truncate text-sm font-medium text-slate-700">{value || "-"}</div>
+        <div className="mt-1 min-h-5 truncate text-xs text-slate-400">{time || ""}</div>
+      </div>
     </div>
   );
 }
@@ -697,6 +1080,23 @@ function getValue(value: string | string[] | undefined) {
   }
 
   return value ?? "";
+}
+
+function getPreviewNextPath(params: Record<string, string | string[] | undefined>) {
+  const nextParams = new URLSearchParams();
+
+  for (const [key, value] of Object.entries(params)) {
+    if (Array.isArray(value)) {
+      for (const item of value) {
+        if (item) nextParams.append(key, item);
+      }
+    } else if (value) {
+      nextParams.set(key, value);
+    }
+  }
+
+  const query = nextParams.toString();
+  return query ? `/preview-jr?${query}` : "/preview-jr";
 }
 
 function formatFileSize(size: string) {

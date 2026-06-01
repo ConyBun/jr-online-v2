@@ -1,0 +1,312 @@
+import { prisma } from "@/lib/db";
+import type { SessionUser } from "@/lib/session";
+
+type CmmsJrbSourceRow = {
+  jr_req_id: string;
+  jr_req_no: string | null;
+  jr_req_rank: string | null;
+  jr_req_emp_no: string | null;
+  jr_req_need_date: string | null;
+  jr_req_date: string | null;
+  jr_req_time: string | null;
+  jr_req_mc_code: string | null;
+  jr_req_com_code: string | null;
+  jr_req_detail: string | null;
+  jr_req_op_status: string | null;
+  jr_asg_emp_no: string | null;
+};
+
+type CmmsJrbMemberRow = {
+  emp_no: string | null;
+};
+
+type NextIdRow = {
+  nbr: number | null;
+};
+
+export async function syncAcceptedJrToCmmsJrb({
+  assignmentId,
+  user,
+}: {
+  assignmentId: string;
+  user: SessionUser;
+}) {
+  const sourceRows = await prisma.$queryRaw<CmmsJrbSourceRow[]>`
+    SELECT TOP (1)
+      CONVERT(varchar(30), r.jr_req_id) AS jr_req_id,
+      r.jr_req_no,
+      r.jr_req_rank,
+      r.jr_req_emp_no,
+      CONVERT(varchar(8), r.jr_req_need_dt, 112) AS jr_req_need_date,
+      CONVERT(varchar(8), r.jr_req_cr_dt, 112) AS jr_req_date,
+      REPLACE(CONVERT(varchar(5), r.jr_req_cr_dt, 108), ':', '.') AS jr_req_time,
+      r.jr_req_mc_code,
+      r.jr_req_com_code,
+      r.jr_req_detail,
+      r.jr_req_op_status,
+      a.jr_asg_emp_no
+    FROM dbo.jr_assign a
+    JOIN dbo.jr_req r
+      ON r.jr_req_id = a.jr_asg_req_id
+    WHERE a.jr_asg_id = ${assignmentId}
+  `;
+
+  const source = sourceRows[0];
+
+  if (!source?.jr_req_no) {
+    return {
+      status: "skipped" as const,
+      reason: "JR request was not found",
+    };
+  }
+
+  const rawPlant =
+    getPlantFromJrNo(source.jr_req_no) ||
+    source.jr_req_com_code ||
+    user.plantCode ||
+    "DEF";
+
+  const plant = mapCmmsPlantCode(rawPlant);
+
+  const jrbId = await getNextJrbId(plant);
+
+  const memberRows = await prisma.$queryRaw<CmmsJrbMemberRow[]>`
+    SELECT a.jr_asg_emp_no AS emp_no
+    FROM dbo.jr_assign a
+    WHERE a.jr_asg_req_id = ${source.jr_req_id}
+      AND a.jr_asg_status = ${"ACCEPTED"}
+
+    UNION
+
+    SELECT t.jr_team_emp_no AS emp_no
+    FROM dbo.jr_assign_team t
+    WHERE t.jr_team_req_id = ${source.jr_req_id}
+      AND t.jr_team_status = ${"ACTIVE"}
+  `;
+
+  const memberText = uniqueValues(memberRows.map((row) => row.emp_no))
+    .map((value) => value.toUpperCase())
+    .slice(0, 20)
+    .join(",");
+
+  const detail = source.jr_req_detail || "";
+
+  const problemCode = getProblemCodeFromDetail(detail);
+
+  const actor = truncate(
+    (user.username || user.id)?.toUpperCase(),
+    30,
+  );
+
+  await prisma.$executeRaw`
+    MERGE [dev_cmms2025].[dbo].[jrb_hist] AS target
+    USING (
+      SELECT
+        ${jrbId} AS jrb_id,
+
+        ${truncate(source.jr_req_no, 20)} AS jrb_no,
+
+        ${truncate(source.jr_req_rank, 8)} AS jrb_rank_code,
+
+        ${truncate(
+          source.jr_req_emp_no?.toUpperCase(),
+          30,
+        )} AS jrb_inform_by,
+
+        ${source.jr_req_date} AS jrb_rec_date,
+
+        ${source.jr_req_time} AS jrb_rec_time,
+
+        ${source.jr_req_need_date} AS jrb_owner_need_date,
+
+        ${source.jr_req_need_date} AS jrb_est_solve_date1,
+
+        ${source.jr_req_need_date} AS jrb_est_solve_date2,
+
+        ${truncate(source.jr_req_mc_code, 15)} AS jrb_mc_code,
+
+        ${truncate(plant, 8)} AS jrb_plant,
+
+        ${detail || null} AS jrb_detail,
+
+        ${truncate(problemCode, 8)} AS jrb_pbm_code,
+
+        ${truncate(
+          source.jr_asg_emp_no?.toUpperCase(),
+          30,
+        )} AS jrb_eng_response_by,
+
+        ${truncate(memberText, 255)} AS jrb_eng_member,
+
+        ${"S_NEW"} AS jrb_job_status,
+
+        ${mapOperationStatus(source.jr_req_op_status)} AS jrb_oper_status,
+
+        ${actor} AS jrb_update_by
+    ) AS source
+    ON target.jrb_no = source.jrb_no
+
+    WHEN MATCHED THEN
+      UPDATE SET
+        jrb_rank_code = source.jrb_rank_code,
+        jrb_inform_by = source.jrb_inform_by,
+        jrb_rec_date = source.jrb_rec_date,
+        jrb_rec_time = source.jrb_rec_time,
+
+        jrb_owner_need_date = source.jrb_owner_need_date,
+        jrb_est_solve_date1 = source.jrb_est_solve_date1,
+        jrb_est_solve_date2 = source.jrb_est_solve_date2,
+
+        jrb_mc_code = source.jrb_mc_code,
+        jrb_plant = source.jrb_plant,
+        jrb_detail = source.jrb_detail,
+        jrb_pbm_code = source.jrb_pbm_code,
+
+        jrb_eng_response_by = source.jrb_eng_response_by,
+        jrb_eng_member = source.jrb_eng_member,
+
+        jrb_job_status = source.jrb_job_status,
+        jrb_oper_status = source.jrb_oper_status,
+
+        jrb_update_by = source.jrb_update_by,
+        jrb_update_date = SYSDATETIME()
+
+    WHEN NOT MATCHED THEN
+      INSERT (
+        jrb_id,
+        jrb_no,
+        jrb_rank_code,
+        jrb_inform_by,
+        jrb_rec_date,
+        jrb_rec_time,
+
+        jrb_owner_need_date,
+        jrb_est_solve_date1,
+        jrb_est_solve_date2,
+
+        jrb_mc_code,
+        jrb_plant,
+        jrb_detail,
+        jrb_pbm_code,
+
+        jrb_eng_response_by,
+        jrb_eng_member,
+
+        jrb_job_status,
+        jrb_oper_status,
+
+        jrb_create_by,
+        jrb_create_date,
+
+        jrb_update_by,
+        jrb_update_date
+      )
+      VALUES (
+        source.jrb_id,
+        source.jrb_no,
+        source.jrb_rank_code,
+        source.jrb_inform_by,
+        source.jrb_rec_date,
+        source.jrb_rec_time,
+
+        source.jrb_owner_need_date,
+        source.jrb_est_solve_date1,
+        source.jrb_est_solve_date2,
+
+        source.jrb_mc_code,
+        source.jrb_plant,
+        source.jrb_detail,
+        source.jrb_pbm_code,
+
+        source.jrb_eng_response_by,
+        source.jrb_eng_member,
+
+        source.jrb_job_status,
+        source.jrb_oper_status,
+
+        source.jrb_update_by,
+        SYSDATETIME(),
+
+        source.jrb_update_by,
+        SYSDATETIME()
+      );
+  `;
+
+  return {
+    status: "synced" as const,
+    jrbId,
+  };
+}
+
+async function getNextJrbId(plant: string) {
+  const now = new Date();
+
+  const year = String(now.getFullYear()).slice(-2);
+
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+
+  const engym = `${year}${month}`;
+
+  const prefix = `${plant}-JRB-${engym}`;
+
+  const rows = await prisma.$queryRaw<NextIdRow[]>`
+    SELECT MAX(CAST(SUBSTRING(jrb_id, 14, 5) AS INT)) AS nbr
+    FROM [dev_cmms2025].[dbo].[jrb_hist]
+    WHERE SUBSTRING(jrb_id, 1, 12) = ${prefix}
+      AND jrb_plant = ${plant}
+  `;
+
+  const nextNumber = (rows[0]?.nbr || 0) + 1;
+
+  return `${prefix}-${String(nextNumber).padStart(5, "0")}`;
+}
+
+function uniqueValues(values: Array<string | null>) {
+  return Array.from(
+    new Set(
+      values
+        .map((value) => value?.trim())
+        .filter((value): value is string => Boolean(value)),
+    ),
+  );
+}
+
+function getPlantFromJrNo(jrNo: string) {
+  const [firstPart] = jrNo.split("-");
+
+  return /^\d{4}$/.test(firstPart) ? "" : firstPart;
+}
+
+function getProblemCodeFromDetail(detail: string) {
+  const match = detail.match(
+    /(?:ปัญหา|Problem)\s*:\s*([A-Za-z0-9_-]{1,8})/i,
+  );
+
+  return match?.[1] || "";
+}
+
+function mapOperationStatus(value: string | null) {
+  return value?.toLowerCase().includes("downtime") &&
+    !value.toLowerCase().includes("no-")
+    ? "DT"
+    : "NM";
+}
+
+function truncate(value: string | null | undefined, maxLength: number) {
+  const text = value?.trim();
+
+  return text ? text.slice(0, maxLength) : null;
+}
+
+const CMMS_PLANT_MAP: Record<string, string> = {
+  NKIE: "NE1",
+  NK1: "NK1",
+  NK2: "NK2",
+  HK: "HK1",
+};
+
+function mapCmmsPlantCode(value: string | null | undefined) {
+  const plant = value?.trim().toUpperCase() || "";
+
+  return CMMS_PLANT_MAP[plant] || plant || "DEF";
+}

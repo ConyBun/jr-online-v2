@@ -11,25 +11,32 @@ type MailResult =
   | { status: "sent"; messageId: string }
   | { status: "skipped"; reason: string };
 
-export async function sendMail(input: SendMailInput): Promise<MailResult> {
+export async function sendMail(
+  input: SendMailInput
+): Promise<MailResult> {
   const config = getSmtpConfig();
 
   if (!config) {
-    return { status: "skipped", reason: "SMTP is not configured" };
+    return {
+      status: "skipped",
+      reason: "SMTP is not configured",
+    };
   }
 
   const transporter = nodemailer.createTransport({
     host: config.host,
     port: config.port,
     secure: config.secure,
-    auth: config.user && config.pass
-      ? {
-          user: config.user,
-          pass: config.pass,
-        }
-      : undefined,
+    auth:
+      config.user && config.pass
+        ? {
+            user: config.user,
+            pass: config.pass,
+          }
+        : undefined,
     tls: {
-      rejectUnauthorized: config.rejectUnauthorized,
+      rejectUnauthorized:
+        config.rejectUnauthorized,
     },
   });
 
@@ -47,42 +54,97 @@ export async function sendMail(input: SendMailInput): Promise<MailResult> {
   };
 }
 
-export function getAppBaseUrl(requestOrigin?: string) {
-  return normalizeBaseUrl(process.env.APP_BASE_URL) || requestOrigin || "http://localhost:3000";
+export function getAppBaseUrl(
+  requestOrigin?: string
+) {
+  return (
+    normalizeBaseUrl(
+      process.env.APP_FALLBACK_BASE_URL
+    ) ||
+    normalizeBaseUrl(
+      process.env.APP_BASE_URL
+    ) ||
+    requestOrigin ||
+    "http://localhost:3000"
+  );
 }
 
 function getSmtpConfig() {
-  const host = process.env.SMTP_HOST?.trim();
-  const from = process.env.SMTP_FROM?.trim() || process.env.SMTP_USER?.trim();
+  const host =
+    process.env.SMTP_HOST?.trim();
+
+  const from =
+    process.env.SMTP_FROM?.trim() ||
+    process.env.SMTP_USER?.trim();
 
   if (!host || !from) {
     return null;
   }
 
-  const port = Number(process.env.SMTP_PORT || "25");
+  const port = Number(
+    process.env.SMTP_PORT || "25"
+  );
 
   return {
     host,
     port,
-    secure: getBooleanEnv("SMTP_SECURE", port === 465),
-    user: process.env.SMTP_USER?.trim(),
+    secure: getBooleanEnv(
+      "SMTP_SECURE",
+      port === 465
+    ),
+    user:
+      process.env.SMTP_USER?.trim(),
     pass: process.env.SMTP_PASS,
     from,
-    rejectUnauthorized: getBooleanEnv("SMTP_REJECT_UNAUTHORIZED", true),
+    rejectUnauthorized:
+      getBooleanEnv(
+        "SMTP_REJECT_UNAUTHORIZED",
+        true
+      ),
   };
 }
 
-function getBooleanEnv(name: string, defaultValue: boolean) {
-  const value = process.env[name]?.trim().toLowerCase();
+function getBooleanEnv(
+  name: string,
+  defaultValue: boolean
+) {
+  const value = process.env[name]
+    ?.trim()
+    .toLowerCase();
 
-  if (value === "true" || value === "1" || value === "yes") return true;
-  if (value === "false" || value === "0" || value === "no") return false;
+  if (
+    value === "true" ||
+    value === "1" ||
+    value === "yes"
+  ) {
+    return true;
+  }
+
+  if (
+    value === "false" ||
+    value === "0" ||
+    value === "no"
+  ) {
+    return false;
+  }
 
   return defaultValue;
 }
 
-function normalizeBaseUrl(value: string | undefined) {
-  if (!value) return "";
+function normalizeBaseUrl(
+  value: string | undefined
+) {
+  if (!value) {
+    return "";
+  }
 
-  return value.replace(/\/+$/, "");
+  const firstUrl = value
+    .split(",")
+    .map((item) => item.trim())
+    .find(Boolean);
+
+  return (
+    firstUrl?.replace(/\/+$/, "") ??
+    ""
+  );
 }

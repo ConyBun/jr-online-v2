@@ -35,7 +35,7 @@ export async function POST(request: Request) {
     throw error;
   }
 
-  redirect(`/create-jr?jrId=${encodeURIComponent(jrId)}&saved=1`);
+  redirect(`/my-jr?saved=1&jrId=${encodeURIComponent(jrId)}`);
 }
 
 function getString(formData: FormData, name: string) {

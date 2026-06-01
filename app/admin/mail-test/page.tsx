@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import AppSidebar from "@/components/app-sidebar";
 import UserAvatar from "@/components/user-avatar";
 import { prisma } from "@/lib/db";
+import { isAdminUser } from "@/lib/roles";
 import { verifySessionToken } from "@/lib/session";
 import { LogOut, MailCheck, Send } from "lucide-react";
 
@@ -26,7 +27,7 @@ export default async function MailTestPage({ searchParams }: MailTestPageProps) 
 
   const user = await verifySessionToken(token);
 
-  if (user.id !== "LOCAL-ADMIN") {
+  if (!(await isAdminUser(user))) {
     redirect("/main");
   }
 
@@ -56,9 +57,12 @@ export default async function MailTestPage({ searchParams }: MailTestPageProps) 
               name={user.name as string}
               username={user.username as string}
             />
-            <div className="text-right text-sm">
-              <p className="font-semibold text-white">{user.username as string}</p>
-              <p className="text-xs text-slate-400">{user.name as string}</p>
+            <div className="text-right">
+              <p className="text-sm font-bold uppercase tracking-wide text-white">{user.username as string}</p>
+              <p className="text-xs font-medium text-slate-300">{user.name as string}</p>
+              <p className="mt-0.5 text-[13px] font-semibold leading-4 text-slate-400">
+                {user.department || "No department"}
+              </p>
             </div>
             <form action="/api/logout" method="post">
               <button className="flex items-center gap-2 rounded-md bg-[#7f1d1d] px-4 py-2 text-sm text-white shadow-md hover:bg-[#991b1b]">

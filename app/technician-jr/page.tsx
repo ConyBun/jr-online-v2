@@ -19,6 +19,7 @@ import {
   getJrAssignmentTeamMembers,
   type JrAssignmentTeamMember,
 } from "@/lib/jr-assignment";
+import { isAdminUser } from "@/lib/roles";
 import { verifySessionToken, type SessionUser } from "@/lib/session";
 
 type TechnicianJrPageProps = {
@@ -55,37 +56,48 @@ type TaskAttachment = {
   size: string;
 };
 
-export default async function TechnicianJrPage({ searchParams }: TechnicianJrPageProps) {
+export default async function TechnicianJrPage({
+  searchParams,
+}: TechnicianJrPageProps) {
   const cookieStore = await cookies();
   const token = cookieStore.get("session")?.value;
 
   if (!token) redirect("/login");
 
   const user = await verifySessionToken(token);
+  const isAdmin = await isAdminUser(user);
   const params = (await searchParams) ?? {};
   const accepted = getValue(params.accepted) === "1";
   const teamSaved = getValue(params.teamSaved) === "1";
   const rejected = getValue(params.rejected) === "1";
   const error = getValue(params.error);
   const selectedAssignmentId = getValue(params.assignmentId);
-  const tasks = await getTechnicianTasks(user);
-  const teamMembers = await getJrAssignmentTeamMembers(tasks.map((task) => task.jr_asg_id));
+  const tasks = await getTechnicianTasks(user, isAdmin);
+  const teamMembers = await getJrAssignmentTeamMembers(
+    tasks.map((task) => task.jr_asg_id),
+  );
   const activeTask =
-    tasks.find((task) => task.jr_asg_id === selectedAssignmentId) ?? tasks[0] ?? null;
-  const assignedCount = tasks.filter((task) => task.jr_asg_status === "ASSIGNED").length;
-  const acceptedCount = tasks.filter((task) => task.jr_asg_status === "ACCEPTED").length;
+    tasks.find((task) => task.jr_asg_id === selectedAssignmentId) ??
+    tasks[0] ??
+    null;
+  const assignedCount = tasks.filter(
+    (task) => task.jr_asg_status === "ASSIGNED",
+  ).length;
+  const acceptedCount = tasks.filter(
+    (task) => task.jr_asg_status === "ACCEPTED",
+  ).length;
 
   return (
     <main className="flex min-h-screen bg-[#0f1115] text-[#111827]">
       <SuccessNoticeModal
         open={accepted}
         title="รับงานเรียบร้อยแล้ว"
-        message="ระบบบันทึกการรับงานเรียบร้อยแล้ว"
+        message="สามารถดูข้อมูลเพิ่มเติมได้ที่ CMMS"
       />
       <SuccessNoticeModal
         open={rejected}
         title="Reject ใบงานเรียบร้อยแล้ว"
-        message="The job request has been rejected successfully."
+        message="ระบบได้ทำการแจ้งเตือนผู้แจ้งงานและบันทึกประวัติการ Reject ใบงานเรียบร้อยแล้ว"
       />
       <SuccessNoticeModal
         open={teamSaved}
@@ -103,7 +115,8 @@ export default async function TechnicianJrPage({ searchParams }: TechnicianJrPag
               </p>
               <h1 className="mt-1 text-2xl font-bold text-white">งานช่าง</h1>
               <p className="mt-1 text-sm text-slate-400">
-                รายการ JR ที่ถูกมอบหมายให้คุณ ตรวจสอบรายละเอียดและกดรับงานก่อนดำเนินการ
+                รายการ JR ที่ถูกมอบหมายให้คุณ
+                ตรวจสอบรายละเอียดและกดรับงานก่อนดำเนินการ
               </p>
             </div>
             <div className="rounded-lg border border-red-900/40 bg-[#7f1d1d]/20 px-4 py-3 text-right text-sm">
@@ -115,7 +128,7 @@ export default async function TechnicianJrPage({ searchParams }: TechnicianJrPag
 
         {accepted ? (
           <div className="mb-5 rounded-xl border border-green-200 bg-green-50 px-4 py-3 text-sm font-semibold text-green-800">
-            รับงานเรียบร้อยแล้ว
+            สามารถดูข้อมูลเพิ่มเติมได้ที่ CMMS
           </div>
         ) : null}
         {teamSaved ? (
@@ -142,15 +155,18 @@ export default async function TechnicianJrPage({ searchParams }: TechnicianJrPag
 
         {tasks.length > 0 ? (
           <div className="grid grid-cols-[280px_1fr] gap-5">
-            <TechnicianTaskQueue rows={tasks} activeAssignmentId={activeTask?.jr_asg_id ?? ""} />
+            <TechnicianTaskQueue
+              rows={tasks}
+              activeAssignmentId={activeTask?.jr_asg_id ?? ""}
+            />
             <section>
               {activeTask ? (
-              <TaskCard
-                task={activeTask}
-                teamMembers={teamMembers.filter(
-                  (member) => member.jr_team_asg_id === activeTask.jr_asg_id,
-                )}
-              />
+                <TaskCard
+                  task={activeTask}
+                  teamMembers={teamMembers.filter(
+                    (member) => member.jr_team_asg_id === activeTask.jr_asg_id,
+                  )}
+                />
               ) : (
                 <EmptyState />
               )}
@@ -194,7 +210,9 @@ function TechnicianTaskQueue({
               ].join(" ")}
             >
               <div className="flex items-center justify-between gap-2">
-                <div className="truncate font-bold text-[#111827]">{row.jr_req_no}</div>
+                <div className="truncate font-bold text-[#111827]">
+                  {row.jr_req_no}
+                </div>
                 <span className="rounded-full bg-[#111827] px-2 py-0.5 text-[11px] font-bold text-white">
                   {row.jr_asg_unit}
                 </span>
@@ -214,7 +232,11 @@ function TechnicianTaskQueue({
                       : "bg-green-100 text-green-800",
                   ].join(" ")}
                 >
-                  {isAssigned ? <Clock3 size={12} /> : <CheckCircle2 size={12} />}
+                  {isAssigned ? (
+                    <Clock3 size={12} />
+                  ) : (
+                    <CheckCircle2 size={12} />
+                  )}
                   {row.jr_asg_status || "-"}
                 </span>
               </div>
@@ -242,13 +264,16 @@ function TaskCard({
         <div>
           <div className="flex items-center gap-2">
             <Wrench size={18} className="text-[#7f1d1d]" />
-            <h2 className="text-xl font-bold text-[#111827]">{task.jr_req_no}</h2>
+            <h2 className="text-xl font-bold text-[#111827]">
+              {task.jr_req_no}
+            </h2>
             <span className="rounded-full bg-[#111827] px-2.5 py-1 text-xs font-bold text-white">
               {task.jr_asg_unit}
             </span>
           </div>
           <p className="mt-1 text-sm text-slate-500">
-            {task.jr_req_work_type || "-"} / เครื่องจักร: {task.jr_req_mc_code || "-"}
+            {task.jr_req_work_type || "-"} / เครื่องจักร:{" "}
+            {task.jr_req_mc_code || "-"}
           </p>
         </div>
 
@@ -256,7 +281,9 @@ function TaskCard({
           <span
             className={[
               "inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-bold",
-              isAssigned ? "bg-amber-100 text-amber-800" : "bg-green-100 text-green-800",
+              isAssigned
+                ? "bg-amber-100 text-amber-800"
+                : "bg-green-100 text-green-800",
             ].join(" ")}
           >
             {isAssigned ? <Clock3 size={13} /> : <CheckCircle2 size={13} />}
@@ -271,20 +298,57 @@ function TaskCard({
       </div>
 
       <div className="mt-4 grid gap-x-6 gap-y-3 text-sm md:grid-cols-2">
-        <InfoLine label="ผู้แจ้งงาน" value={`${task.jr_req_emp_no || "-"} ${task.jr_req_emp_name || ""}`.trim()} />
+        <InfoLine
+          label="ผู้แจ้งงาน"
+          value={`${task.jr_req_emp_no || "-"} ${task.jr_req_emp_name || ""}`.trim()}
+        />
         <InfoLine label="แผนก/หน่วยงาน" value={task.jr_req_dept || "-"} />
         <InfoLine label="Cost Center" value={task.jr_req_cc || "-"} />
         <InfoLine label="Ranking" value={formatRanking(task.jr_req_rank)} />
-        <InfoLine label="Operation status" value={task.jr_req_op_status || "-"} />
+        <InfoLine
+          label="Operation status"
+          value={task.jr_req_op_status || "-"}
+        />
         <InfoLine label="วันที่สร้าง" value={task.jr_req_cr_dt || "-"} />
       </div>
 
       <div className="mt-4 rounded-md border border-slate-200 bg-slate-50 p-4">
-        <div className="mb-1 text-sm font-semibold text-[#111827]">รายละเอียดงาน</div>
-        <p className="text-sm leading-6 text-[#7f1d1d]">{task.jr_req_detail || "-"}</p>
+        <div className="mb-1 text-sm font-semibold text-[#111827]">
+          รายละเอียดงาน
+        </div>
+        <p className="whitespace-pre-wrap text-sm leading-6 text-[#7f1d1d]">
+          {task.jr_req_detail || "-"}
+        </p>
       </div>
 
-      <AttachmentList attachments={parseTaskAttachments(task.attachments_json)} />
+      <AttachmentList
+        attachments={parseTaskAttachments(task.attachments_json)}
+      />
+
+      <TechnicianTeamPanel
+        assignmentId={task.jr_asg_id}
+        readOnly={isAccepted}
+        acceptOnSubmit={isAssigned}
+        footerActions={
+          isAssigned ? (
+            <TechnicianAssignmentActions
+              assignmentId={task.jr_asg_id}
+              showAccept={false}
+            />
+          ) : null
+        }
+        initialMembers={teamMembers
+          .filter((member) => member.jr_team_asg_id === task.jr_asg_id)
+          .map((member) => ({
+            teamId: member.jr_team_id,
+            id: member.jr_team_emp_no || "",
+            username: null,
+            name: member.jr_team_emp_name || "",
+            department: member.jr_team_dept,
+            costCenter: member.jr_team_cc,
+            email: member.jr_team_email,
+          }))}
+      />
 
       <div className="mt-4 flex flex-wrap justify-end gap-3">
         <Link
@@ -294,36 +358,7 @@ function TaskCard({
           <Eye size={16} />
           View JR
         </Link>
-        {isAssigned ? (
-          <>
-            <TechnicianAssignmentActions assignmentId={task.jr_asg_id} />
-          {false ? (
-          <form action="/api/jr-assignments/accept" method="post">
-            <input type="hidden" name="assignmentId" value={task.jr_asg_id} />
-            <button className="flex h-10 items-center gap-2 rounded-md bg-[#7f1d1d] px-5 text-sm font-bold text-white shadow-md hover:bg-[#991b1b]">
-              <CheckCircle2 size={16} />
-              รับงาน
-            </button>
-          </form>
-          ) : null}
-          </>
-        ) : null}
       </div>
-
-      {isAccepted ? (
-        <TechnicianTeamPanel
-          assignmentId={task.jr_asg_id}
-          initialMembers={teamMembers.map((member) => ({
-            teamId: member.jr_team_id,
-            id: member.jr_team_emp_no || "",
-            username: null,
-            name: member.jr_team_emp_name || "",
-            department: member.jr_team_dept,
-            costCenter: member.jr_team_cc,
-            email: member.jr_team_email,
-          }))}
-        />
-      ) : null}
     </article>
   );
 }
@@ -344,7 +379,8 @@ function AttachmentList({ attachments }: { attachments: TaskAttachment[] }) {
                   {attachment.name || "-"}
                 </div>
                 <div className="mt-0.5 text-xs text-slate-500">
-                  {attachment.type || "application/octet-stream"} / {formatFileSize(attachment.size)}
+                  {attachment.type || "application/octet-stream"} /{" "}
+                  {formatFileSize(attachment.size)}
                 </div>
               </div>
               <a
@@ -391,7 +427,7 @@ function formatRanking(value: string | null) {
     E2: "ภายใน 180 วัน (E2)",
   };
 
-  return value ? labels[value] ?? value : "-";
+  return value ? (labels[value] ?? value) : "-";
 }
 
 function SummaryCard({
@@ -412,7 +448,9 @@ function SummaryCard({
           : "border-slate-200 bg-white text-[#111827]",
       ].join(" ")}
     >
-      <div className={dark ? "text-xs text-slate-400" : "text-xs text-slate-500"}>
+      <div
+        className={dark ? "text-xs text-slate-400" : "text-xs text-slate-500"}
+      >
         {label}
       </div>
       <div className="mt-1 text-2xl font-bold">{value}</div>
@@ -424,7 +462,9 @@ function EmptyState() {
   return (
     <div className="rounded-xl border border-dashed border-slate-300 bg-white px-4 py-14 text-center">
       <FileText className="mx-auto mb-3 text-slate-400" size={38} />
-      <div className="font-semibold text-[#111827]">ยังไม่มีงานช่างที่มอบหมายถึงคุณ</div>
+      <div className="font-semibold text-[#111827]">
+        ยังไม่มีงานช่างที่มอบหมายถึงคุณ
+      </div>
       <p className="mt-1 text-sm text-slate-500">
         เมื่อมีการมอบหมายงานจากหน้า Assign รายการจะมาแสดงที่นี่
       </p>
@@ -432,7 +472,7 @@ function EmptyState() {
   );
 }
 
-async function getTechnicianTasks(user: SessionUser) {
+async function getTechnicianTasks(user: SessionUser, isAdmin: boolean) {
   await ensureJrAssignTable();
 
   return await prisma.$queryRaw<TechnicianTaskRow[]>`
@@ -474,7 +514,7 @@ async function getTechnicianTasks(user: SessionUser) {
       ON s.jr_status_code = r.jr_req_status
     WHERE (
       a.jr_asg_emp_no = ${user.id}
-      OR ${user.id} = 'LOCAL-ADMIN'
+      OR ${isAdmin ? 1 : 0} = 1
     )
       AND a.jr_asg_status IN (${"ASSIGNED"}, ${"ACCEPTED"})
     ORDER BY

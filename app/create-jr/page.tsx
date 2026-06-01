@@ -6,6 +6,7 @@ import { PrismaMssql } from "@prisma/adapter-mssql";
 import AppSidebar from "@/components/app-sidebar";
 import AttachmentPicker from "@/components/attachment-picker";
 import CostElementLookup from "@/components/cost-element-lookup";
+import DateInputField from "@/components/date-input-field";
 import EmployeeRequesterLookup from "@/components/employee-requester-lookup";
 import SubmitConfirmButton from "@/components/submit-confirm-button";
 import SuccessNoticeModal from "@/components/success-notice-modal";
@@ -13,14 +14,13 @@ import WorkTypeApprovalRule from "@/components/work-type-approval-rule";
 import { emptyJrDraftData, getJrDraft } from "@/lib/jr-draft";
 import { getTodayJrNoPreview } from "@/lib/jr-number";
 import { getRevisableJrRequest } from "@/lib/jr-request";
+import MachineLookup from "@/components/machine-lookup";
+import ProblemLookup from "@/components/problem-lookup";
+import RankingSelectGate from "@/components/ranking-select-gate";
+import RequesterCostCenterField from "@/components/requester-cost-center-field";
+import Image from "next/image";
 import { verifySessionToken } from "@/lib/session";
-import {
-  CheckCircle2,
-  Download,
-  FileUp,
-  Search,
-  Trash2,
-} from "lucide-react";
+import { CheckCircle2, Download, FileUp, Trash2 } from "lucide-react";
 
 const adapter = new PrismaMssql({
   server: process.env.DB_SERVER!,
@@ -47,6 +47,8 @@ const workTypes = [
 ];
 
 const rankingOptions = [
+  { value: "B1", label: "B1=ภายในวันที่รับ" },
+  { value: "B2", label: "B2=ภายใน 2 วัน" },
   { value: "P1", label: "P1=ภายใน 15 วัน" },
   { value: "P2", label: "P2=ภายใน 30 วัน" },
   { value: "P3", label: "P3=ภายใน 90 วัน" },
@@ -58,7 +60,9 @@ type CreateJrPageProps = {
   searchParams?: Promise<Record<string, string | string[] | undefined>>;
 };
 
-export default async function CreateJrPage({ searchParams }: CreateJrPageProps) {
+export default async function CreateJrPage({
+  searchParams,
+}: CreateJrPageProps) {
   const cookieStore = await cookies();
   const token = cookieStore.get("session")?.value;
 
@@ -69,6 +73,7 @@ export default async function CreateJrPage({ searchParams }: CreateJrPageProps) 
   const draftId = getValue(params.draftId);
   const jrId = getValue(params.jrId);
   const saved = getValue(params.saved) === "1";
+  const recalled = getValue(params.recalled) === "1";
   const saveError = getValue(params.error);
   const isEditDraft = Boolean(draftId);
   const isEditRevise = Boolean(jrId);
@@ -85,34 +90,76 @@ export default async function CreateJrPage({ searchParams }: CreateJrPageProps) 
   }
 
   const draftData = revisableJr?.data ?? draft?.data ?? emptyJrDraftData();
-  const currentJrNo = revisableJr?.jrNo ?? getTodayJrNoPreview();
-  const manager = await prisma.emp_mstr.findFirst({
-    where: { emp_person_num: user.id },
-    select: {
-      emp_manager_per_num: true,
-      emp_manager_name: true,
-      emp_manager_user_id: true,
-      emp_manager_email: true,
-    },
-  });
+  const currentJrNo = revisableJr?.jrNo ?? getTodayJrNoPreview(user.plantCode);
+  const currentEmployeeWhere = {
+    OR: [
+      { emp_person_num: user.id },
+      { emp_scg_emp_id: user.id },
+      { emp_user_id: user.id },
+      ...(user.username ? [{ emp_user_id: user.username }] : []),
+      ...(user.email ? [{ emp_email_bus: user.email }] : []),
+    ],
+  };
+  const [manager, currentEmployee] = await Promise.all([
+    prisma.emp_mstr.findFirst({
+      where: currentEmployeeWhere,
+      select: {
+        emp_manager_per_num: true,
+        emp_manager_name: true,
+        emp_manager_user_id: true,
+        emp_manager_email: true,
+      },
+    }),
+    prisma.emp_mstr.findFirst({
+      where: currentEmployeeWhere,
+      select: {
+        emp_en_div: true,
+        emp_th_div: true,
+        emp_en_dept: true,
+        emp_th_dept: true,
+        emp_en_sec: true,
+        emp_th_sec: true,
+        emp_cc_code: true,
+      },
+    }),
+  ]);
+  const currentEmployeeDepartment = currentEmployee
+    ? getEmployeeDepartment(currentEmployee)
+    : user.department;
+  const managerEmployee = await getManagerEmployee(manager);
   const initialApprover =
-    manager?.emp_manager_name || manager?.emp_manager_per_num || manager?.emp_manager_user_id
+    manager?.emp_manager_name ||
+    manager?.emp_manager_per_num ||
+    manager?.emp_manager_user_id
       ? {
-          id: manager.emp_manager_per_num || manager.emp_manager_user_id || "",
-          username: manager.emp_manager_user_id || null,
-          name: manager.emp_manager_name || manager.emp_manager_user_id || "",
-          department: null,
-          costCenter: null,
-          email: manager.emp_manager_email || null,
+          id:
+            managerEmployee?.emp_scg_emp_id ||
+            managerEmployee?.emp_person_num ||
+            manager.emp_manager_per_num ||
+            manager.emp_manager_user_id ||
+            "",
+          username: managerEmployee?.emp_user_id || manager.emp_manager_user_id || null,
+          name:
+            getEmployeeThaiName(managerEmployee) ||
+            manager?.emp_manager_name ||
+            manager?.emp_manager_user_id ||
+            "",
+          department: managerEmployee ? getEmployeeDepartment(managerEmployee) : null,
+          costCenter: managerEmployee?.emp_cc_code || null,
+          email: managerEmployee?.emp_email_bus || manager.emp_manager_email || null,
         }
       : null;
 
   return (
     <main className="flex min-h-screen bg-[#0f1115] text-[13px] text-[#111827]">
       <SuccessNoticeModal
-        open={saved}
-        title="Save เรียบร้อยแล้ว"
-        message="ระบบบันทึกข้อมูลที่แก้ไขไว้เรียบร้อยแล้ว"
+        open={saved || recalled}
+        title={recalled ? "ดึง JR กลับมาแก้ไขแล้ว" : "Save เรียบร้อยแล้ว"}
+        message={
+          recalled
+            ? "ระบบดึง JR กลับมาเป็นสถานะ Revise แล้ว และแจ้งเมลผู้เกี่ยวข้องเรียบร้อย กรุณาแก้ไขเอกสารแล้ว Submit ใหม่อีกครั้ง"
+            : "ระบบบันทึกข้อมูลที่แก้ไขไว้เรียบร้อยแล้ว"
+        }
       />
       <AppSidebar active="create" />
 
@@ -136,12 +183,15 @@ export default async function CreateJrPage({ searchParams }: CreateJrPageProps) 
               เลข JR จะออกอัตโนมัติหลังจากบันทึกใบ JR ส่งให้นายอนุมัติ
             </p>
           </div>
-          <button
-            type="button"
-            className="h-8 w-28 rounded-md border border-slate-300 bg-white text-xs font-semibold text-slate-600 shadow-sm"
-          >
-            Auto Date
-          </button>
+          <div className="flex justify-end">
+            <Image
+              src="/logo_scg.png"
+              alt="SCG Decor"
+              width={180}
+              height={64}
+              className="h-16 w-auto object-contain"
+            />
+          </div>
         </div>
 
         <div className="grid gap-x-12 gap-y-4 lg:grid-cols-[1.05fr_0.95fr]">
@@ -153,83 +203,121 @@ export default async function CreateJrPage({ searchParams }: CreateJrPageProps) 
                     id: draftData.requesterId || user.id,
                     username: user.username,
                     name: draftData.requesterName || user.name || user.username,
-                    department: draftData.requesterDepartment || user.department,
-                    costCenter: draftData.requesterCostCenter || user.costCenter,
+                    department:
+                      draftData.requesterDepartment || currentEmployeeDepartment,
+                    costCenter:
+                      draftData.requesterCostCenter || currentEmployee?.emp_cc_code || user.costCenter,
                     email: user.email,
                   }}
                 />
-                <LookupField
-                  label="รหัสเครื่องจักร"
-                  name="machineCode"
-                  placeholder="ค้นหา"
-                  defaultValue={draftData.machineCode}
-                  icon={<Search size={22} />}
+                <MachineLookup
+                  initialCode={draftData.machineCode}
+                  initialName={draftData.machineName}
                 />
-
-                <div>
-                  <Label required>ประเภทค่าใช้จ่ายทางบัญชี</Label>
-                  <div className="mt-3 flex gap-8">
-                    <RadioOption name="accountingCostType" value="FC" label="FC" checked={draftData.accountingCostType === "FC"} required />
-                    <RadioOption name="accountingCostType" value="VC" label="VC" checked={draftData.accountingCostType === "VC"} />
-                  </div>
-                </div>
+                <ProblemLookup
+                  initialCode={draftData.problemCode}
+                  initialDetail={draftData.problemDetail}
+                />
               </div>
             </FieldGroup>
 
-            <FieldGroup title="ประเภทงานและ Ranking" className="flex-1">
-              <WorkTypeApprovalRule
-                workTypes={workTypes}
-                initialApprover={initialApprover}
-                initialWorkType={draftData.workType}
-                initialApprovers={splitCsv(draftData.approvers)}
-              />
-
-              <div className="mt-4">
-                <Label required>Ranking</Label>
-                <RankingSelect defaultValue={draftData.ranking} />
+            <FieldGroup title="ประเภทงาน" className="flex-0.5">
+              <div>
+                <WorkTypeApprovalRule
+                  workTypes={workTypes}
+                  initialApprover={initialApprover}
+                  initialWorkType={draftData.workType}
+                  initialApprovers={splitCsv(draftData.approvers)}
+                  rankingSlot={
+                    <RankingSelectGate
+                      options={rankingOptions}
+                      defaultValue={draftData.ranking}
+                      initialWorkType={draftData.workType || workTypes[0]}
+                    />
+                  }
+                />
               </div>
             </FieldGroup>
           </section>
 
           <section className="flex h-full flex-col gap-4">
             <div className="flex flex-1 flex-col gap-4">
-            <FieldGroup title="งบประมาณและรายละเอียด">
-              <div className="grid grid-cols-2 gap-x-4 gap-y-3">
-                <DateField name="requestDate" label="วันที่ผู้ขอต้องการ" defaultValue={draftData.requestDate} />
-                <TextField
-                  name="budgetNo"
-                  label="เลขที่งบประมาณ (ถ้ามี)"
-                  placeholder="ป้อนตัวเลข 12 หลัก"
-                  defaultValue={draftData.budgetNo}
-                />
-                <CostElementLookup initialCode={draftData.costElement} initialName={draftData.costElementName} />
-              </div>
+              <FieldGroup title="งบประมาณและรายละเอียด">
+                <div className="grid grid-cols-2 gap-x-4 gap-y-3">
+                  <DateInputField
+                    name="requestDate"
+                    label="วันที่ผู้ขอต้องการ"
+                    defaultValue={draftData.requestDate}
+                  />
+                  <AccountingCostTypeField
+                    defaultValue={draftData.accountingCostType}
+                  />
 
-              <div className="mt-4">
-                <div className="flex items-end justify-between gap-3">
-                  <Label required>รายละเอียดงาน</Label>
-                  <span className="text-[12px] text-slate-500">
-                    (วัตถุประสงค์ / รายละเอียด / อาการ / หมายเหตุ)
-                  </span>
+                  <RequesterCostCenterField
+                    initialValue={
+                      draftData.requesterCostCenter || currentEmployee?.emp_cc_code || user.costCenter
+                    }
+                  />
+                  <CostElementLookup
+                    initialCode={draftData.costElement}
+                    initialName={draftData.costElementName}
+                  />
+                  <div>
+                    <TextField
+                      name="budgetNo"
+                    label="เลขที่งบประมาณ (ถ้ามี)"
+                    placeholder="ป้อนตัวเลข 12 หลัก"
+                      defaultValue={draftData.budgetNo}
+                      maxLength={12}
+                    title="เลขที่งบประมาณต้องไม่เกิน 12 ตัว"
+                    />
+                  </div>
+                  <div aria-hidden="true" />
                 </div>
-                <textarea
-                  name="workDetail"
-                  required
-                  defaultValue={draftData.workDetail}
-                  className="mt-1 h-[120px] w-full resize-none rounded-sm border border-slate-300 bg-white p-3 text-slate-700 outline-none focus:border-[#7f1d1d]"
-                />
-              </div>
 
-              <div className="mt-3">
-                <Label required>Operation status</Label>
-                <div className="mt-2 flex gap-8">
-                  <RadioOption name="operationStatus" value="Downtime" label="Downtime" checked={draftData.operationStatus === "Downtime"} />
-                  <RadioOption name="operationStatus" value="NO-Downtime" label="NO-Downtime" checked={!draftData.operationStatus || draftData.operationStatus === "NO-Downtime"} />
+                <div className="mt-4">
+                  <div className="flex items-end justify-between gap-3">
+                    <Label required>รายละเอียดงาน</Label>
+                    <span className="text-[12px] text-slate-500">
+                      (วัตถุประสงค์ / รายละเอียด / อาการ / หมายเหตุ)
+                    </span>
+                  </div>
+                  <textarea
+                    name="workDetail"
+                    required
+                    defaultValue={draftData.workDetail}
+                    placeholder={"พิมพ์รายละเอียดได้หลายบรรทัด เช่น\n1. อาการที่พบ\n2. จุดที่ต้องการให้ตรวจสอบ\n3. หมายเหตุเพิ่มเติม"}
+                    className="mt-1 h-[150px] w-full resize-y whitespace-pre-wrap rounded-sm border border-slate-300 bg-white p-3 text-slate-700 outline-none focus:border-[#7f1d1d]"
+                  />
                 </div>
-              </div>
-            </FieldGroup>
 
-            <AttachmentPicker initialAttachments={parseAttachmentMeta(draftData.attachmentMeta)} />
+                <div className="mt-3">
+                  <Label required>Operation status</Label>
+                  <div className="mt-2 flex gap-8">
+                    <RadioOption
+                      name="operationStatus"
+                      value="Downtime"
+                      label="Downtime"
+                      checked={draftData.operationStatus === "Downtime"}
+                    />
+                    <RadioOption
+                      name="operationStatus"
+                      value="NO-Downtime"
+                      label="NO-Downtime"
+                      checked={
+                        !draftData.operationStatus ||
+                        draftData.operationStatus === "NO-Downtime"
+                      }
+                    />
+                  </div>
+                </div>
+              </FieldGroup>
+
+              <AttachmentPicker
+                initialAttachments={parseAttachmentMeta(
+                  draftData.attachmentMeta,
+                )}
+              />
             </div>
 
             {saved ? (
@@ -250,7 +338,11 @@ export default async function CreateJrPage({ searchParams }: CreateJrPageProps) 
             <div className="flex justify-end gap-10 pt-3">
               {isEditDraft || isEditRevise ? (
                 <SubmitConfirmButton
-                  formAction={isEditRevise ? "/api/jr-requests/save-revise" : "/api/jr-drafts/save-edit"}
+                  formAction={
+                    isEditRevise
+                      ? "/api/jr-requests/save-revise"
+                      : "/api/jr-drafts/save-edit"
+                  }
                   formNoValidate
                   title="ยืนยันการ Save"
                   message="ต้องการ Save ข้อมูลที่แก้ไขไว้ก่อน โดยยังไม่ Submit ใช่หรือไม่?"
@@ -302,7 +394,9 @@ function FieldGroup({
   className?: string;
 }) {
   return (
-    <section className={`rounded-xl border border-slate-200 bg-white p-4 shadow-sm ${className}`}>
+    <section
+      className={`rounded-xl border border-slate-200 bg-white p-4 shadow-sm ${className}`}
+    >
       <h2 className="mb-3 text-sm font-semibold text-[#7f1d1d]">{title}</h2>
       {children}
     </section>
@@ -363,6 +457,8 @@ function TextField({
   required = false,
   muted = false,
   defaultValue = "",
+  maxLength,
+  title,
 }: {
   name: string;
   label: string;
@@ -370,67 +466,22 @@ function TextField({
   required?: boolean;
   muted?: boolean;
   defaultValue?: string;
+  maxLength?: number;
+  title?: string;
 }) {
   return (
     <div>
       <Label required={required}>{label}</Label>
-        <input
-          name={name}
-          placeholder={placeholder}
-          required={required}
-          defaultValue={defaultValue}
-          className={`h-8 w-full rounded-sm border border-slate-300 px-3 text-center text-xs outline-none focus:border-[#7f1d1d] ${
+      <input
+        name={name}
+        placeholder={placeholder}
+        required={required}
+        defaultValue={defaultValue}
+        maxLength={maxLength}
+        title={title}
+        className={`h-8 w-full rounded-sm border border-slate-300 px-3 text-center text-xs outline-none focus:border-[#7f1d1d] ${
           muted ? "bg-slate-100 text-slate-500" : "bg-white text-slate-700"
         }`}
-      />
-    </div>
-  );
-}
-
-function LookupField({
-  name,
-  label,
-  placeholder,
-  icon,
-  required = false,
-  defaultValue = "",
-}: {
-  name: string;
-  label: string;
-  placeholder: string;
-  icon: React.ReactNode;
-  required?: boolean;
-  defaultValue?: string;
-}) {
-  return (
-    <div>
-      <Label required={required}>{label}</Label>
-      <div className="flex h-8">
-        <input
-          name={name}
-          placeholder={placeholder}
-          required={required}
-          defaultValue={defaultValue}
-          className="min-w-0 flex-1 rounded-l-sm border border-r-0 border-slate-300 px-3 text-center text-xs text-slate-700 outline-none focus:border-[#7f1d1d]"
-        />
-        <button type="button" className="flex w-8 items-center justify-center rounded-r-sm bg-[#7f1d1d] text-white">
-          {icon}
-        </button>
-      </div>
-    </div>
-  );
-}
-
-function DateField({ name, label, defaultValue = "" }: { name: string; label: string; defaultValue?: string }) {
-  return (
-    <div>
-      <Label required>{label}</Label>
-      <input
-        type="date"
-        name={name}
-        required
-        defaultValue={defaultValue}
-        className="h-8 w-full rounded-sm border border-slate-300 bg-white px-3 text-xs text-slate-700 outline-none focus:border-[#7f1d1d]"
       />
     </div>
   );
@@ -464,6 +515,30 @@ function RadioOption({
   );
 }
 
+function AccountingCostTypeField({ defaultValue = "" }: { defaultValue?: string }) {
+  return (
+    <div>
+      <Label required>ประเภทค่าใช้จ่ายทางบัญชี</Label>
+      <div className="flex h-8 items-center gap-8 rounded-sm border border-slate-300 bg-white px-3">
+        <RadioOption
+          name="accountingCostType"
+          value="FC"
+          label="FC"
+          checked={defaultValue === "FC"}
+          required
+        />
+        <RadioOption
+          name="accountingCostType"
+          value="VC"
+          label="VC"
+          checked={defaultValue === "VC"}
+        />
+      </div>
+    </div>
+  );
+}
+
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
 function RankingSelect({ defaultValue = "" }: { defaultValue?: string }) {
   return (
     <div className="mt-1 rounded-md border border-slate-200 bg-slate-50 p-4">
@@ -501,6 +576,85 @@ function splitCsv(value: string) {
     .filter(Boolean);
 }
 
+function getEmployeeDepartment(employee: {
+  emp_en_div?: string | null;
+  emp_th_div?: string | null;
+  emp_en_dept?: string | null;
+  emp_th_dept?: string | null;
+  emp_en_sec?: string | null;
+  emp_th_sec?: string | null;
+}) {
+  return (
+    employee.emp_en_div ||
+    employee.emp_th_div ||
+    employee.emp_en_dept ||
+    employee.emp_th_dept ||
+    employee.emp_en_sec ||
+    employee.emp_th_sec ||
+    null
+  );
+}
+
+async function getManagerEmployee(manager: {
+  emp_manager_per_num?: string | null;
+  emp_manager_user_id?: string | null;
+  emp_manager_email?: string | null;
+} | null) {
+  const managerEmpNo = manager?.emp_manager_per_num?.trim();
+  const managerUserId = manager?.emp_manager_user_id?.trim();
+  const managerEmail = manager?.emp_manager_email?.trim();
+
+  if (!managerEmpNo && !managerUserId && !managerEmail) {
+    return null;
+  }
+
+  return await prisma.emp_mstr.findFirst({
+    where: {
+      OR: [
+        ...(managerEmpNo
+          ? [
+              { emp_person_num: managerEmpNo },
+              { emp_scg_emp_id: managerEmpNo },
+            ]
+          : []),
+        ...(managerUserId ? [{ emp_user_id: managerUserId }] : []),
+        ...(managerEmail ? [{ emp_email_bus: managerEmail }] : []),
+      ],
+    },
+    select: {
+      emp_person_num: true,
+      emp_scg_emp_id: true,
+      emp_user_id: true,
+      emp_th_firstname: true,
+      emp_th_lastname: true,
+      emp_en_firstname: true,
+      emp_en_lastname: true,
+      emp_en_div: true,
+      emp_th_div: true,
+      emp_en_dept: true,
+      emp_th_dept: true,
+      emp_en_sec: true,
+      emp_th_sec: true,
+      emp_cc_code: true,
+      emp_email_bus: true,
+    },
+  });
+}
+
+function getEmployeeThaiName(employee: {
+  emp_th_firstname?: string | null;
+  emp_th_lastname?: string | null;
+  emp_en_firstname?: string | null;
+  emp_en_lastname?: string | null;
+} | null) {
+  if (!employee) return "";
+
+  const thaiName = `${employee.emp_th_firstname ?? ""} ${employee.emp_th_lastname ?? ""}`.trim();
+  const englishName = `${employee.emp_en_firstname ?? ""} ${employee.emp_en_lastname ?? ""}`.trim();
+
+  return thaiName || englishName;
+}
+
 function parseAttachmentMeta(value: string) {
   if (!value) return [];
 
@@ -512,7 +666,9 @@ function parseAttachmentMeta(value: string) {
       size: number;
     }>;
 
-    return attachments.filter((attachment) => attachment.tempId && attachment.name);
+    return attachments.filter(
+      (attachment) => attachment.tempId && attachment.name,
+    );
   } catch {
     return [];
   }
@@ -533,10 +689,16 @@ function AttachmentBox() {
         <div className="flex h-8 flex-1 items-center justify-center rounded-sm border border-slate-300 bg-slate-50 text-slate-500 shadow-sm">
           ได้ทุก File
         </div>
-        <button type="button" className="flex h-9 w-9 items-center justify-center rounded-md bg-[#7f1d1d] text-white shadow-md">
+        <button
+          type="button"
+          className="flex h-9 w-9 items-center justify-center rounded-md bg-[#7f1d1d] text-white shadow-md"
+        >
           <FileUp size={19} />
         </button>
-        <button type="button" className="flex h-9 w-9 items-center justify-center rounded-md bg-[#111827] text-white shadow-md">
+        <button
+          type="button"
+          className="flex h-9 w-9 items-center justify-center rounded-md bg-[#111827] text-white shadow-md"
+        >
           <Trash2 size={18} />
         </button>
       </div>

@@ -1,6 +1,7 @@
 import { cookies } from "next/headers";
 import { readFile } from "fs/promises";
 import { readTempAttachment, removeTempAttachment, saveTempAttachment } from "@/lib/attachments";
+import { isAdminUser } from "@/lib/roles";
 import { verifySessionToken } from "@/lib/session";
 
 export const runtime = "nodejs";
@@ -60,7 +61,7 @@ export async function GET(request: Request) {
     return new Response("Attachment not found", { status: 404 });
   }
 
-  if (meta.uploadedBy !== user.id && user.id !== "LOCAL-ADMIN") {
+  if (meta.uploadedBy !== user.id && !(await isAdminUser(user))) {
     return new Response("Forbidden", { status: 403 });
   }
 
@@ -90,6 +91,16 @@ export async function DELETE(request: Request) {
 
   if (!tempId) {
     return Response.json({ success: false, message: "Missing id" }, { status: 400 });
+  }
+
+  const meta = await readTempAttachment(tempId).catch(() => null);
+
+  if (!meta) {
+    return Response.json({ success: false, message: "Attachment not found" }, { status: 404 });
+  }
+
+  if (meta.uploadedBy !== user.id && !(await isAdminUser(user))) {
+    return Response.json({ success: false, message: "Forbidden" }, { status: 403 });
   }
 
   await removeTempAttachment(tempId);

@@ -5,7 +5,7 @@ import { verifySessionToken } from "@/lib/session";
 
 export const runtime = "nodejs";
 
-const unitCodes = ["PM", "UT", "ENG"] as const;
+const unitCodes = ["M", "UT", "ENG"] as const;
 
 export async function POST(request: Request) {
   const cookieStore = await cookies();

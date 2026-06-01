@@ -7,7 +7,7 @@ type EmailApprovalResultPageProps = {
 const resultText: Record<string, { title: string; detail: string; color: string }> = {
   approved: {
     title: "อนุมัติเรียบร้อยแล้ว",
-    detail: "ระบบบันทึกการอนุมัติจากอีเมลแล้ว",
+    detail: "ท่านได้ทำการอนุมัติเอกสารนี้เรียบร้อยแล้วหากต้องการดูเอกสาร สามารถคลิกที่ปุ่มด้านล่างเพื่อเข้าสู่ระบบและดูรายละเอียดได้",
     color: "text-green-700",
   },
   revise: {
@@ -21,8 +21,8 @@ const resultText: Record<string, { title: string; detail: string; color: string 
     color: "text-red-700",
   },
   invalid: {
-    title: "Token ไม่สามารถใช้งานได้",
-    detail: "ลิงก์นี้อาจถูกใช้แล้ว หมดอายุ หรือเอกสารไม่ได้อยู่ในสถานะรออนุมัติ",
+    title: "ท่านได้ทำการอนุมัติเอกสารนี้ไปแล้ว",
+    detail: "หากท่านต้องการดูเอกสาร สามารถคลิกที่ปุ่มด้านล่างเพื่อเข้าสู่ระบบและดูรายละเอียดได้",
     color: "text-red-700",
   },
   failed: {

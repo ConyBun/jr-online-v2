@@ -1,6 +1,7 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { sendJrApprovalEmailFromRequest } from "@/lib/jr-email";
+import { isAdminUser } from "@/lib/roles";
 import { verifySessionToken } from "@/lib/session";
 
 export const runtime = "nodejs";
@@ -15,7 +16,7 @@ export async function POST(request: Request) {
 
   const user = await verifySessionToken(token);
 
-  if (user.id !== "LOCAL-ADMIN") {
+  if (!(await isAdminUser(user))) {
     return new Response("Forbidden", { status: 403 });
   }
 

@@ -1,10 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Building2, CheckCircle2, Clock3, Search, Send, UserRound, X } from "lucide-react";
+import LookupPagination from "@/components/lookup-pagination";
 import SubmitConfirmButton from "@/components/submit-confirm-button";
 
 type Employee = {
+  rowKey?: string;
   id: string;
   username: string | null;
   name: string;
@@ -19,6 +21,13 @@ type AssignmentUnit = {
   description: string;
 };
 
+type Pagination = {
+  page: number;
+  pageSize: number;
+  total: number;
+  totalPages: number;
+};
+
 type AssignmentPanelProps = {
   jrId: string;
   initialAssignments?: Array<{
@@ -29,11 +38,12 @@ type AssignmentPanelProps = {
     costCenter: string | null;
     email: string | null;
     status: string | null;
+    remark?: string | null;
   }>;
 };
 
 const assignmentUnits: AssignmentUnit[] = [
-  { code: "PM", name: "Preventive Maintenance", description: "ทีมดูแลแผน PM และงานบำรุงรักษาเชิงป้องกัน" },
+  { code: "M", name: "Maintenance", description: "ทีมดูแลแผน Maintenance และงานบำรุงรักษาเชิงป้องกัน" },
   { code: "UT", name: "Utility", description: "ทีมระบบ Utility, ไฟฟ้า, ลม, น้ำ และระบบสนับสนุน" },
   { code: "ENG", name: "Engineering", description: "ทีมวิศวกรรมและงานแก้ไขปรับปรุงเครื่องจักร" },
 ];
@@ -63,8 +73,15 @@ export default function AssignmentPanel({
   const [activeUnit, setActiveUnit] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [employees, setEmployees] = useState<Employee[]>([]);
+  const [pagination, setPagination] = useState<Pagination>({
+    page: 1,
+    pageSize: 10,
+    total: 0,
+    totalPages: 1,
+  });
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState("");
+  const searchRequestId = useRef(0);
   const lockedAssignments = Object.fromEntries(
     initialAssignments
       .filter((assignment) => assignment.status !== "REJECTED")
@@ -89,40 +106,84 @@ export default function AssignmentPanel({
     });
   };
 
-  const searchEmployees = async (searchValue = query) => {
+  const searchEmployees = useCallback(async (searchValue: string, page = 1) => {
     const searchText = searchValue.trim();
+    const requestId = searchRequestId.current + 1;
+    searchRequestId.current = requestId;
 
     setIsLoading(true);
     setError("");
 
     try {
-      const response = await fetch(`/api/employees/search?q=${encodeURIComponent(searchText)}`);
+      const params = new URLSearchParams({
+        q: searchText,
+        page: page.toString(),
+        pageSize: "10",
+      });
+      const response = await fetch(`/api/employees/search?${params.toString()}`);
 
       if (!response.ok) {
         throw new Error("search failed");
       }
 
-      const data = (await response.json()) as { employees: Employee[] };
+      const data = (await response.json()) as {
+        employees: Employee[];
+        pagination?: Pagination;
+      };
+      if (requestId !== searchRequestId.current) {
+        return;
+      }
       setEmployees(data.employees);
+      setPagination(data.pagination ?? {
+        page,
+        pageSize: 10,
+        total: data.employees.length,
+        totalPages: 1,
+      });
     } catch {
-      setError("ค้นหาพนักงานไม่สำเร็จ");
+      if (requestId === searchRequestId.current) {
+        setError("ค้นหาพนักงานไม่สำเร็จ");
+      }
     } finally {
-      setIsLoading(false);
+      if (requestId === searchRequestId.current) {
+        setIsLoading(false);
+      }
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    if (!activeUnit) return;
+
+    const timer = window.setTimeout(() => {
+      void searchEmployees(query, 1);
+    }, 350);
+
+    return () => window.clearTimeout(timer);
+  }, [activeUnit, query, searchEmployees]);
 
   const openEmployeeLookup = (unitCode: string) => {
     setActiveUnit(unitCode);
     setQuery("");
     setEmployees([]);
+    setPagination({
+      page: 1,
+      pageSize: 10,
+      total: 0,
+      totalPages: 1,
+    });
     setError("");
-    void searchEmployees("");
   };
 
   const closeEmployeeLookup = () => {
     setActiveUnit(null);
     setQuery("");
     setEmployees([]);
+    setPagination({
+      page: 1,
+      pageSize: 10,
+      total: 0,
+      totalPages: 1,
+    });
     setError("");
   };
 
@@ -137,16 +198,17 @@ export default function AssignmentPanel({
   };
 
   return (
-    <form
-      action="/api/jr-assignments"
-      method="post"
-      className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"
-    >
-      <input type="hidden" name="jrId" value={jrId} />
-      <div className="mb-3 flex items-center gap-2">
-        <Building2 size={20} className="text-[#7f1d1d]" />
-        <h2 className="text-sm font-bold text-[#111827]">เลือกหน่วยงานผู้รับผิดชอบ</h2>
-      </div>
+    <>
+      <form
+        action="/api/jr-assignments"
+        method="post"
+        className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"
+      >
+        <input type="hidden" name="jrId" value={jrId} />
+        <div className="mb-3 flex items-center gap-2">
+          <Building2 size={20} className="text-[#7f1d1d]" />
+          <h2 className="text-sm font-bold text-[#111827]">เลือกหน่วยงานผู้รับผิดชอบ</h2>
+        </div>
 
       <div className="grid gap-2 lg:grid-cols-3">
         {assignmentUnits.map((unit) => {
@@ -207,8 +269,12 @@ export default function AssignmentPanel({
           <div className="space-y-2">
             {selectedUnits.map((unitCode) => {
               const employee = responsibleByUnit[unitCode];
+              const initialAssignment = initialAssignments.find(
+                (assignment) => assignment.unit === unitCode,
+              );
               const lockedStatus = lockedAssignments[unitCode];
               const isLocked = Boolean(lockedStatus);
+              const isRejected = initialAssignment?.status === "REJECTED";
 
               return (
                 <div
@@ -222,6 +288,11 @@ export default function AssignmentPanel({
                   <input type="hidden" name={`${unitCode}_costCenter`} value={employee?.costCenter ?? ""} />
                   <input type="hidden" name={`${unitCode}_email`} value={employee?.email ?? ""} />
                   <div className="min-w-0">
+                    {isRejected ? (
+                      <div className="mb-1 rounded-md border border-red-200 bg-red-50 px-2 py-1 text-[11px] font-bold text-[#7f1d1d]">
+                        Technician rejected: {initialAssignment?.remark || "-"}
+                      </div>
+                    ) : null}
                     {employee ? (
                       <>
                         <div className="truncate text-sm font-semibold text-[#111827]">
@@ -232,7 +303,7 @@ export default function AssignmentPanel({
                         </div>
                       </>
                     ) : (
-                      <div className="text-xs font-medium text-slate-500">ยังไม่ได้เลือกพนักงานรับผิดชอบ</div>
+                      <div className="text-xs font-medium text-slate-500">No responsible employee selected</div>
                     )}
                   </div>
                   <button
@@ -243,9 +314,9 @@ export default function AssignmentPanel({
                   >
                     {isLocked ? <Clock3 size={15} /> : <UserRound size={15} />}
                     {isLocked ? (
-                      lockedStatus === "ACCEPTED" ? "ช่างตอบรับแล้ว" : "รอช่างตอบรับ"
+                      lockedStatus === "ACCEPTED" ? "Accepted" : "Waiting"
                     ) : null}
-                    ค้นหาพนักงาน
+                    Search
                   </button>
                 </div>
               );
@@ -270,20 +341,24 @@ export default function AssignmentPanel({
         มอบหมายงานให้หน่วยงานที่เลือก
       </SubmitConfirmButton>
 
+      </form>
+
       {activeUnit ? (
         <EmployeeLookupModal
           unitCode={activeUnit}
           query={query}
           setQuery={setQuery}
           employees={employees}
+          pagination={pagination}
           isLoading={isLoading}
           error={error}
-          onSearch={() => searchEmployees()}
+          onSearch={() => searchEmployees(query, 1)}
+          onGoPage={(targetPage) => searchEmployees(query, targetPage)}
           onClose={closeEmployeeLookup}
           onSelect={selectEmployee}
         />
       ) : null}
-    </form>
+    </>
   );
 }
 
@@ -292,9 +367,11 @@ function EmployeeLookupModal({
   query,
   setQuery,
   employees,
+  pagination,
   isLoading,
   error,
   onSearch,
+  onGoPage,
   onClose,
   onSelect,
 }: {
@@ -302,9 +379,11 @@ function EmployeeLookupModal({
   query: string;
   setQuery: (value: string) => void;
   employees: Employee[];
+  pagination: Pagination;
   isLoading: boolean;
   error: string;
   onSearch: () => void;
+  onGoPage: (page: number) => void;
   onClose: () => void;
   onSelect: (employee: Employee) => void;
 }) {
@@ -346,7 +425,10 @@ function EmployeeLookupModal({
           </button>
         </div>
 
-        {error ? <p className="mt-2 text-xs text-red-600">{error}</p> : null}
+          {error ? <p className="mt-2 text-xs text-red-600">{error}</p> : null}
+          {isLoading && employees.length > 0 ? (
+            <p className="mt-2 text-xs font-semibold text-[#7f1d1d]">กำลังอัปเดตข้อมูล...</p>
+          ) : null}
 
         <div className="mt-4 max-h-80 overflow-auto rounded-md border border-slate-300 bg-white">
           <table className="w-full table-fixed border-collapse text-xs text-slate-700">
@@ -367,15 +449,20 @@ function EmployeeLookupModal({
               </tr>
             </thead>
             <tbody>
-              {isLoading ? (
-                <tr>
-                  <td colSpan={5} className="px-3 py-5 text-center text-xs text-slate-500">
-                    กำลังค้นหา...
-                  </td>
-                </tr>
-              ) : employees.length > 0 ? (
-                employees.map((employee) => (
-                  <tr key={employee.id} className="border-t border-slate-200">
+              {employees.length > 0 ? (
+                employees.map((employee, index) => (
+                  <tr
+                    key={employee.rowKey ?? `${employee.id}-${employee.username ?? ""}-${index}`}
+                    onClick={() => onSelect(employee)}
+                    tabIndex={0}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter" || event.key === " ") {
+                        event.preventDefault();
+                        onSelect(employee);
+                      }
+                    }}
+                    className="cursor-pointer border-t border-slate-200 hover:bg-red-50 focus:bg-red-50 focus:outline-none"
+                  >
                     <td className="border-r border-slate-200 px-2 py-2">{employee.id}</td>
                     <td className="border-r border-slate-200 px-2 py-2">{employee.name}</td>
                     <td className="border-r border-slate-200 px-2 py-2">{employee.department ?? "-"}</td>
@@ -383,7 +470,10 @@ function EmployeeLookupModal({
                     <td className="px-2 py-1 text-center">
                       <button
                         type="button"
-                        onClick={() => onSelect(employee)}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          onSelect(employee);
+                        }}
                         className="h-7 w-14 rounded-sm bg-[#7f1d1d] text-[11px] font-semibold text-white hover:bg-[#991b1b]"
                       >
                         เลือก
@@ -391,6 +481,12 @@ function EmployeeLookupModal({
                     </td>
                   </tr>
                 ))
+              ) : isLoading ? (
+                <tr>
+                  <td colSpan={5} className="px-3 py-5 text-center text-xs text-slate-500">
+                    กำลังค้นหา...
+                  </td>
+                </tr>
               ) : (
                 <tr>
                   <td colSpan={5} className="px-3 py-5 text-center text-xs text-slate-500">
@@ -401,6 +497,13 @@ function EmployeeLookupModal({
             </tbody>
           </table>
         </div>
+        <LookupPagination
+          page={pagination.page}
+          totalPages={pagination.totalPages}
+          total={pagination.total}
+          isLoading={isLoading}
+          onGoPage={onGoPage}
+        />
       </div>
     </div>
   );
