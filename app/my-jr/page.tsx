@@ -280,11 +280,6 @@ function parseDraftData(value: string | null): JrDraftData {
 
 function parseDraftRowData(row: DraftListRow): JrDraftData {
   const draftData = parseDraftData(row.jr_req_draft_data);
-
-  if (row.jr_req_draft_data) {
-    return draftData;
-  }
-
   const parsedWorkDetail = parseStoredWorkDetail(row.jr_req_detail || "");
 
   return {
@@ -306,6 +301,11 @@ function parseDraftRowData(row: DraftListRow): JrDraftData {
     problemDetail: parsedWorkDetail.problemDetail,
     workDetail: parsedWorkDetail.workDetail,
     operationStatus: row.jr_req_op_status || "",
+    approvers: draftData.approvers,
+    attachmentTempIds: draftData.attachmentTempIds,
+    attachmentNames: draftData.attachmentNames,
+    attachmentCount: draftData.attachmentCount,
+    attachmentMeta: draftData.attachmentMeta,
   };
 }
 

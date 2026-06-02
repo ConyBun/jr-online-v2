@@ -2,7 +2,7 @@ import { prisma } from "@/lib/db";
 import { revokeApprovalTokensForRequest } from "@/lib/jr-approval-token";
 import { sendJrRecallNotificationEmailFromRequest } from "@/lib/jr-email";
 import { isAdminUser } from "@/lib/roles";
-import { getDefaultStatusSeq, JR_STATUS } from "@/lib/jr-status";
+import { getDefaultStatusSeq, getDefaultStatusSeqSup, JR_STATUS } from "@/lib/jr-status";
 import type { SessionUser } from "@/lib/session";
 
 type RecallableJrRow = {
@@ -61,6 +61,7 @@ export async function recallJrForRevision({
       UPDATE dbo.jr_req
       SET jr_req_status = ${JR_STATUS.REVISE},
           jr_req_status_seq = ${getDefaultStatusSeq(JR_STATUS.REVISE)},
+          jr_req_status_seq_sup = ${getDefaultStatusSeqSup(JR_STATUS.REVISE)},
           jr_req_upd_by = ${user.id},
           jr_req_upd_dt = SYSDATETIME()
       WHERE jr_req_id = ${jrId}

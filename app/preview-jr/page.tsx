@@ -3,13 +3,22 @@ import Image from "next/image";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import PrintButton from "@/components/print-button";
+import DocumentHistoryDialog from "@/components/document-history-dialog";
 import SubmitConfirmButton from "@/components/submit-confirm-button";
 import { prisma } from "@/lib/db";
 import { getJrDraft } from "@/lib/jr-draft";
 import { getTodayJrNoPreview } from "@/lib/jr-number";
 import { isAdminUser } from "@/lib/roles";
 import { verifySessionToken, type SessionUser } from "@/lib/session";
-import { ArrowLeftCircle, Download, Edit3, Eye, Mail, Paperclip, RotateCcw } from "lucide-react";
+import {
+  ArrowLeftCircle,
+  Download,
+  Edit3,
+  Eye,
+  Mail,
+  Paperclip,
+  RotateCcw,
+} from "lucide-react";
 
 type PreviewJrPageProps = {
   searchParams?: Promise<Record<string, string | string[] | undefined>>;
@@ -35,8 +44,15 @@ type JrPreviewRow = {
   jr_req_ac_name: string | null;
   jr_req_detail: string | null;
   jr_req_op_status: string | null;
+  jrb_cmms_detail_causes: string | null;
+  jrb_cmms_solved_detail: string | null;
+  jrb_cmms_detail_other: string | null;
+  jrb_cmms_budget: string | null;
   jr_req_cr_by: string | null;
   jr_req_cr_dt: string | null;
+  jr_req_upd_by: string | null;
+  jr_req_upd_dt: string | null;
+  jr_req_upd_name: string | null;
   jr_req_status: string | null;
   jr_status_name: string | null;
 };
@@ -63,6 +79,16 @@ type JrTechnicianStampRow = {
   jr_asg_emp_name: string | null;
   jr_asg_status: string | null;
   jr_asg_accept_dt: string | null;
+};
+
+type JrHistoryLogRow = {
+  jr_log_action: string | null;
+  jr_log_from: string | null;
+  jr_log_to: string | null;
+  jr_log_by: string | null;
+  actor_name: string | null;
+  jr_log_dt: string | null;
+  jr_log_remark: string | null;
 };
 
 type CurrentApprovalRow = {
@@ -126,6 +152,10 @@ export default async function PreviewJrPage({ searchParams }: PreviewJrPageProps
         ranking: draftData?.ranking || "",
         workDetail: draftData?.workDetail || "",
         operationStatus: draftData?.operationStatus || "",
+        cmmsDetailCauses: "",
+        cmmsSolvedDetail: "",
+        cmmsDetailOther: "",
+        cmmsBudget: "",
         status: "DRAFT",
         statusName: "Draft",
         preparedBy: `${user.id} / ${user.name}`,
@@ -133,6 +163,9 @@ export default async function PreviewJrPage({ searchParams }: PreviewJrPageProps
         attachments: [],
         approverRows: [],
         technicianRows: [],
+        cmmsClosedBy: "",
+        cmmsClosedAt: "",
+        historyLogs: [],
       };
 
   if ((draftId && !draft) || (jrId && !submitted)) {
@@ -164,7 +197,17 @@ export default async function PreviewJrPage({ searchParams }: PreviewJrPageProps
             {submitted ? "View JR Document" : "Preview Draft JR"}
           </h1>
         </div>
-        <PrintButton />
+        <div className="flex items-center gap-3">
+          {submitted ? (
+            <DocumentHistoryDialog
+              createdBy={data.preparedBy}
+              createdAt={data.preparedAt}
+              approvers={data.approverRows}
+              logs={data.historyLogs}
+            />
+          ) : null}
+          <PrintButton />
+        </div>
       </div>
 
       {reminded ? (
@@ -172,6 +215,12 @@ export default async function PreviewJrPage({ searchParams }: PreviewJrPageProps
           ส่งเมลย้ำผู้อนุมัติเรียบร้อยแล้ว และ token approval เก่าของรอบนี้ถูกยกเลิกแล้ว
         </div>
       ) : null}
+
+      <div className="mx-auto grid max-w-[1111px] gap-2 lg:grid-cols-[210px_minmax(0,880px)] print:block">
+        <JrSideActions
+          jrId={jrId}
+          canRequesterManageApproval={canRequesterManageApproval}
+        />
 
       <section className="jr-print-page relative isolate mx-auto max-w-5xl overflow-hidden rounded-xl border border-slate-300 bg-white px-8 py-7 shadow-2xl print:max-w-none print:rounded-none print:border-0 print:px-0 print:py-0 print:shadow-none">
         <DocumentWatermark status={data.status} />
@@ -199,7 +248,7 @@ export default async function PreviewJrPage({ searchParams }: PreviewJrPageProps
           </div>
         </div>
 
-        <div className="print-compact-body relative z-10 grid grid-cols-[1fr_250px] gap-6 print:grid-cols-[1fr_210px]">
+        <div className="print-compact-body relative z-10 grid grid-cols-[1fr_300px] gap-6 print:grid-cols-[1fr_230px]">
           <div className="print-compact-list space-y-3 text-[15px] leading-tight">
             <PreviewLine
               label="ชื่อผู้แจ้งงาน"
@@ -240,26 +289,32 @@ export default async function PreviewJrPage({ searchParams }: PreviewJrPageProps
             {data.approverRows.length === 0 ? (
               <ApproverPreview approvers={approverList} />
             ) : null}
-            <ApprovalTimeline approvers={data.approverRows} />
-            <TechnicianTimeline technicians={data.technicianRows} />
           </div>
 
-          <aside className="print-compact-aside space-y-4 rounded-lg border border-slate-300 bg-slate-50 p-4 text-sm leading-relaxed text-slate-600 print:bg-white">
-            <InfoBlock title="Requester" value={data.requesterName} note={data.requesterId} />
-            <InfoBlock title="Prepared By" value={data.preparedBy} note={data.preparedAt} />
-            <InfoBlock title="Department" value={data.requesterDepartment} />
-            <InfoBlock
-              title="Cost Center"
-              value={data.requesterCostCenter}
-              note={data.requesterCostCenterName}
-            />
-            <InfoBlock title="Requested Date" value={data.requestDate} />
-            <InfoBlock title="Status" value={data.statusName} />
-            <JrSideActions
-              jrId={jrId}
-              canRequesterManageApproval={canRequesterManageApproval}
-            />
+          <aside className="print-compact-aside space-y-4 rounded-xl border border-slate-300 bg-slate-50 p-4 text-sm leading-relaxed text-slate-600 print:bg-white">
+            <div className="rounded-lg border border-slate-200 bg-white px-3 py-3">
+              <div className="text-xs font-bold uppercase tracking-[0.16em] text-[#7f1d1d]">
+                Current Status
+              </div>
+              <div className="mt-2 text-lg font-bold text-[#111827]">{data.statusName}</div>
+            </div>
+            <ApprovalTimeline approvers={data.approverRows} />
           </aside>
+        </div>
+
+        <div className="relative z-10 mt-6 space-y-4">
+          <TechnicianTimeline
+            status={data.status}
+            closedBy={data.cmmsClosedBy}
+            closedAt={data.cmmsClosedAt}
+          />
+          <CmmsCloseDetail
+            status={data.status}
+            causes={data.cmmsDetailCauses}
+            solvedDetail={data.cmmsSolvedDetail}
+            other={data.cmmsDetailOther}
+            budget={data.cmmsBudget}
+          />
         </div>
 
         <div className="print-compact-signatures relative z-10 mt-7 grid grid-cols-3 gap-4 border-t border-slate-300 pt-5 text-center text-xs text-slate-500">
@@ -268,6 +323,7 @@ export default async function PreviewJrPage({ searchParams }: PreviewJrPageProps
           <SignatureBox title="Received" value={formatReceivedBy(data.technicianRows)} time={formatReceivedAt(data.technicianRows)} />
         </div>
       </section>
+      </div>
 
       <div className="no-print mx-auto mt-5 flex max-w-5xl justify-end gap-4">
         {canApprove ? (
@@ -331,8 +387,19 @@ async function getSubmittedJr(jrId: string, user: SessionUser, isAdmin: boolean)
       r.jr_req_ac_name,
       r.jr_req_detail,
       r.jr_req_op_status,
+      r.jrb_cmms_detail_causes,
+      r.jrb_cmms_solved_detail,
+      r.jrb_cmms_detail_other,
+      r.jrb_cmms_budget,
       r.jr_req_cr_by,
       CONVERT(varchar(16), r.jr_req_cr_dt, 120) AS jr_req_cr_dt,
+      r.jr_req_upd_by,
+      CONVERT(varchar(16), r.jr_req_upd_dt, 120) AS jr_req_upd_dt,
+      NULLIF(LTRIM(RTRIM(CONCAT(
+        COALESCE(updater.emp_th_firstname, updater.emp_en_firstname, ''),
+        ' ',
+        COALESCE(updater.emp_th_lastname, updater.emp_en_lastname, '')
+      ))), '') AS jr_req_upd_name,
       r.jr_req_status,
       COALESCE(s.jr_status_name, r.jr_req_status) AS jr_status_name
     FROM dbo.jr_req r
@@ -342,6 +409,10 @@ async function getSubmittedJr(jrId: string, user: SessionUser, isAdmin: boolean)
       ON requester.emp_person_num = r.jr_req_emp_no
       OR requester.emp_user_id = r.jr_req_emp_no
       OR requester.emp_scg_emp_id = r.jr_req_emp_no
+    LEFT JOIN dbo.emp_mstr updater
+      ON updater.emp_person_num = r.jr_req_upd_by
+      OR updater.emp_user_id = r.jr_req_upd_by
+      OR updater.emp_scg_emp_id = r.jr_req_upd_by
     OUTER APPLY (
       SELECT TOP (1)
         cc.cc_desc_eng
@@ -392,7 +463,7 @@ async function getSubmittedJr(jrId: string, user: SessionUser, isAdmin: boolean)
   const machineName = jr.jr_req_mc_name || await getMachineName(jr.jr_req_mc_code);
   const parsedWorkDetail = parseStoredWorkDetail(jr.jr_req_detail || "");
 
-  const [attachments, approvers, technicians] = await Promise.all([
+  const [attachments, approvers, technicians, historyLogs] = await Promise.all([
     prisma.$queryRaw<JrAttachmentRow[]>`
       SELECT
         CONVERT(varchar(30), jr_attach_id) AS jr_attach_id,
@@ -426,6 +497,27 @@ async function getSubmittedJr(jrId: string, user: SessionUser, isAdmin: boolean)
       WHERE jr_asg_req_id = ${jrId}
         AND jr_asg_status = ${"ACCEPTED"}
       ORDER BY jr_asg_accept_dt ASC, jr_asg_id ASC
+    `,
+    prisma.$queryRaw<JrHistoryLogRow[]>`
+      SELECT
+        l.jr_log_action,
+        l.jr_log_from,
+        l.jr_log_to,
+        l.jr_log_by,
+        LTRIM(RTRIM(CONCAT(
+          COALESCE(actor.emp_th_firstname, actor.emp_en_firstname, ''),
+          ' ',
+          COALESCE(actor.emp_th_lastname, actor.emp_en_lastname, '')
+        ))) AS actor_name,
+        CONVERT(varchar(16), l.jr_log_dt, 120) AS jr_log_dt,
+        l.jr_log_remark
+      FROM dbo.jr_log l
+      LEFT JOIN dbo.emp_mstr actor
+        ON actor.emp_person_num = l.jr_log_by
+        OR actor.emp_user_id = l.jr_log_by
+        OR actor.emp_scg_emp_id = l.jr_log_by
+      WHERE l.jr_log_req_id = ${jrId}
+      ORDER BY l.jr_log_dt ASC
     `,
   ]);
 
@@ -461,12 +553,22 @@ async function getSubmittedJr(jrId: string, user: SessionUser, isAdmin: boolean)
       ranking: jr.jr_req_rank || "",
       workDetail: parsedWorkDetail.workDetail,
       operationStatus: jr.jr_req_op_status || "",
+      cmmsDetailCauses: jr.jrb_cmms_detail_causes || "",
+      cmmsSolvedDetail: jr.jrb_cmms_solved_detail || "",
+      cmmsDetailOther: jr.jrb_cmms_detail_other || "",
+      cmmsBudget: jr.jrb_cmms_budget || "",
       status: jr.jr_req_status || "",
       statusName: jr.jr_status_name || jr.jr_req_status || "",
       preparedBy: `${jr.jr_req_emp_display || jr.jr_req_emp_no || "-"} ${jr.jr_req_emp_name || ""}`.trim(),
       preparedAt: jr.jr_req_cr_dt || "",
       approverRows: approvers,
       technicianRows: technicians,
+      cmmsClosedBy:
+        jr.jr_req_status === "CLOSED"
+          ? `${jr.jr_req_upd_by || "-"} ${jr.jr_req_upd_name || ""}`.trim()
+          : "",
+      cmmsClosedAt: jr.jr_req_status === "CLOSED" ? jr.jr_req_upd_dt || "" : "",
+      historyLogs,
     },
   };
 }
@@ -642,9 +744,14 @@ function JrSideActions({
   canRequesterManageApproval: boolean;
 }) {
   return (
-    <div className="no-print border-t border-slate-300 pt-4">
-      <div className="mb-2 text-xs font-bold uppercase tracking-[0.18em] text-[#7f1d1d]">
-        Actions
+    <div className="no-print h-fit rounded-2xl border border-white/10 bg-[#171a22] p-4 text-white shadow-2xl lg:sticky lg:top-8">
+      <div className="mb-3">
+        <div className="text-[11px] font-black uppercase tracking-[0.22em] text-red-300">
+          Actions
+        </div>
+        <div className="mt-1 text-sm font-semibold text-slate-300">
+          จัดการเอกสาร
+        </div>
       </div>
       <div className="space-y-2">
         {canRequesterManageApproval ? (
@@ -679,7 +786,7 @@ function JrSideActions({
 
         <Link
           href="/my-jr"
-          className="flex h-10 w-full items-center justify-center gap-2 rounded-md border border-slate-300 bg-white px-3 text-xs font-bold text-[#111827] shadow-sm hover:bg-slate-100"
+          className="flex h-10 w-full items-center justify-center gap-2 rounded-md border border-white/10 bg-white px-3 text-xs font-bold text-[#111827] shadow-sm hover:bg-slate-100"
         >
           <ArrowLeftCircle size={16} />
           กลับ My JR
@@ -805,12 +912,51 @@ function PreviewLine({
   );
 }
 
-function InfoBlock({ title, value, note }: { title: string; value: string; note?: string }) {
+function CmmsCloseDetail({
+  status,
+  causes,
+  solvedDetail,
+  other,
+  budget,
+}: {
+  status: string;
+  causes: string;
+  solvedDetail: string;
+  other: string;
+  budget: string;
+}) {
+  const hasCmmsDetail = Boolean(causes || solvedDetail || other || budget);
+
+  if (status !== "CLOSED" && !hasCmmsDetail) {
+    return null;
+  }
+
   return (
-    <div>
-      <div className="font-semibold text-[#111827]">{title}</div>
-      <div className="mt-1 text-[#7f1d1d]">{value || "-"}</div>
-      {note ? <div className="text-xs text-slate-500">{note}</div> : null}
+    <div className="print-compact-box rounded-xl border border-green-200 bg-green-50/80 p-4">
+      <div className="mb-3 flex items-center justify-between gap-3">
+        <div>
+          <div className="text-base font-bold text-green-800">รายละเอียดปิดงานจาก CMMS</div>
+          <div className="text-xs font-semibold text-green-700">สถานะ: ปิดงาน</div>
+        </div>
+        <span className="rounded-full bg-green-600 px-3 py-1 text-xs font-bold text-white">
+          CLOSED
+        </span>
+      </div>
+      <div className="grid gap-3 text-sm md:grid-cols-2">
+        <CmmsCloseLine label="สาเหตุการเสีย" value={causes} />
+        <CmmsCloseLine label="วิธีแก้ไขปัญหา" value={solvedDetail} />
+        <CmmsCloseLine label="หมายเหตุอื่นๆ" value={other} />
+        <CmmsCloseLine label="งบประมาณจากช่าง" value={budget} />
+      </div>
+    </div>
+  );
+}
+
+function CmmsCloseLine({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="min-h-24 rounded-lg border border-green-100 bg-white/80 p-3 shadow-sm">
+      <div className="text-xs font-bold uppercase tracking-[0.08em] text-green-700">{label}</div>
+      <div className="mt-2 whitespace-pre-wrap font-semibold text-[#166534]">{value || "-"}</div>
     </div>
   );
 }
@@ -841,42 +987,47 @@ function ApprovalTimeline({ approvers }: { approvers: JrApproverRow[] }) {
   }
 
   return (
-    <div className="print-compact-box rounded-md border border-slate-200 p-3">
-      <div className="mb-3 font-semibold text-[#111827]">Approval Timeline</div>
-      <div className="space-y-2">
+    <div className="print-compact-box rounded-lg border border-slate-200 bg-white p-3">
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <div>
+          <div className="text-xs font-bold uppercase tracking-[0.14em] text-[#7f1d1d]">
+            Approval
+          </div>
+          <div className="mt-1 font-semibold text-[#111827]">Timeline ผู้อนุมัติ</div>
+        </div>
+        <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-bold text-slate-600">
+          {approvers.length}
+        </span>
+      </div>
+      <div className="space-y-3">
         {approvers.map((approver) => {
           const displayRemark = getDisplayApprovalRemark(approver.jr_appr_remark);
 
           return (
           <div
             key={`${approver.jr_appr_seq}-${approver.jr_appr_emp_no || ""}`}
-            className="print-compact-box grid gap-2 rounded-md border border-slate-200 bg-slate-50 px-3 py-2 sm:grid-cols-[78px_1fr_120px]"
+            className="print-compact-box rounded-xl border border-slate-200 bg-white px-3.5 py-3.5 shadow-sm"
           >
-            <div className="text-sm font-semibold text-slate-500">
-              Step {approver.jr_appr_seq}
-            </div>
-            <div className="min-w-0">
-              <div className="truncate text-sm font-semibold text-[#7f1d1d]">
-                {`${approver.jr_appr_emp_no || "-"} ${approver.jr_appr_name || ""}`.trim()}
+            <div className="flex items-start justify-between gap-3">
+              <div className="text-sm font-bold text-slate-500">
+                Step {approver.jr_appr_seq}
               </div>
-              <div className="mt-0.5 text-xs text-slate-500">
-                {approver.jr_appr_dt || "ยังไม่มีเวลาบันทึก"}
-              </div>
-              {displayRemark ? (
-                <div className="mt-1 rounded bg-white px-2 py-1 text-xs text-slate-600">
-                  {displayRemark}
-                </div>
-              ) : null}
-            </div>
-            <div className="flex items-start justify-start sm:justify-end">
               <span
                 className={[
-                  "rounded-full px-3 py-1 text-xs font-bold",
+                  "shrink-0 rounded-full px-2.5 py-1 text-xs font-bold",
                   getApprovalStatusClass(approver.jr_appr_status),
                 ].join(" ")}
               >
                 {getApprovalStatusLabel(approver.jr_appr_status)}
               </span>
+            </div>
+            <div className="mt-3 space-y-2 min-w-0">
+              <ApprovalTimelineField label="ชื่อ" value={approver.jr_appr_name || "-"} strong />
+              <ApprovalTimelineField
+                label="เวลากด"
+                value={approver.jr_appr_dt || "ยังไม่มีเวลาบันทึก"}
+              />
+              <ApprovalTimelineField label="เหตุผล" value={displayRemark || "-"} multiline />
             </div>
           </div>
           );
@@ -886,38 +1037,63 @@ function ApprovalTimeline({ approvers }: { approvers: JrApproverRow[] }) {
   );
 }
 
-function TechnicianTimeline({ technicians }: { technicians: JrTechnicianStampRow[] }) {
-  if (technicians.length === 0) {
+function ApprovalTimelineField({
+  label,
+  value,
+  strong = false,
+  multiline = false,
+}: {
+  label: string;
+  value: string;
+  strong?: boolean;
+  multiline?: boolean;
+}) {
+  return (
+    <div className="grid grid-cols-[58px_1fr] gap-2 text-xs">
+      <div className="font-bold text-slate-400">{label}</div>
+      <div
+        className={[
+          "min-w-0 rounded-md bg-slate-50 px-2 py-1 text-slate-600",
+          strong ? "font-bold text-[#7f1d1d]" : "font-semibold",
+          multiline ? "whitespace-pre-wrap leading-relaxed" : "truncate",
+        ].join(" ")}
+      >
+        {value}
+      </div>
+    </div>
+  );
+}
+
+function TechnicianTimeline({
+  status,
+  closedBy,
+  closedAt,
+}: {
+  status: string;
+  closedBy: string;
+  closedAt: string;
+}) {
+  if (status !== "CLOSED" || !closedBy) {
     return null;
   }
 
   return (
-    <div className="print-compact-box rounded-md border border-slate-200 p-3">
-      <div className="mb-3 font-semibold text-[#111827]">Technician Timeline</div>
-      <div className="space-y-2">
-        {technicians.map((technician, index) => (
-          <div
-            key={`${technician.jr_asg_unit || "unit"}-${technician.jr_asg_emp_no || index}`}
-            className="print-compact-box grid gap-2 rounded-md border border-green-200 bg-green-50 px-3 py-2 sm:grid-cols-[78px_1fr_120px]"
-          >
-            <div className="text-sm font-semibold text-slate-500">
-              Step {index + 1}
-            </div>
-            <div className="min-w-0">
-              <div className="truncate text-sm font-semibold text-[#166534]">
-                {`${technician.jr_asg_emp_no || "-"} ${technician.jr_asg_emp_name || ""}`.trim()}
-              </div>
-              <div className="mt-0.5 text-xs text-slate-500">
-                {technician.jr_asg_unit || "-"} / {technician.jr_asg_accept_dt || "No accepted time"}
-              </div>
-            </div>
-            <div className="flex items-start justify-start sm:justify-end">
-              <span className="rounded-full bg-green-100 px-3 py-1 text-xs font-bold text-green-700">
-                Accepted
-              </span>
-            </div>
-          </div>
-        ))}
+    <div className="print-compact-box rounded-xl border border-green-200 bg-green-50/80 p-4">
+      <div className="mb-3 flex items-center justify-between gap-3">
+        <div>
+          <div className="text-base font-bold text-green-800">Technician Timeline</div>
+          <div className="text-xs font-semibold text-green-700">ช่างปิดงานจาก CMMS</div>
+        </div>
+        <span className="rounded-full bg-green-600 px-3 py-1 text-xs font-bold text-white">
+          CLOSED
+        </span>
+      </div>
+      <div className="rounded-lg border border-green-100 bg-white/80 p-3 shadow-sm">
+        <div className="text-xs font-bold uppercase tracking-[0.08em] text-green-700">
+          Closed By
+        </div>
+        <div className="mt-2 font-semibold text-[#166534]">{closedBy}</div>
+        <div className="mt-1 text-xs text-slate-500">{closedAt || "-"}</div>
       </div>
     </div>
   );

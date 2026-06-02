@@ -10,7 +10,7 @@ import {
   getJrRequestInput,
   type JrRequestInput,
 } from "@/lib/jr-request";
-import { getDefaultStatusSeq, JR_STATUS } from "@/lib/jr-status";
+import { getDefaultStatusSeq, getDefaultStatusSeqSup, JR_STATUS } from "@/lib/jr-status";
 import { isAdminUser } from "@/lib/roles";
 import type { SessionUser } from "@/lib/session";
 
@@ -19,13 +19,6 @@ export type JrDraftData = JrRequestInput & {
   attachmentNames: string;
   attachmentCount: string;
   attachmentMeta: string;
-};
-
-type DraftRow = {
-  jr_draft_id: string;
-  jr_draft_data: string;
-  jr_draft_status: string;
-  jr_draft_emp_no: string;
 };
 
 type JrReqDraftRow = {
@@ -89,6 +82,7 @@ export async function saveJrDraft(formData: FormData, user: SessionUser) {
   const existing = await getJrDraft(draftId, user);
   const isAdmin = await isAdminUser(user);
   const draftStatusSeq = getDefaultStatusSeq(JR_STATUS.DRAFT);
+  const draftStatusSeqSup = getDefaultStatusSeqSup(JR_STATUS.DRAFT);
 
   if (existing) {
     const isAdminEditingOtherDraft = isAdmin && existing.employeeNo !== user.id;
@@ -119,6 +113,7 @@ export async function saveJrDraft(formData: FormData, user: SessionUser) {
             jr_req_op_status = ${data.operationStatus || null},
             jr_req_status = ${JR_STATUS.DRAFT},
             jr_req_status_seq = ${draftStatusSeq},
+            jr_req_status_seq_sup = ${draftStatusSeqSup},
             jr_req_draft_data = ${JSON.stringify(data)},
             jr_req_upd_by = ${user.id},
             jr_req_upd_dt = SYSDATETIME()
@@ -181,6 +176,7 @@ export async function saveJrDraft(formData: FormData, user: SessionUser) {
         jr_req_op_status,
         jr_req_status,
         jr_req_status_seq,
+        jr_req_status_seq_sup,
         jr_req_draft_data,
         jr_req_cr_by,
         jr_req_cr_dt,
@@ -211,6 +207,7 @@ export async function saveJrDraft(formData: FormData, user: SessionUser) {
         ${data.operationStatus || null},
         ${JR_STATUS.DRAFT},
         ${draftStatusSeq},
+        ${draftStatusSeqSup},
         ${JSON.stringify(data)},
         ${user.id},
         SYSDATETIME(),
@@ -271,9 +268,10 @@ export async function getJrDraft(draftId: string, user: SessionUser) {
   const jrReqDraft = jrReqRows[0];
 
   if (jrReqDraft) {
-    const data = jrReqDraft.jr_req_draft_data
+    const draftJsonData = jrReqDraft.jr_req_draft_data
       ? parseDraftData(jrReqDraft.jr_req_draft_data)
-      : parseJrReqDraftData(jrReqDraft);
+      : emptyJrDraftData();
+    const data = mergeDraftJsonWithJrReqData(draftJsonData, parseJrReqDraftData(jrReqDraft));
 
     return {
       id: jrReqDraft.jr_req_id,
@@ -283,29 +281,7 @@ export async function getJrDraft(draftId: string, user: SessionUser) {
     };
   }
 
-  const rows = await prisma.$queryRaw<DraftRow[]>`
-    SELECT TOP (1)
-      jr_draft_id,
-      jr_draft_data,
-      jr_draft_status,
-      jr_draft_emp_no
-    FROM dbo.jr_draft
-    WHERE jr_draft_id = ${draftId}
-      AND (
-        jr_draft_emp_no = ${user.id}
-        OR ${isAdmin ? 1 : 0} = 1
-      )
-  `;
-  const draft = rows[0];
-
-  if (!draft) return null;
-
-  return {
-    id: draft.jr_draft_id,
-    status: draft.jr_draft_status,
-    employeeNo: draft.jr_draft_emp_no,
-    data: parseDraftData(draft.jr_draft_data),
-  };
+  return null;
 }
 
 export async function markJrDraftConverted(draftId: string, user: SessionUser) {
@@ -346,21 +322,9 @@ export async function deleteJrDraft(draftId: string, user: SessionUser) {
       )
   `;
 
-  if (result === 0) {
-    await prisma.$executeRaw`
-      DELETE FROM dbo.jr_draft
-      WHERE jr_draft_id = ${draftId}
-        AND jr_draft_status = ${"ACTIVE"}
-        AND (
-          jr_draft_emp_no = ${user.id}
-          OR ${isAdmin ? 1 : 0} = 1
-        )
-    `;
-  }
-
   await Promise.all(tempIds.map((tempId) => removeTempAttachment(tempId)));
 
-  return true;
+  return result > 0;
 }
 
 export function getJrDraftData(formData: FormData): JrDraftData {
@@ -581,6 +545,19 @@ function parseJrReqDraftData(row: JrReqDraftRow): JrDraftData {
     problemDetail: row.jr_req_pbm_detail || parsedWorkDetail.problemDetail,
     workDetail: parsedWorkDetail.workDetail,
     operationStatus: row.jr_req_op_status || "",
+  };
+}
+
+function mergeDraftJsonWithJrReqData(jsonData: JrDraftData, dbData: JrDraftData): JrDraftData {
+  return {
+    ...jsonData,
+    ...dbData,
+    approvers: jsonData.approvers,
+    machineName: jsonData.machineName,
+    attachmentTempIds: jsonData.attachmentTempIds,
+    attachmentNames: jsonData.attachmentNames,
+    attachmentCount: jsonData.attachmentCount,
+    attachmentMeta: jsonData.attachmentMeta,
   };
 }
 

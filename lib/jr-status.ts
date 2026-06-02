@@ -1,4 +1,4 @@
-import { prisma } from "@/lib/db";
+﻿import { prisma } from "@/lib/db";
 
 export const JR_STATUS = {
   DRAFT: "DRAFT",
@@ -135,8 +135,8 @@ const STATUS_DEFINITIONS: Record<
     icon: "x-circle",
     color: "red",
     desc: "ยกเลิกงาน",
-    seq: 88,
-    seqSup: 888,
+    seq: 90,
+    seqSup: 990,
   },
   CLOSED: {
     name: "ปิดงาน",
@@ -150,23 +150,32 @@ const STATUS_DEFINITIONS: Record<
 };
 
 type StatusSeqRow = {
+  jr_status_seq: number | null;
   jr_status_seq_sup: number | null;
 };
 
 export function getDefaultStatusSeq(code: string) {
+  return STATUS_DEFINITIONS[code as JrStatusCode]?.seq ?? 0;
+}
+
+export function getDefaultStatusSeqSup(code: string) {
   return STATUS_DEFINITIONS[code as JrStatusCode]?.seqSup ?? 0;
 }
 
 export async function getJrStatusSeq(code: string) {
   const rows = await prisma.$queryRaw<StatusSeqRow[]>`
     SELECT TOP (1)
+      jr_status_seq,
       jr_status_seq_sup
     FROM dbo.jr_status
     WHERE jr_status_code = ${code}
       AND jr_status_active = ${true}
   `;
 
-  return rows[0]?.jr_status_seq_sup ?? getDefaultStatusSeq(code);
+  return {
+    seq: rows[0]?.jr_status_seq ?? getDefaultStatusSeq(code),
+    seqSup: rows[0]?.jr_status_seq_sup ?? getDefaultStatusSeqSup(code),
+  };
 }
 
 export async function ensureJrStatusInfrastructure() {
@@ -177,10 +186,40 @@ export async function ensureJrStatusInfrastructure() {
       ADD jr_req_status_seq int NULL;
     END
 
+    IF COL_LENGTH('dbo.jr_req', 'jr_req_status_seq_sup') IS NULL
+    BEGIN
+      ALTER TABLE dbo.jr_req
+      ADD jr_req_status_seq_sup int NULL;
+    END
+
     IF COL_LENGTH('dbo.jr_req', 'jr_req_draft_data') IS NULL
     BEGIN
       ALTER TABLE dbo.jr_req
       ADD jr_req_draft_data nvarchar(max) NULL;
+    END
+
+    IF COL_LENGTH('dbo.jr_req', 'jrb_cmms_detail_causes') IS NULL
+    BEGIN
+      ALTER TABLE dbo.jr_req
+      ADD jrb_cmms_detail_causes nvarchar(max) NULL;
+    END
+
+    IF COL_LENGTH('dbo.jr_req', 'jrb_cmms_solved_detail') IS NULL
+    BEGIN
+      ALTER TABLE dbo.jr_req
+      ADD jrb_cmms_solved_detail nvarchar(max) NULL;
+    END
+
+    IF COL_LENGTH('dbo.jr_req', 'jrb_cmms_detail_other') IS NULL
+    BEGIN
+      ALTER TABLE dbo.jr_req
+      ADD jrb_cmms_detail_other nvarchar(max) NULL;
+    END
+
+    IF COL_LENGTH('dbo.jr_req', 'jrb_cmms_budget') IS NULL
+    BEGIN
+      ALTER TABLE dbo.jr_req
+      ADD jrb_cmms_budget nvarchar(max) NULL;
     END
 
     IF COL_LENGTH('dbo.jr_status', 'jr_status_stage_seq') IS NULL
@@ -194,6 +233,27 @@ export async function ensureJrStatusInfrastructure() {
       ALTER TABLE dbo.jr_status
       ADD jr_status_seq_sup int NULL;
     END
+
+    EXEC('
+      CREATE OR ALTER TRIGGER dbo.trg_jr_req_auto_closed
+      ON dbo.jr_req
+      AFTER INSERT, UPDATE
+      AS
+      BEGIN
+        SET NOCOUNT ON;
+
+        UPDATE r
+        SET
+          jr_req_status = ''CLOSED'',
+          jr_req_upd_dt = SYSDATETIME()
+        FROM dbo.jr_req r
+        JOIN inserted i
+          ON i.jr_req_id = r.jr_req_id
+        WHERE i.jr_req_status_seq = 90
+          AND i.jr_req_status_seq_sup = 999
+          AND ISNULL(r.jr_req_status, '''') <> ''CLOSED'';
+      END
+    ');
   `;
 
   for (const [code, status] of Object.entries(STATUS_DEFINITIONS)) {
@@ -269,12 +329,23 @@ export async function ensureJrStatusInfrastructure() {
     SET jr_req_status = ${JR_STATUS.WAIT_ASSIGN}
     WHERE jr_req_status = ${JR_STATUS.TEC_REJECT};
 
+    UPDATE dbo.jr_req
+    SET jr_req_status = ${JR_STATUS.CLOSED}
+    WHERE jr_req_status_seq = ${90}
+      AND jr_req_status_seq_sup = ${999}
+      AND ISNULL(jr_req_status, '') <> ${JR_STATUS.CLOSED};
+
     UPDATE r
-    SET jr_req_status_seq = s.jr_status_seq_sup
+    SET
+      jr_req_status_seq = s.jr_status_seq,
+      jr_req_status_seq_sup = s.jr_status_seq_sup
     FROM dbo.jr_req r
     JOIN dbo.jr_status s
       ON s.jr_status_code = r.jr_req_status
-    WHERE r.jr_req_status_seq IS NULL
-      OR r.jr_req_status_seq <> s.jr_status_seq_sup;
+    WHERE
+      r.jr_req_status_seq IS NULL
+      OR r.jr_req_status_seq_sup IS NULL
+      OR r.jr_req_status_seq <> s.jr_status_seq
+      OR r.jr_req_status_seq_sup <> s.jr_status_seq_sup;
   `;
 }

@@ -3,7 +3,7 @@ import {
   sendJrApprovalEmailFromRequest,
   sendJrRequesterDecisionEmailFromRequest,
 } from "@/lib/jr-email";
-import { getDefaultStatusSeq, JR_STATUS } from "@/lib/jr-status";
+import { getDefaultStatusSeq, getDefaultStatusSeqSup, JR_STATUS } from "@/lib/jr-status";
 
 export type ApprovalAction = "APPROVED" | "REJECTED" | "REVISE";
 
@@ -130,6 +130,7 @@ async function approveCurrentStep(
         UPDATE dbo.jr_req
         SET jr_req_status = ${JR_STATUS.WAIT_ASSIGN},
             jr_req_status_seq = ${getDefaultStatusSeq(JR_STATUS.WAIT_ASSIGN)},
+            jr_req_status_seq_sup = ${getDefaultStatusSeqSup(JR_STATUS.WAIT_ASSIGN)},
             jr_req_upd_by = ${actorId},
             jr_req_upd_dt = SYSDATETIME()
         WHERE jr_req_id = ${currentApprover.jr_req_id}
@@ -183,6 +184,7 @@ async function closeRequestWithDecision(
       UPDATE dbo.jr_req
       SET jr_req_status = ${action},
           jr_req_status_seq = ${getDefaultStatusSeq(action)},
+          jr_req_status_seq_sup = ${getDefaultStatusSeqSup(action)},
           jr_req_upd_by = ${actorId},
           jr_req_upd_dt = SYSDATETIME()
       WHERE jr_req_id = ${currentApprover.jr_req_id}

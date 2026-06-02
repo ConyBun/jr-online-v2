@@ -6,6 +6,7 @@ import { isAdminUser } from "@/lib/roles";
 import {
   ensureJrStatusInfrastructure,
   getDefaultStatusSeq,
+  getDefaultStatusSeqSup,
   JR_STATUS,
 } from "@/lib/jr-status";
 
@@ -100,6 +101,7 @@ export async function createJrRequest(input: JrRequestInput, user: SessionUser) 
   const dateKey = getBangkokDateKey();
   const jrNoPrefix = user.plantCode ? `${user.plantCode.trim().toUpperCase()}-` : "";
   const waitApproveSeq = getDefaultStatusSeq(JR_STATUS.WAIT_APPROVE);
+  const waitApproveSeqSup = getDefaultStatusSeqSup(JR_STATUS.WAIT_APPROVE);
 
   await ensureJrRequestColumns();
 
@@ -137,6 +139,7 @@ export async function createJrRequest(input: JrRequestInput, user: SessionUser) 
         jr_req_op_status,
         jr_req_status,
         jr_req_status_seq,
+        jr_req_status_seq_sup,
         jr_req_draft_data,
         jr_req_cr_by,
         jr_req_cr_dt,
@@ -167,6 +170,7 @@ export async function createJrRequest(input: JrRequestInput, user: SessionUser) 
         ${input.operationStatus || null},
         ${JR_STATUS.WAIT_APPROVE},
         ${waitApproveSeq},
+        ${waitApproveSeqSup},
         ${null},
         ${user.id},
         SYSDATETIME(),
@@ -285,6 +289,7 @@ export async function submitDraftJrRequest(
   const dateKey = getBangkokDateKey();
   const jrNoPrefix = user.plantCode ? `${user.plantCode.trim().toUpperCase()}-` : "";
   const waitApproveSeq = getDefaultStatusSeq(JR_STATUS.WAIT_APPROVE);
+  const waitApproveSeqSup = getDefaultStatusSeqSup(JR_STATUS.WAIT_APPROVE);
 
   if (!/^\d+$/.test(draftId)) {
     return await createJrRequest(input, user);
@@ -342,6 +347,7 @@ export async function submitDraftJrRequest(
           jr_req_op_status = ${input.operationStatus || null},
           jr_req_status = ${JR_STATUS.WAIT_APPROVE},
           jr_req_status_seq = ${waitApproveSeq},
+          jr_req_status_seq_sup = ${waitApproveSeqSup},
           jr_req_draft_data = NULL,
           jr_req_upd_by = ${user.id},
           jr_req_upd_dt = SYSDATETIME()
@@ -543,6 +549,7 @@ export async function resubmitRevisedJrRequest(
   const isAdmin = await isAdminUser(user);
   const missingFields = validateJrRequestInput(input);
   const waitApproveSeq = getDefaultStatusSeq(JR_STATUS.WAIT_APPROVE);
+  const waitApproveSeqSup = getDefaultStatusSeqSup(JR_STATUS.WAIT_APPROVE);
   await ensureJrRequestColumns();
 
   if (missingFields.length > 0) {
@@ -590,6 +597,7 @@ export async function resubmitRevisedJrRequest(
           jr_req_op_status = ${input.operationStatus || null},
           jr_req_status = ${JR_STATUS.WAIT_APPROVE},
           jr_req_status_seq = ${waitApproveSeq},
+          jr_req_status_seq_sup = ${waitApproveSeqSup},
           jr_req_upd_by = ${user.id},
           jr_req_upd_dt = SYSDATETIME()
       WHERE jr_req_id = ${jrId}

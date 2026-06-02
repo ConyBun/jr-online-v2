@@ -228,11 +228,12 @@ export async function assignJrToTechnicians(
 
     await tx.$executeRaw`
       UPDATE dbo.jr_req
-      SET jr_req_status = ${JR_STATUS.WAIT_ACCEPT},
-          jr_req_status_seq = ${getDefaultStatusSeq(JR_STATUS.WAIT_ACCEPT)},
-          jr_req_upd_by = ${user.id},
-          jr_req_upd_dt = SYSDATETIME()
-      WHERE jr_req_id = ${input.jrId}
+SET jr_req_status = ${JR_STATUS.WAIT_ACCEPT},
+    jr_req_status_seq = ${40},
+    jr_req_status_seq_sup = ${401},
+    jr_req_upd_by = ${user.id},
+    jr_req_upd_dt = SYSDATETIME()
+WHERE jr_req_id = ${input.jrId}
     `;
 
     await tx.$executeRaw`
@@ -347,11 +348,12 @@ export async function acceptJrAssignment(
     if (totalOpen === 0) {
       await tx.$executeRaw`
         UPDATE dbo.jr_req
-        SET jr_req_status = ${JR_STATUS.ACCEPTED},
-            jr_req_status_seq = ${getDefaultStatusSeq(JR_STATUS.ACCEPTED)},
-            jr_req_upd_by = ${user.id},
-            jr_req_upd_dt = SYSDATETIME()
-        WHERE jr_req_id = ${assignment.jr_asg_req_id}
+SET jr_req_status = ${JR_STATUS.ACCEPTED},
+    jr_req_status_seq = ${40},
+    jr_req_status_seq_sup = ${410},
+    jr_req_upd_by = ${user.id},
+    jr_req_upd_dt = SYSDATETIME()
+WHERE jr_req_id = ${assignment.jr_asg_req_id}
       `;
     }
 
@@ -450,11 +452,12 @@ export async function rejectJrAssignment({
     `;
     await tx.$executeRaw`
       UPDATE dbo.jr_req
-      SET jr_req_status = ${JR_STATUS.WAIT_ASSIGN},
-          jr_req_status_seq = ${getDefaultStatusSeq(JR_STATUS.WAIT_ASSIGN)},
-          jr_req_upd_by = ${user.id},
-          jr_req_upd_dt = SYSDATETIME()
-      WHERE jr_req_id = ${assignment.jr_asg_req_id}
+SET jr_req_status = ${JR_STATUS.WAIT_ASSIGN},
+    jr_req_status_seq = ${30},
+    jr_req_status_seq_sup = ${301},
+    jr_req_upd_by = ${user.id},
+    jr_req_upd_dt = SYSDATETIME()
+WHERE jr_req_id = ${assignment.jr_asg_req_id}
     `;
     await tx.$executeRaw`
       INSERT INTO dbo.jr_log (

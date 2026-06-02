@@ -1,7 +1,7 @@
 import { prisma } from "@/lib/db";
 import { ensureJrAssignTable } from "@/lib/jr-assignment";
 import { sendJrRequesterDecisionEmailFromRequest } from "@/lib/jr-email";
-import { getDefaultStatusSeq, JR_STATUS } from "@/lib/jr-status";
+import { getDefaultStatusSeq, getDefaultStatusSeqSup, JR_STATUS } from "@/lib/jr-status";
 import { hasRoleUser } from "@/lib/roles";
 import type { SessionUser } from "@/lib/session";
 
@@ -83,6 +83,7 @@ export async function decideJrFromAssignment({
       UPDATE dbo.jr_req
       SET jr_req_status = ${action},
           jr_req_status_seq = ${getDefaultStatusSeq(action)},
+          jr_req_status_seq_sup = ${getDefaultStatusSeqSup(action)},
           jr_req_upd_by = ${user.id},
           jr_req_upd_dt = SYSDATETIME()
       WHERE jr_req_id = ${jrId}
