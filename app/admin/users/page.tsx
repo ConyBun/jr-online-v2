@@ -6,7 +6,7 @@ import AppSidebar from "@/components/app-sidebar";
 import UserAvatar from "@/components/user-avatar";
 import { getRoleUsers, isAdminUser } from "@/lib/roles";
 import { verifySessionToken } from "@/lib/session";
-import { MailCheck, Trash2, UserPlus } from "lucide-react";
+import { MailCheck, UserCheck, UserPlus, UserX } from "lucide-react";
 
 type AdminUsersPageProps = {
   searchParams?: Promise<Record<string, string | string[] | undefined>>;
@@ -68,7 +68,7 @@ export default async function AdminUsersPage({ searchParams }: AdminUsersPagePro
           <Alert tone="success" text="Role user saved successfully." />
         ) : null}
         {updated ? (
-          <Alert tone="success" text="Role user was deactivated successfully." />
+          <Alert tone="success" text="Role user status updated successfully." />
         ) : null}
         {error ? (
           <Alert tone="danger" text={`Save failed: ${error}`} />
@@ -100,7 +100,7 @@ export default async function AdminUsersPage({ searchParams }: AdminUsersPagePro
             </div>
 
             <div className="overflow-hidden rounded-xl border border-slate-200">
-              <div className="grid grid-cols-[130px_1fr_110px_100px_120px] bg-[#181b22] px-4 py-3 text-xs font-bold text-white">
+              <div className="grid grid-cols-[130px_1fr_110px_100px_128px] bg-[#181b22] px-4 py-3 text-xs font-bold text-white">
                 <div>Emp No.</div>
                 <div>User</div>
                 <div>Role</div>
@@ -111,7 +111,7 @@ export default async function AdminUsersPage({ searchParams }: AdminUsersPagePro
                 roleUsers.map((roleUser) => (
                   <article
                     key={roleUser.jr_role_id}
-                    className="grid grid-cols-[130px_1fr_110px_100px_120px] items-center border-t border-slate-200 px-4 py-3 text-sm"
+                    className="grid grid-cols-[130px_1fr_110px_100px_128px] items-center border-t border-slate-200 px-4 py-3 text-sm"
                   >
                     <div className="font-bold text-[#111827]">{roleUser.jr_role_emp_no}</div>
                     <div className="min-w-0">
@@ -121,6 +121,12 @@ export default async function AdminUsersPage({ searchParams }: AdminUsersPagePro
                       <div className="truncate text-xs text-slate-500">
                         {roleUser.jr_role_username || "-"} / {roleUser.jr_role_email || "-"}
                       </div>
+                      {roleUser.jr_role_status !== "ACTIVE" ? (
+                        <div className="mt-1 truncate text-[11px] font-semibold text-slate-400">
+                          Disabled by {roleUser.jr_role_disabled_by || "-"}
+                          {roleUser.jr_role_disabled_dt ? ` at ${roleUser.jr_role_disabled_dt}` : ""}
+                        </div>
+                      ) : null}
                     </div>
                     <div className="font-bold text-[#7f1d1d]">{roleUser.jr_role_role}</div>
                     <div>
@@ -141,12 +147,19 @@ export default async function AdminUsersPage({ searchParams }: AdminUsersPagePro
                           <input type="hidden" name="action" value="deactivate" />
                           <input type="hidden" name="roleId" value={roleUser.jr_role_id} />
                           <button className="flex h-9 items-center gap-1 rounded-md bg-[#3f3f46] px-3 text-xs font-bold text-white hover:bg-[#27272a]">
-                            <Trash2 size={14} />
+                            <UserX size={14} />
                             Disable
                           </button>
                         </form>
                       ) : (
-                        <span className="text-xs text-slate-400">-</span>
+                        <form action="/api/admin/role-users" method="post">
+                          <input type="hidden" name="action" value="activate" />
+                          <input type="hidden" name="roleId" value={roleUser.jr_role_id} />
+                          <button className="flex h-9 items-center gap-1 rounded-md bg-green-600 px-3 text-xs font-bold text-white hover:bg-green-700">
+                            <UserCheck size={14} />
+                            Enable
+                          </button>
+                        </form>
                       )}
                     </div>
                   </article>

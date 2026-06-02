@@ -7,12 +7,22 @@ import {
   Home,
   MessageCircleQuestion,
   ShieldCheck,
+  Stamp,
   Users,
   Wrench,
 } from "lucide-react";
 import { isAdminUser } from "@/lib/roles";
+import { canAlwaysViewApprovalQueue, hasPendingApprovalForViewer } from "@/lib/jr-approval";
 
-type ActiveMenu = "home" | "create" | "list" | "assigned" | "technician" | "admin" | "qa";
+type ActiveMenu =
+  | "home"
+  | "create"
+  | "list"
+  | "approval"
+  | "assigned"
+  | "technician"
+  | "admin"
+  | "qa";
 
 type AppSidebarProps = {
   active: ActiveMenu;
@@ -22,6 +32,7 @@ const menuItems = [
   { key: "home", href: "/main", label: "หน้าหลัก", icon: <Home size={34} /> },
   { key: "create", href: "/create-jr", label: "Create Request", icon: <FilePlus2 size={34} /> },
   { key: "list", href: "/my-jr", label: "My JR", icon: <ClipboardList size={34} /> },
+  { key: "approval", href: "/approval-jr", label: "รออนุมัติ", icon: <Stamp size={34} /> },
   { key: "assigned", href: "/assigned-jr", label: "มอบหมายงาน", icon: <Users size={34} /> },
   { key: "technician", href: "/technician-jr", label: "งานช่าง", icon: <Wrench size={34} /> },
   { key: "admin", href: "/admin/users", label: "Admin", icon: <ShieldCheck size={34} /> },
@@ -38,8 +49,12 @@ export default async function AppSidebar({ active }: AppSidebarProps) {
   const token = cookieStore.get("session")?.value;
   const user = token ? await verifySessionToken(token).catch(() => null) : null;
   const isAdmin = await isAdminUser(user);
+  const hasPendingApproval = user ? await hasPendingApprovalForViewer(user) : false;
+  const canViewApproval = Boolean(user && canAlwaysViewApprovalQueue(user));
   const visibleMenuItems = menuItems.filter(
-    (item) => item.key !== "admin" || isAdmin,
+    (item) =>
+      (item.key !== "admin" || isAdmin) &&
+      (item.key !== "approval" || hasPendingApproval || canViewApproval),
   );
 
   return (

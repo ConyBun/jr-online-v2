@@ -13,6 +13,8 @@ export type JrRoleUserRow = {
   jr_role_status: string;
   jr_role_cr_by: string | null;
   jr_role_cr_dt: string;
+  jr_role_disabled_by: string | null;
+  jr_role_disabled_dt: string | null;
 };
 
 const ROLE_VALUES: JrRole[] = ["ADMIN", "DISPATCHER", "TECHNICIAN"];
@@ -31,6 +33,8 @@ export async function ensureJrRoleTable() {
         jr_role_status nvarchar(20) NOT NULL,
         jr_role_cr_by nvarchar(50) NULL,
         jr_role_cr_dt datetime2 NOT NULL,
+        jr_role_disabled_by nvarchar(50) NULL,
+        jr_role_disabled_dt datetime2 NULL,
         jr_role_upd_by nvarchar(50) NULL,
         jr_role_upd_dt datetime2 NOT NULL
       );
@@ -40,6 +44,18 @@ export async function ensureJrRoleTable() {
 
       CREATE INDEX IX_jr_role_user_status
         ON dbo.jr_role_user (jr_role_status, jr_role_role);
+    END
+
+    IF COL_LENGTH('dbo.jr_role_user', 'jr_role_disabled_by') IS NULL
+    BEGIN
+      ALTER TABLE dbo.jr_role_user
+      ADD jr_role_disabled_by nvarchar(50) NULL;
+    END
+
+    IF COL_LENGTH('dbo.jr_role_user', 'jr_role_disabled_dt') IS NULL
+    BEGIN
+      ALTER TABLE dbo.jr_role_user
+      ADD jr_role_disabled_dt datetime2 NULL;
     END
   `;
 }
@@ -108,7 +124,9 @@ export async function getRoleUsers() {
       jr_role_role,
       jr_role_status,
       jr_role_cr_by,
-      CONVERT(varchar(16), jr_role_cr_dt, 120) AS jr_role_cr_dt
+      CONVERT(varchar(16), jr_role_cr_dt, 120) AS jr_role_cr_dt,
+      jr_role_disabled_by,
+      CONVERT(varchar(16), jr_role_disabled_dt, 120) AS jr_role_disabled_dt
     FROM dbo.jr_role_user
     ORDER BY
       CASE jr_role_status WHEN 'ACTIVE' THEN 1 ELSE 2 END,
@@ -152,6 +170,8 @@ export async function saveRoleUser(input: {
         jr_role_name = ${name},
         jr_role_email = ${email},
         jr_role_status = ${"ACTIVE"},
+        jr_role_disabled_by = NULL,
+        jr_role_disabled_dt = NULL,
         jr_role_upd_by = ${input.actorId},
         jr_role_upd_dt = SYSDATETIME()
     WHEN NOT MATCHED THEN
@@ -164,6 +184,8 @@ export async function saveRoleUser(input: {
         jr_role_status,
         jr_role_cr_by,
         jr_role_cr_dt,
+        jr_role_disabled_by,
+        jr_role_disabled_dt,
         jr_role_upd_by,
         jr_role_upd_dt
       )
@@ -176,6 +198,8 @@ export async function saveRoleUser(input: {
         ${"ACTIVE"},
         ${input.actorId},
         SYSDATETIME(),
+        ${null},
+        ${null},
         ${input.actorId},
         SYSDATETIME()
       );
@@ -194,6 +218,28 @@ export async function deactivateRoleUser(roleId: string, actorId: string) {
   await prisma.$executeRaw`
     UPDATE dbo.jr_role_user
     SET jr_role_status = ${"INACTIVE"},
+        jr_role_disabled_by = ${actorId},
+        jr_role_disabled_dt = SYSDATETIME(),
+        jr_role_upd_by = ${actorId},
+        jr_role_upd_dt = SYSDATETIME()
+    WHERE jr_role_id = ${id}
+  `;
+}
+
+export async function activateRoleUser(roleId: string, actorId: string) {
+  await ensureJrRoleTable();
+
+  const id = Number(roleId);
+
+  if (!Number.isInteger(id) || id <= 0) {
+    throw new Error("Invalid role id");
+  }
+
+  await prisma.$executeRaw`
+    UPDATE dbo.jr_role_user
+    SET jr_role_status = ${"ACTIVE"},
+        jr_role_disabled_by = NULL,
+        jr_role_disabled_dt = NULL,
         jr_role_upd_by = ${actorId},
         jr_role_upd_dt = SYSDATETIME()
     WHERE jr_role_id = ${id}

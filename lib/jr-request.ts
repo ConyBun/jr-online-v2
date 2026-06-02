@@ -116,6 +116,11 @@ export async function createJrRequest(input: JrRequestInput, user: SessionUser) 
     const jrNo = formatJrNo(dateKey, nextNo, user.plantCode);
 
     const insertedRows = await tx.$queryRaw<InsertedJrRow[]>`
+      DECLARE @inserted TABLE (
+        jr_req_id bigint,
+        jr_req_no nvarchar(80)
+      );
+
       INSERT INTO dbo.jr_req (
         jr_req_no,
         jr_req_rev,
@@ -146,7 +151,7 @@ export async function createJrRequest(input: JrRequestInput, user: SessionUser) 
         jr_req_upd_by,
         jr_req_upd_dt
       )
-      OUTPUT inserted.jr_req_id, inserted.jr_req_no
+      OUTPUT inserted.jr_req_id, inserted.jr_req_no INTO @inserted
       VALUES (
         ${jrNo},
         0,
@@ -176,7 +181,9 @@ export async function createJrRequest(input: JrRequestInput, user: SessionUser) 
         SYSDATETIME(),
         ${user.id},
         SYSDATETIME()
-      )
+      );
+
+      SELECT jr_req_id, jr_req_no FROM @inserted;
     `;
     const jrReqId = insertedRows[0]?.jr_req_id;
 

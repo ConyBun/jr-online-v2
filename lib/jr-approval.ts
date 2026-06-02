@@ -20,6 +20,20 @@ type NextApproverRow = {
   jr_appr_seq: number;
 };
 
+export type PendingApprovalRow = {
+  jr_req_id: string;
+  jr_req_no: string;
+  jr_req_date: string;
+  jr_req_emp_no: string | null;
+  jr_req_emp_name: string | null;
+  jr_req_dept: string | null;
+  jr_req_work_type: string | null;
+  jr_req_mc_code: string | null;
+  jr_status_name: string | null;
+  jr_status_color: string | null;
+  jr_appr_seq: number;
+};
+
 export class JrApprovalError extends Error {
   constructor(
     message: string,
@@ -232,6 +246,149 @@ async function getCurrentApprover(jrId: string) {
   `;
 
   return rows[0] ?? null;
+}
+
+export async function hasPendingApprovalForUser(userId: string) {
+  if (!userId) return false;
+
+  return await hasPendingApprovalForViewer({ id: userId, username: userId });
+}
+
+export async function hasPendingApprovalForViewer(user: {
+  id?: string | null;
+  username?: string | null;
+}) {
+  const viewerId = user.id ?? "";
+  const canViewPhongpwiApprovals = canViewMirroredApprovals(user, "newcony");
+
+  if (!viewerId && !canViewPhongpwiApprovals) return false;
+
+  const rows = await prisma.$queryRaw<Array<{ has_pending: number }>>`
+    SELECT TOP (1) 1 AS has_pending
+    FROM dbo.jr_req r
+    JOIN dbo.jr_appr ap
+      ON ap.jr_appr_req_id = r.jr_req_id
+    OUTER APPLY (
+      SELECT TOP (1)
+        emp_person_num,
+        emp_scg_emp_id,
+        emp_user_id
+      FROM dbo.emp_mstr
+      WHERE LOWER(emp_user_id) = ${"phongpwi"}
+         OR LOWER(emp_email_bus) = ${"phongpwi@scg.com"}
+    ) mirror_emp
+    WHERE r.jr_req_status = ${"WAIT_APPROVE"}
+      AND ap.jr_appr_status = ${"WAIT"}
+      AND (
+        ap.jr_appr_emp_no = ${viewerId}
+        OR (
+          ${canViewPhongpwiApprovals ? 1 : 0} = 1
+          AND (
+            LOWER(ap.jr_appr_emp_no) = ${"phongpwi"}
+            OR ap.jr_appr_emp_no = mirror_emp.emp_person_num
+            OR ap.jr_appr_emp_no = mirror_emp.emp_scg_emp_id
+            OR ap.jr_appr_emp_no = mirror_emp.emp_user_id
+          )
+        )
+      )
+      AND ap.jr_appr_seq = (
+        SELECT MIN(next_ap.jr_appr_seq)
+        FROM dbo.jr_appr next_ap
+        WHERE next_ap.jr_appr_req_id = r.jr_req_id
+          AND next_ap.jr_appr_status = ${"WAIT"}
+      )
+  `;
+
+  return rows.length > 0;
+}
+
+export function canAlwaysViewApprovalQueue(user: {
+  id?: string | null;
+  username?: string | null;
+}) {
+  const configuredUsers = (process.env.JR_APPROVAL_VIEWER_USERS ?? "")
+    .split(",")
+    .map((value) => value.trim().toLowerCase())
+    .filter(Boolean);
+  const alwaysVisibleUsers = new Set(["newcony", ...configuredUsers]);
+  const userId = user.id?.toLowerCase() ?? "";
+  const username = user.username?.toLowerCase() ?? "";
+
+  return alwaysVisibleUsers.has(userId) || alwaysVisibleUsers.has(username);
+}
+
+export async function getPendingApprovalsForUser(userId: string) {
+  return await getPendingApprovalsForViewer({ id: userId, username: userId });
+}
+
+export async function getPendingApprovalsForViewer(user: {
+  id?: string | null;
+  username?: string | null;
+}) {
+  const viewerId = user.id ?? "";
+  const canViewPhongpwiApprovals = canViewMirroredApprovals(user, "newcony");
+
+  if (!viewerId && !canViewPhongpwiApprovals) return [];
+
+  return await prisma.$queryRaw<PendingApprovalRow[]>`
+    SELECT
+      CONVERT(varchar(30), r.jr_req_id) AS jr_req_id,
+      r.jr_req_no,
+      CONVERT(varchar(16), r.jr_req_cr_dt, 120) AS jr_req_date,
+      r.jr_req_emp_no,
+      r.jr_req_emp_name,
+      r.jr_req_dept,
+      r.jr_req_work_type,
+      r.jr_req_mc_code,
+      COALESCE(s.jr_status_name, r.jr_req_status) AS jr_status_name,
+      s.jr_status_color,
+      ap.jr_appr_seq
+    FROM dbo.jr_req r
+    JOIN dbo.jr_appr ap
+      ON ap.jr_appr_req_id = r.jr_req_id
+    OUTER APPLY (
+      SELECT TOP (1)
+        emp_person_num,
+        emp_scg_emp_id,
+        emp_user_id
+      FROM dbo.emp_mstr
+      WHERE LOWER(emp_user_id) = ${"phongpwi"}
+         OR LOWER(emp_email_bus) = ${"phongpwi@scg.com"}
+    ) mirror_emp
+    LEFT JOIN dbo.jr_status s
+      ON s.jr_status_code = r.jr_req_status
+    WHERE r.jr_req_status = ${"WAIT_APPROVE"}
+      AND ap.jr_appr_status = ${"WAIT"}
+      AND (
+        ap.jr_appr_emp_no = ${viewerId}
+        OR (
+          ${canViewPhongpwiApprovals ? 1 : 0} = 1
+          AND (
+            LOWER(ap.jr_appr_emp_no) = ${"phongpwi"}
+            OR ap.jr_appr_emp_no = mirror_emp.emp_person_num
+            OR ap.jr_appr_emp_no = mirror_emp.emp_scg_emp_id
+            OR ap.jr_appr_emp_no = mirror_emp.emp_user_id
+          )
+        )
+      )
+      AND ap.jr_appr_seq = (
+        SELECT MIN(next_ap.jr_appr_seq)
+        FROM dbo.jr_appr next_ap
+        WHERE next_ap.jr_appr_req_id = r.jr_req_id
+          AND next_ap.jr_appr_status = ${"WAIT"}
+      )
+    ORDER BY r.jr_req_cr_dt ASC, r.jr_req_id ASC
+  `;
+}
+
+function canViewMirroredApprovals(
+  user: { id?: string | null; username?: string | null },
+  mirrorViewer: string,
+) {
+  const userId = user.id?.toLowerCase() ?? "";
+  const username = user.username?.toLowerCase() ?? "";
+
+  return userId === mirrorViewer || username === mirrorViewer;
 }
 
 export function getApprovalAction(value: string): ApprovalAction | "" {

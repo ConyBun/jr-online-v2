@@ -12,6 +12,7 @@ export default async function EmailApprovalPage({
   const params = (await searchParams) ?? {};
   const token = getValue(params.token);
   const error = getValue(params.error);
+  const returnTo = normalizeReturnTo(getValue(params.returnTo));
   const tokenRow = token ? await getApprovalToken(token) : null;
 
   if (!tokenRow) {
@@ -62,6 +63,7 @@ export default async function EmailApprovalPage({
 
         <form action="/api/email-approval" method="post" className="mt-5 space-y-4">
           <input type="hidden" name="token" value={token} />
+          <input type="hidden" name="returnTo" value={returnTo} />
           <div>
             <label className="block text-sm font-bold text-[#111827]">
               เหตุผลสำหรับการ{actionThai}
@@ -84,6 +86,14 @@ export default async function EmailApprovalPage({
             />
           </div>
           <div className="flex flex-wrap justify-end gap-3">
+            {returnTo ? (
+              <Link
+                href={returnTo}
+                className="flex h-11 items-center rounded-md border border-slate-300 bg-white px-5 text-sm font-bold text-[#111827] hover:bg-slate-100"
+              >
+                ย้อนกลับรออนุมัติ
+              </Link>
+            ) : null}
             <Link
               href={`/preview-jr?jrId=${encodeURIComponent(tokenRow.jr_tok_req_id)}`}
               className="flex h-11 items-center rounded-md border border-slate-300 bg-white px-5 text-sm font-bold text-[#111827] hover:bg-slate-100"
@@ -108,4 +118,12 @@ function getValue(value: string | string[] | undefined) {
   }
 
   return value ?? "";
+}
+
+function normalizeReturnTo(value: string) {
+  if (value === "/approval-jr") {
+    return value;
+  }
+
+  return "";
 }

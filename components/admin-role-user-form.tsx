@@ -223,7 +223,15 @@ export default function AdminRoleUserForm() {
                     employees.map((employee, index) => (
                       <tr
                         key={employee.rowKey ?? `${employee.id}-${employee.username ?? ""}-${index}`}
-                        className="border-t border-slate-200"
+                        onClick={() => selectEmployee(employee)}
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter" || event.key === " ") {
+                            event.preventDefault();
+                            selectEmployee(employee);
+                          }
+                        }}
+                        tabIndex={0}
+                        className="cursor-pointer border-t border-slate-200 transition hover:bg-red-50 focus:bg-red-50 focus:outline-none"
                       >
                         <td className="border-r border-slate-200 px-2 py-2">{employee.id}</td>
                         <td className="border-r border-slate-200 px-2 py-2">
@@ -239,7 +247,10 @@ export default function AdminRoleUserForm() {
                         <td className="px-2 py-1 text-center">
                           <button
                             type="button"
-                            onClick={() => selectEmployee(employee)}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              selectEmployee(employee);
+                            }}
                             className="h-7 w-16 rounded-sm bg-[#7f1d1d] text-[11px] font-semibold text-white hover:bg-[#991b1b]"
                           >
                             Select

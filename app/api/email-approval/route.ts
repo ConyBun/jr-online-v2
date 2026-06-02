@@ -39,6 +39,7 @@ export async function POST(request: Request) {
   const formData = await request.formData();
   const token = getString(formData, "token");
   const remark = getString(formData, "remark");
+  const returnTo = normalizeReturnTo(getString(formData, "returnTo"));
   const tokenRow = token ? await getApprovalToken(token) : null;
 
   if (!tokenRow) {
@@ -46,7 +47,9 @@ export async function POST(request: Request) {
   }
 
   if (tokenRow.jr_tok_action !== "APPROVED" && !remark) {
-    redirect(`/email-approval?token=${encodeURIComponent(token)}&error=remark`);
+    redirect(
+      `/email-approval?token=${encodeURIComponent(token)}&error=remark${returnTo ? `&returnTo=${encodeURIComponent(returnTo)}` : ""}`,
+    );
   }
 
   try {
@@ -67,10 +70,20 @@ export async function POST(request: Request) {
     throw error;
   }
 
-  redirect(`/email-approval/result?status=${tokenRow.jr_tok_action.toLowerCase()}&jrNo=${encodeURIComponent(tokenRow.jr_req_no)}`);
+  redirect(
+    `/email-approval/result?status=${tokenRow.jr_tok_action.toLowerCase()}&jrNo=${encodeURIComponent(tokenRow.jr_req_no)}${returnTo ? `&returnTo=${encodeURIComponent(returnTo)}` : ""}`,
+  );
 }
 
 function getString(formData: FormData, name: string) {
   const value = formData.get(name);
   return typeof value === "string" ? value.trim() : "";
+}
+
+function normalizeReturnTo(value: string) {
+  if (value === "/approval-jr") {
+    return value;
+  }
+
+  return "";
 }

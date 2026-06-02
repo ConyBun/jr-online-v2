@@ -2,6 +2,7 @@ import Link from "next/link";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import AppSidebar from "@/components/app-sidebar";
+import MainMonthPicker from "@/components/main-month-picker";
 import UserAvatar from "@/components/user-avatar";
 import { prisma } from "@/lib/db";
 import { isAdminUser } from "@/lib/roles";
@@ -228,27 +229,30 @@ export default async function MainPage({ searchParams }: MainPageProps) {
                 </p>
               </div>
 
-              <div className="flex items-center gap-2 rounded-full border border-slate-200 bg-slate-50 p-1">
-                <Link
-                  href={`/main?month=${previousMonth}`}
-                  className="flex h-10 w-10 items-center justify-center rounded-full text-[#111827] hover:bg-white hover:shadow-sm"
-                  aria-label="เดือนก่อนหน้า"
-                >
-                  <ChevronLeft size={18} />
-                </Link>
-                <Link
-                  href={`/main?month=${getBangkokMonthKey()}&selectedDate=${currentDate}`}
-                  className="rounded-full bg-white px-5 py-2 text-sm font-semibold text-[#111827] shadow-sm hover:bg-[#111827] hover:text-white"
-                >
-                  วันนี้
-                </Link>
-                <Link
-                  href={`/main?month=${nextMonth}`}
-                  className="flex h-10 w-10 items-center justify-center rounded-full text-[#111827] hover:bg-white hover:shadow-sm"
-                  aria-label="เดือนถัดไป"
-                >
-                  <ChevronRight size={18} />
-                </Link>
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                <MainMonthPicker month={calendarMonth} />
+                <div className="flex items-center gap-2 rounded-full border border-slate-200 bg-slate-50 p-1">
+                  <Link
+                    href={`/main?month=${previousMonth}`}
+                    className="flex h-10 w-10 items-center justify-center rounded-full text-[#111827] hover:bg-white hover:shadow-sm"
+                    aria-label="เดือนก่อนหน้า"
+                  >
+                    <ChevronLeft size={18} />
+                  </Link>
+                  <Link
+                    href={`/main?month=${getBangkokMonthKey()}&selectedDate=${currentDate}`}
+                    className="rounded-full bg-white px-5 py-2 text-sm font-semibold text-[#111827] shadow-sm hover:bg-[#111827] hover:text-white"
+                  >
+                    วันนี้
+                  </Link>
+                  <Link
+                    href={`/main?month=${nextMonth}`}
+                    className="flex h-10 w-10 items-center justify-center rounded-full text-[#111827] hover:bg-white hover:shadow-sm"
+                    aria-label="เดือนถัดไป"
+                  >
+                    <ChevronRight size={18} />
+                  </Link>
+                </div>
               </div>
             </div>
 

@@ -1,6 +1,7 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import {
+  activateRoleUser,
   deactivateRoleUser,
   isAdminUser,
   normalizeRole,
@@ -33,6 +34,9 @@ export async function POST(request: Request) {
   try {
     if (action === "deactivate") {
       await deactivateRoleUser(getString(formData, "roleId"), user.id);
+      redirectTo = "/admin/users?updated=1";
+    } else if (action === "activate") {
+      await activateRoleUser(getString(formData, "roleId"), user.id);
       redirectTo = "/admin/users?updated=1";
     } else {
       await saveRoleUser({

@@ -153,6 +153,8 @@ export async function saveJrDraft(formData: FormData, user: SessionUser) {
     });
   } else {
     const rows = await prisma.$queryRaw<Array<{ jr_req_id: bigint }>>`
+      DECLARE @inserted TABLE (jr_req_id bigint);
+
       INSERT INTO dbo.jr_req (
         jr_req_no,
         jr_req_rev,
@@ -183,7 +185,7 @@ export async function saveJrDraft(formData: FormData, user: SessionUser) {
         jr_req_upd_by,
         jr_req_upd_dt
       )
-      OUTPUT inserted.jr_req_id
+      OUTPUT inserted.jr_req_id INTO @inserted
       VALUES (
         ${null},
         0,
@@ -213,7 +215,9 @@ export async function saveJrDraft(formData: FormData, user: SessionUser) {
         SYSDATETIME(),
         ${user.id},
         SYSDATETIME()
-      )
+      );
+
+      SELECT jr_req_id FROM @inserted;
     `;
 
     return { draftId: rows[0]?.jr_req_id.toString() ?? draftId, data };

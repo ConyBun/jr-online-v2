@@ -39,6 +39,7 @@ export default async function EmailApprovalResultPage({
   const status = getValue(params.status);
   const jrNo = getValue(params.jrNo);
   const message = getValue(params.message);
+  const returnTo = normalizeReturnTo(getValue(params.returnTo));
   const result = resultText[status] ?? resultText.failed;
 
   return (
@@ -58,12 +59,22 @@ export default async function EmailApprovalResultPage({
             JR No. {jrNo}
           </div>
         ) : null}
-        <Link
-          href="/login"
-          className="mt-6 inline-flex h-11 items-center rounded-md bg-[#111827] px-5 text-sm font-bold text-white hover:bg-black"
-        >
-          เข้า JR Online
-        </Link>
+        <div className="mt-6 flex flex-wrap justify-center gap-3">
+          {returnTo ? (
+            <Link
+              href={returnTo}
+              className="inline-flex h-11 items-center rounded-md bg-[#7f1d1d] px-5 text-sm font-bold text-white hover:bg-[#991b1b]"
+            >
+              กลับไปรออนุมัติ
+            </Link>
+          ) : null}
+          <Link
+            href="/login"
+            className="inline-flex h-11 items-center rounded-md bg-[#111827] px-5 text-sm font-bold text-white hover:bg-black"
+          >
+            เข้า JR Online
+          </Link>
+        </div>
       </section>
     </main>
   );
@@ -75,4 +86,12 @@ function getValue(value: string | string[] | undefined) {
   }
 
   return value ?? "";
+}
+
+function normalizeReturnTo(value: string) {
+  if (value === "/approval-jr") {
+    return value;
+  }
+
+  return "";
 }
