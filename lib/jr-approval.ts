@@ -259,9 +259,11 @@ export async function hasPendingApprovalForViewer(user: {
   username?: string | null;
 }) {
   const viewerId = user.id ?? "";
-  const canViewPhongpwiApprovals = canViewMirroredApprovals(user, "newcony");
+  const mirror = getApprovalMirrorConfig();
+  const canViewAllApprovals = canViewAllPendingApprovals(user);
+  const canViewMirroredApprovals = canViewApprovalMirror(user, mirror);
 
-  if (!viewerId && !canViewPhongpwiApprovals) return false;
+  if (!viewerId && !canViewMirroredApprovals && !canViewAllApprovals) return false;
 
   const rows = await prisma.$queryRaw<Array<{ has_pending: number }>>`
     SELECT TOP (1) 1 AS has_pending
@@ -274,17 +276,20 @@ export async function hasPendingApprovalForViewer(user: {
         emp_scg_emp_id,
         emp_user_id
       FROM dbo.emp_mstr
-      WHERE LOWER(emp_user_id) = ${"phongpwi"}
-         OR LOWER(emp_email_bus) = ${"phongpwi@scg.com"}
+      WHERE LOWER(emp_user_id) = ${mirror.from}
+         OR LOWER(emp_email_bus) = ${mirror.from}
+         OR LOWER(emp_person_num) = ${mirror.from}
+         OR LOWER(emp_scg_emp_id) = ${mirror.from}
     ) mirror_emp
     WHERE r.jr_req_status = ${"WAIT_APPROVE"}
       AND ap.jr_appr_status = ${"WAIT"}
       AND (
         ap.jr_appr_emp_no = ${viewerId}
+        OR ${canViewAllApprovals ? 1 : 0} = 1
         OR (
-          ${canViewPhongpwiApprovals ? 1 : 0} = 1
+          ${canViewMirroredApprovals ? 1 : 0} = 1
           AND (
-            LOWER(ap.jr_appr_emp_no) = ${"phongpwi"}
+            LOWER(ap.jr_appr_emp_no) = ${mirror.from}
             OR ap.jr_appr_emp_no = mirror_emp.emp_person_num
             OR ap.jr_appr_emp_no = mirror_emp.emp_scg_emp_id
             OR ap.jr_appr_emp_no = mirror_emp.emp_user_id
@@ -310,11 +315,15 @@ export function canAlwaysViewApprovalQueue(user: {
     .split(",")
     .map((value) => value.trim().toLowerCase())
     .filter(Boolean);
-  const alwaysVisibleUsers = new Set(["newcony", ...configuredUsers]);
+  const alwaysVisibleUsers = new Set(configuredUsers);
   const userId = user.id?.toLowerCase() ?? "";
   const username = user.username?.toLowerCase() ?? "";
 
-  return alwaysVisibleUsers.has(userId) || alwaysVisibleUsers.has(username);
+  return (
+    alwaysVisibleUsers.has(userId) ||
+    alwaysVisibleUsers.has(username) ||
+    canViewAllPendingApprovals(user)
+  );
 }
 
 export async function getPendingApprovalsForUser(userId: string) {
@@ -326,9 +335,11 @@ export async function getPendingApprovalsForViewer(user: {
   username?: string | null;
 }) {
   const viewerId = user.id ?? "";
-  const canViewPhongpwiApprovals = canViewMirroredApprovals(user, "newcony");
+  const mirror = getApprovalMirrorConfig();
+  const canViewAllApprovals = canViewAllPendingApprovals(user);
+  const canViewMirroredApprovals = canViewApprovalMirror(user, mirror);
 
-  if (!viewerId && !canViewPhongpwiApprovals) return [];
+  if (!viewerId && !canViewMirroredApprovals && !canViewAllApprovals) return [];
 
   return await prisma.$queryRaw<PendingApprovalRow[]>`
     SELECT
@@ -352,8 +363,10 @@ export async function getPendingApprovalsForViewer(user: {
         emp_scg_emp_id,
         emp_user_id
       FROM dbo.emp_mstr
-      WHERE LOWER(emp_user_id) = ${"phongpwi"}
-         OR LOWER(emp_email_bus) = ${"phongpwi@scg.com"}
+      WHERE LOWER(emp_user_id) = ${mirror.from}
+         OR LOWER(emp_email_bus) = ${mirror.from}
+         OR LOWER(emp_person_num) = ${mirror.from}
+         OR LOWER(emp_scg_emp_id) = ${mirror.from}
     ) mirror_emp
     LEFT JOIN dbo.jr_status s
       ON s.jr_status_code = r.jr_req_status
@@ -361,10 +374,11 @@ export async function getPendingApprovalsForViewer(user: {
       AND ap.jr_appr_status = ${"WAIT"}
       AND (
         ap.jr_appr_emp_no = ${viewerId}
+        OR ${canViewAllApprovals ? 1 : 0} = 1
         OR (
-          ${canViewPhongpwiApprovals ? 1 : 0} = 1
+          ${canViewMirroredApprovals ? 1 : 0} = 1
           AND (
-            LOWER(ap.jr_appr_emp_no) = ${"phongpwi"}
+            LOWER(ap.jr_appr_emp_no) = ${mirror.from}
             OR ap.jr_appr_emp_no = mirror_emp.emp_person_num
             OR ap.jr_appr_emp_no = mirror_emp.emp_scg_emp_id
             OR ap.jr_appr_emp_no = mirror_emp.emp_user_id
@@ -381,14 +395,37 @@ export async function getPendingApprovalsForViewer(user: {
   `;
 }
 
-function canViewMirroredApprovals(
-  user: { id?: string | null; username?: string | null },
-  mirrorViewer: string,
-) {
+function getApprovalMirrorConfig() {
+  return {
+    from: (process.env.JR_APPROVAL_MIRROR_FROM ?? "").trim().toLowerCase(),
+    to: (process.env.JR_APPROVAL_MIRROR_TO ?? "").trim().toLowerCase(),
+  };
+}
+
+function canViewAllPendingApprovals(user: { id?: string | null; username?: string | null }) {
+  const configuredUsers = (process.env.JR_APPROVAL_VIEW_ALL_USERS ?? "")
+    .split(",")
+    .map((value) => value.trim().toLowerCase())
+    .filter(Boolean);
+
+  if (configuredUsers.length === 0) return false;
+
   const userId = user.id?.toLowerCase() ?? "";
   const username = user.username?.toLowerCase() ?? "";
 
-  return userId === mirrorViewer || username === mirrorViewer;
+  return configuredUsers.includes(userId) || configuredUsers.includes(username);
+}
+
+function canViewApprovalMirror(
+  user: { id?: string | null; username?: string | null },
+  mirror: { from: string; to: string },
+) {
+  if (!mirror.from || !mirror.to) return false;
+
+  const userId = user.id?.toLowerCase() ?? "";
+  const username = user.username?.toLowerCase() ?? "";
+
+  return userId === mirror.to || username === mirror.to;
 }
 
 export function getApprovalAction(value: string): ApprovalAction | "" {
