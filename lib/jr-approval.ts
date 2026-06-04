@@ -1,3 +1,4 @@
+import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/db";
 import {
   sendJrApprovalEmailFromRequest,
@@ -20,6 +21,11 @@ type NextApproverRow = {
   jr_appr_seq: number;
 };
 
+type DateRangeFilter = {
+  startDate: string;
+  endDate: string;
+};
+
 export type PendingApprovalRow = {
   jr_req_id: string;
   jr_req_no: string;
@@ -32,6 +38,12 @@ export type PendingApprovalRow = {
   jr_status_name: string | null;
   jr_status_color: string | null;
   jr_appr_seq: number;
+};
+
+export type CompletedApprovalRow = PendingApprovalRow & {
+  jr_appr_status: string | null;
+  jr_appr_dt: string | null;
+  jr_appr_remark: string | null;
 };
 
 export class JrApprovalError extends Error {
@@ -264,37 +276,18 @@ export async function hasPendingApprovalForViewer(user: {
   const canViewMirroredApprovals = canViewApprovalMirror(user, mirror);
 
   if (!viewerId && !canViewMirroredApprovals && !canViewAllApprovals) return false;
+  const approvalEmpNos = await getApprovalVisibleEmpNos(user, mirror, canViewMirroredApprovals);
 
   const rows = await prisma.$queryRaw<Array<{ has_pending: number }>>`
     SELECT TOP (1) 1 AS has_pending
     FROM dbo.jr_req r
     JOIN dbo.jr_appr ap
       ON ap.jr_appr_req_id = r.jr_req_id
-    OUTER APPLY (
-      SELECT TOP (1)
-        emp_person_num,
-        emp_scg_emp_id,
-        emp_user_id
-      FROM dbo.emp_mstr
-      WHERE LOWER(emp_user_id) = ${mirror.from}
-         OR LOWER(emp_email_bus) = ${mirror.from}
-         OR LOWER(emp_person_num) = ${mirror.from}
-         OR LOWER(emp_scg_emp_id) = ${mirror.from}
-    ) mirror_emp
     WHERE r.jr_req_status = ${"WAIT_APPROVE"}
       AND ap.jr_appr_status = ${"WAIT"}
       AND (
-        ap.jr_appr_emp_no = ${viewerId}
+        ap.jr_appr_emp_no IN (${Prisma.join(approvalEmpNos)})
         OR ${canViewAllApprovals ? 1 : 0} = 1
-        OR (
-          ${canViewMirroredApprovals ? 1 : 0} = 1
-          AND (
-            LOWER(ap.jr_appr_emp_no) = ${mirror.from}
-            OR ap.jr_appr_emp_no = mirror_emp.emp_person_num
-            OR ap.jr_appr_emp_no = mirror_emp.emp_scg_emp_id
-            OR ap.jr_appr_emp_no = mirror_emp.emp_user_id
-          )
-        )
       )
       AND ap.jr_appr_seq = (
         SELECT MIN(next_ap.jr_appr_seq)
@@ -333,13 +326,14 @@ export async function getPendingApprovalsForUser(userId: string) {
 export async function getPendingApprovalsForViewer(user: {
   id?: string | null;
   username?: string | null;
-}) {
+}, dateRange?: DateRangeFilter) {
   const viewerId = user.id ?? "";
   const mirror = getApprovalMirrorConfig();
   const canViewAllApprovals = canViewAllPendingApprovals(user);
   const canViewMirroredApprovals = canViewApprovalMirror(user, mirror);
 
   if (!viewerId && !canViewMirroredApprovals && !canViewAllApprovals) return [];
+  const approvalEmpNos = await getApprovalVisibleEmpNos(user, mirror, canViewMirroredApprovals);
 
   return await prisma.$queryRaw<PendingApprovalRow[]>`
     SELECT
@@ -357,33 +351,15 @@ export async function getPendingApprovalsForViewer(user: {
     FROM dbo.jr_req r
     JOIN dbo.jr_appr ap
       ON ap.jr_appr_req_id = r.jr_req_id
-    OUTER APPLY (
-      SELECT TOP (1)
-        emp_person_num,
-        emp_scg_emp_id,
-        emp_user_id
-      FROM dbo.emp_mstr
-      WHERE LOWER(emp_user_id) = ${mirror.from}
-         OR LOWER(emp_email_bus) = ${mirror.from}
-         OR LOWER(emp_person_num) = ${mirror.from}
-         OR LOWER(emp_scg_emp_id) = ${mirror.from}
-    ) mirror_emp
     LEFT JOIN dbo.jr_status s
       ON s.jr_status_code = r.jr_req_status
     WHERE r.jr_req_status = ${"WAIT_APPROVE"}
+      AND (${dateRange?.startDate ?? null} IS NULL OR r.jr_req_cr_dt >= ${dateRange?.startDate ?? null})
+      AND (${dateRange?.endDate ?? null} IS NULL OR r.jr_req_cr_dt < ${dateRange?.endDate ?? null})
       AND ap.jr_appr_status = ${"WAIT"}
       AND (
-        ap.jr_appr_emp_no = ${viewerId}
+        ap.jr_appr_emp_no IN (${Prisma.join(approvalEmpNos)})
         OR ${canViewAllApprovals ? 1 : 0} = 1
-        OR (
-          ${canViewMirroredApprovals ? 1 : 0} = 1
-          AND (
-            LOWER(ap.jr_appr_emp_no) = ${mirror.from}
-            OR ap.jr_appr_emp_no = mirror_emp.emp_person_num
-            OR ap.jr_appr_emp_no = mirror_emp.emp_scg_emp_id
-            OR ap.jr_appr_emp_no = mirror_emp.emp_user_id
-          )
-        )
       )
       AND ap.jr_appr_seq = (
         SELECT MIN(next_ap.jr_appr_seq)
@@ -395,11 +371,131 @@ export async function getPendingApprovalsForViewer(user: {
   `;
 }
 
+export async function getCompletedApprovalsForViewer(user: {
+  id?: string | null;
+  username?: string | null;
+}, dateRange?: DateRangeFilter) {
+  const viewerId = user.id ?? "";
+  const mirror = getApprovalMirrorConfig();
+  const canViewAllApprovals = canViewAllPendingApprovals(user);
+  const canViewMirroredApprovals = canViewApprovalMirror(user, mirror);
+
+  if (!viewerId && !canViewMirroredApprovals && !canViewAllApprovals) return [];
+  const approvalEmpNos = await getApprovalVisibleEmpNos(user, mirror, canViewMirroredApprovals);
+
+  return await prisma.$queryRaw<CompletedApprovalRow[]>`
+    SELECT
+      CONVERT(varchar(30), r.jr_req_id) AS jr_req_id,
+      r.jr_req_no,
+      CONVERT(varchar(16), r.jr_req_cr_dt, 120) AS jr_req_date,
+      r.jr_req_emp_no,
+      r.jr_req_emp_name,
+      r.jr_req_dept,
+      r.jr_req_work_type,
+      r.jr_req_mc_code,
+      COALESCE(s.jr_status_name, r.jr_req_status) AS jr_status_name,
+      s.jr_status_color,
+      ap.jr_appr_seq,
+      ap.jr_appr_status,
+      CONVERT(varchar(16), ap.jr_appr_dt, 120) AS jr_appr_dt,
+      ap.jr_appr_remark
+    FROM dbo.jr_req r
+    JOIN dbo.jr_appr ap
+      ON ap.jr_appr_req_id = r.jr_req_id
+    LEFT JOIN dbo.jr_status s
+      ON s.jr_status_code = r.jr_req_status
+    WHERE ap.jr_appr_status IN (${"APPROVED"}, ${"REVISE"}, ${"REJECTED"})
+      AND (${dateRange?.startDate ?? null} IS NULL OR r.jr_req_cr_dt >= ${dateRange?.startDate ?? null})
+      AND (${dateRange?.endDate ?? null} IS NULL OR r.jr_req_cr_dt < ${dateRange?.endDate ?? null})
+      AND (
+        ap.jr_appr_emp_no IN (${Prisma.join(approvalEmpNos)})
+        OR ${canViewAllApprovals ? 1 : 0} = 1
+      )
+    ORDER BY ap.jr_appr_dt DESC, r.jr_req_id DESC
+  `;
+}
+
+export async function hasCompletedApprovalForViewer(user: {
+  id?: string | null;
+  username?: string | null;
+}) {
+  const viewerId = user.id ?? "";
+  const mirror = getApprovalMirrorConfig();
+  const canViewAllApprovals = canViewAllPendingApprovals(user);
+  const canViewMirroredApprovals = canViewApprovalMirror(user, mirror);
+
+  if (!viewerId && !canViewMirroredApprovals && !canViewAllApprovals) return false;
+  const approvalEmpNos = await getApprovalVisibleEmpNos(user, mirror, canViewMirroredApprovals);
+
+  const rows = await prisma.$queryRaw<Array<{ has_completed: number }>>`
+    SELECT TOP (1) 1 AS has_completed
+    FROM dbo.jr_req r
+    JOIN dbo.jr_appr ap
+      ON ap.jr_appr_req_id = r.jr_req_id
+    WHERE ap.jr_appr_status IN (${"APPROVED"}, ${"REVISE"}, ${"REJECTED"})
+      AND (
+        ap.jr_appr_emp_no IN (${Prisma.join(approvalEmpNos)})
+        OR ${canViewAllApprovals ? 1 : 0} = 1
+      )
+  `;
+
+  return rows.length > 0;
+}
+
 function getApprovalMirrorConfig() {
   return {
     from: (process.env.JR_APPROVAL_MIRROR_FROM ?? "").trim().toLowerCase(),
     to: (process.env.JR_APPROVAL_MIRROR_TO ?? "").trim().toLowerCase(),
   };
+}
+
+async function getApprovalVisibleEmpNos(
+  user: { id?: string | null; username?: string | null },
+  mirror: { from: string; to: string },
+  canViewMirroredApprovals: boolean,
+) {
+  const values = [user.id, user.username].filter(isNonEmptyString);
+
+  if (canViewMirroredApprovals && mirror.from) {
+    values.push(mirror.from);
+
+    const mirrorRows = await prisma.$queryRaw<
+      Array<{
+        emp_person_num: string | null;
+        emp_scg_emp_id: string | null;
+        emp_user_id: string | null;
+      }>
+    >`
+      SELECT TOP (1)
+        emp_person_num,
+        emp_scg_emp_id,
+        emp_user_id
+      FROM dbo.emp_mstr
+      WHERE LOWER(emp_user_id) = ${mirror.from}
+         OR LOWER(emp_email_bus) = ${mirror.from}
+         OR LOWER(emp_person_num) = ${mirror.from}
+         OR LOWER(emp_scg_emp_id) = ${mirror.from}
+    `;
+
+    const mirrorEmployee = mirrorRows[0];
+    values.push(
+      ...[
+        mirrorEmployee?.emp_person_num,
+        mirrorEmployee?.emp_scg_emp_id,
+        mirrorEmployee?.emp_user_id,
+      ].filter(isNonEmptyString),
+    );
+  }
+
+  const uniqueValues = Array.from(
+    new Set(values.filter(isNonEmptyString).map((value) => value.trim())),
+  );
+
+  return uniqueValues.length > 0 ? uniqueValues : ["__approval_no_match__"];
+}
+
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === "string" && value.trim().length > 0;
 }
 
 function canViewAllPendingApprovals(user: { id?: string | null; username?: string | null }) {

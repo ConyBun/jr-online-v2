@@ -53,6 +53,7 @@ export default function ProblemLookup({
         q: searchText,
         page: page.toString(),
         pageSize: "10",
+        fast: "1",
       });
       const response = await fetch(`/api/problems/search?${params.toString()}`);
 

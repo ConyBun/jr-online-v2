@@ -14,6 +14,7 @@ type SubmitConfirmButtonProps = {
   formAction?: string;
   formNoValidate?: boolean;
   disabled?: boolean;
+  buttonTitle?: string;
 };
 
 export default function SubmitConfirmButton({
@@ -27,6 +28,7 @@ export default function SubmitConfirmButton({
   formAction,
   formNoValidate = false,
   disabled = false,
+  buttonTitle,
 }: SubmitConfirmButtonProps) {
   const buttonRef = useRef<HTMLButtonElement>(null);
   const [isOpen, setIsOpen] = useState(false);
@@ -58,6 +60,8 @@ export default function SubmitConfirmButton({
         disabled={disabled}
         onClick={handleClick}
         className={className}
+        title={buttonTitle}
+        aria-label={buttonTitle}
       >
         {children}
         {icon}

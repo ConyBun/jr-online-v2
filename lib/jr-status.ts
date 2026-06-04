@@ -135,8 +135,8 @@ const STATUS_DEFINITIONS: Record<
     icon: "x-circle",
     color: "red",
     desc: "ยกเลิกงาน",
-    seq: 90,
-    seqSup: 990,
+    seq: 80,
+    seqSup: 888,
   },
   CLOSED: {
     name: "ปิดงาน",
@@ -245,13 +245,21 @@ export async function ensureJrStatusInfrastructure() {
         UPDATE r
         SET
           jr_req_status = ''CLOSED'',
+          jr_req_status_seq = 90,
+          jr_req_status_seq_sup = 999,
           jr_req_upd_dt = SYSDATETIME()
         FROM dbo.jr_req r
         JOIN inserted i
           ON i.jr_req_id = r.jr_req_id
-        WHERE i.jr_req_status_seq = 90
-          AND i.jr_req_status_seq_sup = 999
-          AND ISNULL(r.jr_req_status, '''') <> ''CLOSED'';
+        WHERE (
+            i.jr_req_status_seq_sup = 999
+            OR i.jr_req_status_seq = 90
+          )
+          AND (
+            ISNULL(r.jr_req_status, '''') <> ''CLOSED''
+            OR ISNULL(r.jr_req_status_seq, -1) <> 90
+            OR ISNULL(r.jr_req_status_seq_sup, -1) <> 999
+          );
       END
     ');
   `;
@@ -330,10 +338,18 @@ export async function ensureJrStatusInfrastructure() {
     WHERE jr_req_status = ${JR_STATUS.TEC_REJECT};
 
     UPDATE dbo.jr_req
-    SET jr_req_status = ${JR_STATUS.CLOSED}
-    WHERE jr_req_status_seq = ${90}
-      AND jr_req_status_seq_sup = ${999}
-      AND ISNULL(jr_req_status, '') <> ${JR_STATUS.CLOSED};
+    SET jr_req_status = ${JR_STATUS.CLOSED},
+        jr_req_status_seq = ${90},
+        jr_req_status_seq_sup = ${999}
+    WHERE (
+        jr_req_status_seq_sup = ${999}
+        OR jr_req_status_seq = ${90}
+      )
+      AND (
+        ISNULL(jr_req_status, '') <> ${JR_STATUS.CLOSED}
+        OR ISNULL(jr_req_status_seq, -1) <> ${90}
+        OR ISNULL(jr_req_status_seq_sup, -1) <> ${999}
+      );
 
     UPDATE r
     SET

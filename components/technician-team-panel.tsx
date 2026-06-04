@@ -105,6 +105,7 @@ export default function TechnicianTeamPanel({
         q: searchText,
         page: page.toString(),
         pageSize: "10",
+        fast: "1",
       });
       const response = await fetch(
         `/api/employees/search?${params.toString()}`,

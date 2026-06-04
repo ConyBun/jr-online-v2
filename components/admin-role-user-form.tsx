@@ -42,6 +42,7 @@ export default function AdminRoleUserForm() {
       const params = new URLSearchParams({
         q: searchText,
         pageSize: "10",
+        fast: "1",
       });
       const response = await fetch(`/api/employees/search?${params.toString()}`);
 

@@ -53,6 +53,7 @@ export default function CostElementLookup({
         q: searchText,
         page: page.toString(),
         pageSize: "10",
+        fast: "1",
       });
       const response = await fetch(`/api/cost-elements/search?${params.toString()}`);
 

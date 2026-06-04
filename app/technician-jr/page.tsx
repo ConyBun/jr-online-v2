@@ -10,6 +10,7 @@ import {
   Wrench,
 } from "lucide-react";
 import AppSidebar from "@/components/app-sidebar";
+import RouteMonthPicker from "@/components/route-month-picker";
 import SuccessNoticeModal from "@/components/success-notice-modal";
 import TechnicianAssignmentActions from "@/components/technician-assignment-actions";
 import TechnicianTeamPanel from "@/components/technician-team-panel";
@@ -25,6 +26,10 @@ import { verifySessionToken, type SessionUser } from "@/lib/session";
 type TechnicianJrPageProps = {
   searchParams?: Promise<Record<string, string | string[] | undefined>>;
 };
+
+type QueueMode = "open" | "done";
+
+const QUEUE_PAGE_SIZE = 5;
 
 type TechnicianTaskRow = {
   jr_asg_id: string;
@@ -72,13 +77,21 @@ export default async function TechnicianJrPage({
   const rejected = getValue(params.rejected) === "1";
   const error = getValue(params.error);
   const selectedAssignmentId = getValue(params.assignmentId);
-  const tasks = await getTechnicianTasks(user, isAdmin);
+  const queueMode = normalizeQueueMode(getValue(params.queue));
+  const queuePage = getPositiveInt(getValue(params.page), 1);
+  const month = normalizeMonth(getValue(params.month));
+  const monthRange = getMonthRange(month);
+  const tasks = await getTechnicianTasks(user, isAdmin, queueMode, monthRange);
+  const queuePageInfo = paginate(tasks, queuePage, QUEUE_PAGE_SIZE);
   const teamMembers = await getJrAssignmentTeamMembers(
-    tasks.map((task) => task.jr_asg_id),
+    queuePageInfo.items.map((task) => task.jr_asg_id),
+  );
+  const selectedTaskInPage = queuePageInfo.items.find(
+    (task) => task.jr_asg_id === selectedAssignmentId,
   );
   const activeTask =
-    tasks.find((task) => task.jr_asg_id === selectedAssignmentId) ??
-    tasks[0] ??
+    selectedTaskInPage ??
+    queuePageInfo.items[0] ??
     null;
   const assignedCount = tasks.filter(
     (task) => task.jr_asg_status === "ASSIGNED",
@@ -156,8 +169,13 @@ export default async function TechnicianJrPage({
         {tasks.length > 0 ? (
           <div className="grid grid-cols-[280px_1fr] gap-5">
             <TechnicianTaskQueue
-              rows={tasks}
+              rows={queuePageInfo.items}
               activeAssignmentId={activeTask?.jr_asg_id ?? ""}
+              queueMode={queueMode}
+              month={month}
+              page={queuePageInfo.page}
+              totalPages={queuePageInfo.totalPages}
+              total={tasks.length}
             />
             <section>
               {activeTask ? (
@@ -173,7 +191,17 @@ export default async function TechnicianJrPage({
             </section>
           </div>
         ) : (
-          <EmptyState />
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center gap-3">
+              <RouteMonthPicker
+                basePath="/technician-jr"
+                month={month}
+                preserve={{ queue: queueMode }}
+              />
+              <QueueTabs basePath="/technician-jr" active={queueMode} month={month} />
+            </div>
+            <EmptyState />
+          </div>
         )}
       </section>
     </main>
@@ -183,9 +211,19 @@ export default async function TechnicianJrPage({
 function TechnicianTaskQueue({
   rows,
   activeAssignmentId,
+  queueMode,
+  month,
+  page,
+  totalPages,
+  total,
 }: {
   rows: TechnicianTaskRow[];
   activeAssignmentId: string;
+  queueMode: QueueMode;
+  month: string;
+  page: number;
+  totalPages: number;
+  total: number;
 }) {
   return (
     <aside className="self-start rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
@@ -193,6 +231,14 @@ function TechnicianTaskQueue({
         <Wrench size={16} />
         Technician Queue
       </div>
+      <div className="mb-3">
+        <RouteMonthPicker
+          basePath="/technician-jr"
+          month={month}
+          preserve={{ queue: queueMode }}
+        />
+      </div>
+      <QueueTabs basePath="/technician-jr" active={queueMode} month={month} compact />
       <div className="space-y-2">
         {rows.map((row) => {
           const isActive = row.jr_asg_id === activeAssignmentId;
@@ -201,7 +247,7 @@ function TechnicianTaskQueue({
           return (
             <Link
               key={row.jr_asg_id}
-              href={`/technician-jr?assignmentId=${encodeURIComponent(row.jr_asg_id)}`}
+              href={`/technician-jr?queue=${queueMode}&month=${month}&page=${page}&assignmentId=${encodeURIComponent(row.jr_asg_id)}`}
               className={[
                 "block rounded-lg border p-3 text-sm transition",
                 isActive
@@ -244,6 +290,14 @@ function TechnicianTaskQueue({
           );
         })}
       </div>
+      <QueuePager
+        basePath="/technician-jr"
+        queueMode={queueMode}
+        month={month}
+        page={page}
+        totalPages={totalPages}
+        total={total}
+      />
     </aside>
   );
 }
@@ -255,8 +309,10 @@ function TaskCard({
   task: TechnicianTaskRow;
   teamMembers: JrAssignmentTeamMember[];
 }) {
-  const isAssigned = task.jr_asg_status === "ASSIGNED";
-  const isAccepted = task.jr_asg_status === "ACCEPTED";
+  const isClosedByRequest =
+    task.jr_req_status === "CLOSED" || task.jr_req_status === "IN_PROGRESS";
+  const isAccepted = task.jr_asg_status === "ACCEPTED" || isClosedByRequest;
+  const isAssigned = task.jr_asg_status === "ASSIGNED" && !isAccepted;
 
   return (
     <article className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
@@ -458,6 +514,158 @@ function SummaryCard({
   );
 }
 
+function QueueTabs({
+  basePath,
+  active,
+  month,
+  compact = false,
+}: {
+  basePath: string;
+  active: QueueMode;
+  month: string;
+  compact?: boolean;
+}) {
+  const tabs: Array<{ value: QueueMode; label: string; hint: string }> = [
+    { value: "open", label: "ยังไม่เสร็จ", hint: "รอช่างกดรับงาน" },
+    { value: "done", label: "เสร็จแล้ว", hint: "รับงานแล้ว / ปิดงานแล้ว" },
+  ];
+
+  return (
+    <div
+      className={[
+        "grid gap-2 rounded-xl border border-slate-200 bg-slate-50 p-1",
+        compact ? "mb-3 grid-cols-1" : "grid-cols-2",
+      ].join(" ")}
+    >
+      {tabs.map((tab) => {
+        const isActive = active === tab.value;
+
+        return (
+          <Link
+            key={tab.value}
+            href={`${basePath}?queue=${tab.value}&month=${month}&page=1`}
+            className={[
+              "rounded-lg px-3 py-2 text-center transition",
+              isActive
+                ? "bg-[#111827] text-white shadow-sm"
+                : "bg-white text-slate-600 hover:bg-slate-100",
+            ].join(" ")}
+          >
+            <div className="text-sm font-bold">{tab.label}</div>
+            <div className={isActive ? "text-[11px] text-slate-300" : "text-[11px] text-slate-400"}>
+              {tab.hint}
+            </div>
+          </Link>
+        );
+      })}
+    </div>
+  );
+}
+
+function QueuePager({
+  basePath,
+  queueMode,
+  month,
+  page,
+  totalPages,
+  total,
+}: {
+  basePath: string;
+  queueMode: QueueMode;
+  month: string;
+  page: number;
+  totalPages: number;
+  total: number;
+}) {
+  const safeTotalPages = Math.max(1, totalPages);
+  const pages = getVisiblePages(page, safeTotalPages);
+
+  if (total <= QUEUE_PAGE_SIZE) return null;
+
+  return (
+    <div className="mt-3 border-t border-slate-200 pt-3 text-xs font-semibold text-slate-600">
+      <div className="mb-2 whitespace-nowrap">
+        Page {page} / {safeTotalPages} ({total} items)
+      </div>
+      <div className="flex flex-wrap items-center gap-1">
+        <QueuePageLink
+          href={getQueuePageHref(basePath, queueMode, month, 1)}
+          disabled={page <= 1}
+        >
+          {"<<"}
+        </QueuePageLink>
+        <QueuePageLink
+          href={getQueuePageHref(basePath, queueMode, month, page - 1)}
+          disabled={page <= 1}
+        >
+          {"<"}
+        </QueuePageLink>
+        {pages.map((item, index) =>
+          item === "dots" ? (
+            <span key={`dots-${index}`} className="px-1 text-slate-400">
+              ...
+            </span>
+          ) : (
+            <QueuePageLink
+              key={item}
+              href={getQueuePageHref(basePath, queueMode, month, item)}
+              active={item === page}
+            >
+              {item}
+            </QueuePageLink>
+          ),
+        )}
+        <QueuePageLink
+          href={getQueuePageHref(basePath, queueMode, month, page + 1)}
+          disabled={page >= safeTotalPages}
+        >
+          {">"}
+        </QueuePageLink>
+        <QueuePageLink
+          href={getQueuePageHref(basePath, queueMode, month, safeTotalPages)}
+          disabled={page >= safeTotalPages}
+        >
+          {">>"}
+        </QueuePageLink>
+      </div>
+    </div>
+  );
+}
+
+function QueuePageLink({
+  href,
+  active = false,
+  disabled = false,
+  children,
+}: {
+  href: string;
+  active?: boolean;
+  disabled?: boolean;
+  children: React.ReactNode;
+}) {
+  if (disabled) {
+    return (
+      <span className="flex h-8 min-w-8 cursor-not-allowed items-center justify-center rounded-md border border-slate-300 bg-white px-2 text-xs font-bold text-slate-400 opacity-50">
+        {children}
+      </span>
+    );
+  }
+
+  return (
+    <Link
+      href={href}
+      className={[
+        "flex h-8 min-w-8 items-center justify-center rounded-md border px-2 text-xs font-bold",
+        active
+          ? "border-[#7f1d1d] bg-[#7f1d1d] text-white"
+          : "border-slate-300 bg-white text-[#111827] hover:bg-red-50",
+      ].join(" ")}
+    >
+      {children}
+    </Link>
+  );
+}
+
 function EmptyState() {
   return (
     <div className="rounded-xl border border-dashed border-slate-300 bg-white px-4 py-14 text-center">
@@ -472,7 +680,12 @@ function EmptyState() {
   );
 }
 
-async function getTechnicianTasks(user: SessionUser, isAdmin: boolean) {
+async function getTechnicianTasks(
+  user: SessionUser,
+  isAdmin: boolean,
+  queueMode: QueueMode,
+  monthRange: { startDate: string; endDate: string },
+) {
   await ensureJrAssignTable();
 
   return await prisma.$queryRaw<TechnicianTaskRow[]>`
@@ -516,7 +729,21 @@ async function getTechnicianTasks(user: SessionUser, isAdmin: boolean) {
       a.jr_asg_emp_no = ${user.id}
       OR ${isAdmin ? 1 : 0} = 1
     )
-      AND a.jr_asg_status IN (${"ASSIGNED"}, ${"ACCEPTED"})
+      AND r.jr_req_cr_dt >= ${monthRange.startDate}
+      AND r.jr_req_cr_dt < ${monthRange.endDate}
+      AND (
+        (
+          ${queueMode === "open" ? 1 : 0} = 1
+          AND a.jr_asg_status = ${"ASSIGNED"}
+        )
+        OR (
+          ${queueMode === "done" ? 1 : 0} = 1
+          AND (
+            a.jr_asg_status = ${"ACCEPTED"}
+            OR r.jr_req_status IN (${"IN_PROGRESS"}, ${"CLOSED"})
+          )
+        )
+      )
     ORDER BY
       CASE a.jr_asg_status WHEN 'ASSIGNED' THEN 1 ELSE 2 END,
       a.jr_asg_upd_dt DESC,
@@ -554,4 +781,101 @@ function getValue(value: string | string[] | undefined) {
   }
 
   return value ?? "";
+}
+
+function getPositiveInt(value: string, fallback: number) {
+  const parsed = Number(value);
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback;
+}
+
+function normalizeQueueMode(value: string): QueueMode {
+  return value === "done" ? "done" : "open";
+}
+
+function normalizeMonth(value: string) {
+  if (/^\d{4}-\d{2}$/.test(value)) {
+    return value;
+  }
+
+  return getBangkokMonthKey();
+}
+
+function getMonthRange(monthKey: string) {
+  return {
+    startDate: `${monthKey}-01`,
+    endDate: `${shiftMonth(monthKey, 1)}-01`,
+  };
+}
+
+function shiftMonth(monthKey: string, offset: number) {
+  const [yearText, monthText] = monthKey.split("-");
+  const date = new Date(Number(yearText), Number(monthText) - 1 + offset, 1);
+
+  return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}`;
+}
+
+function getBangkokMonthKey() {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Bangkok",
+    year: "numeric",
+    month: "2-digit",
+  }).formatToParts(new Date());
+  const year = parts.find((part) => part.type === "year")?.value ?? "2026";
+  const month = parts.find((part) => part.type === "month")?.value ?? "01";
+
+  return `${year}-${month}`;
+}
+
+function pad2(value: number) {
+  return value.toString().padStart(2, "0");
+}
+
+function paginate<T>(items: T[], requestedPage: number, pageSize: number) {
+  const totalPages = Math.max(1, Math.ceil(items.length / pageSize));
+  const page = Math.min(Math.max(requestedPage, 1), totalPages);
+  const start = (page - 1) * pageSize;
+
+  return {
+    page,
+    totalPages,
+    items: items.slice(start, start + pageSize),
+  };
+}
+
+function getQueuePageHref(
+  basePath: string,
+  queueMode: QueueMode,
+  month: string,
+  page: number,
+) {
+  return `${basePath}?queue=${queueMode}&month=${month}&page=${page}`;
+}
+
+function getVisiblePages(page: number, totalPages: number) {
+  if (totalPages <= 5) {
+    return Array.from({ length: totalPages }, (_, index) => index + 1);
+  }
+
+  const pages = new Set<number>([1, totalPages]);
+  const start = Math.max(2, page - 1);
+  const end = Math.min(totalPages - 1, page + 1);
+
+  for (let item = start; item <= end; item += 1) {
+    pages.add(item);
+  }
+
+  const sortedPages = Array.from(pages).sort((a, b) => a - b);
+  const result: Array<number | "dots"> = [];
+
+  for (const item of sortedPages) {
+    const previous = result[result.length - 1];
+
+    if (typeof previous === "number" && item - previous > 1) {
+      result.push("dots");
+    }
+
+    result.push(item);
+  }
+
+  return result;
 }

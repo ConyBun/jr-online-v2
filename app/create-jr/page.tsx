@@ -20,7 +20,7 @@ import RankingSelectGate from "@/components/ranking-select-gate";
 import RequesterCostCenterField from "@/components/requester-cost-center-field";
 import Image from "next/image";
 import { verifySessionToken } from "@/lib/session";
-import { CheckCircle2, Download, FileUp, Trash2 } from "lucide-react";
+import { CheckCircle2, Download, FileUp, RotateCcw, Trash2 } from "lucide-react";
 
 const adapter = new PrismaMssql({
   server: process.env.DB_SERVER!,
@@ -60,6 +60,13 @@ type CreateJrPageProps = {
   searchParams?: Promise<Record<string, string | string[] | undefined>>;
 };
 
+type ReviseReason = {
+  actorNo: string | null;
+  actorName: string | null;
+  actionAt: string | null;
+  remark: string | null;
+};
+
 export default async function CreateJrPage({
   searchParams,
 }: CreateJrPageProps) {
@@ -80,6 +87,7 @@ export default async function CreateJrPage({
   const isSubmitMode = isEditDraft || isEditRevise;
   const draft = draftId ? await getJrDraft(draftId, user) : null;
   const revisableJr = jrId ? await getRevisableJrRequest(jrId, user) : null;
+  const reviseReason = revisableJr ? await getLatestReviseReason(jrId) : null;
 
   if (draftId && (!draft || draft.status !== "ACTIVE")) {
     redirect("/my-jr");
@@ -193,6 +201,8 @@ export default async function CreateJrPage({
             />
           </div>
         </div>
+
+        {isEditRevise ? <ReviseReasonNotice reason={reviseReason} /> : null}
 
         <div className="grid gap-x-12 gap-y-4 lg:grid-cols-[1.05fr_0.95fr]">
           <section className="flex h-full flex-col gap-4">
@@ -384,6 +394,48 @@ export default async function CreateJrPage({
     </main>
   );
 }
+
+function ReviseReasonNotice({ reason }: { reason: ReviseReason | null }) {
+  const actor = [reason?.actorNo, reason?.actorName].filter(Boolean).join(" ");
+  const remark = reason?.remark?.trim();
+
+  return (
+    <section className="rounded-xl border border-amber-200 bg-amber-50 p-4 shadow-sm">
+      <div className="flex items-start gap-3">
+        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-amber-100 text-[#7f1d1d]">
+          <RotateCcw size={20} />
+        </div>
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <h2 className="text-sm font-bold text-[#7f1d1d]">
+              เอกสารถูกส่งกลับให้แก้ไข
+            </h2>
+            {reason?.actionAt ? (
+              <span className="rounded-full bg-white px-2.5 py-1 text-[11px] font-semibold text-amber-800 ring-1 ring-amber-200">
+                {reason.actionAt}
+              </span>
+            ) : null}
+          </div>
+          <div className="mt-2 grid gap-2 text-[13px] text-slate-700 md:grid-cols-[220px_1fr]">
+            <div>
+              <span className="font-semibold text-slate-900">ผู้ส่งกลับ: </span>
+              {actor || "-"}
+            </div>
+            <div className="rounded-lg border border-amber-200 bg-white px-3 py-2">
+              <div className="mb-1 text-[11px] font-bold uppercase tracking-[0.16em] text-amber-700">
+                Reason
+              </div>
+              <p className="whitespace-pre-wrap font-semibold text-slate-900">
+                {remark || "ไม่ได้ระบุเหตุผล กรุณาตรวจสอบรายละเอียดกับผู้ส่งกลับแก้ไข"}
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
 function FieldGroup({
   title,
   children,
@@ -559,6 +611,58 @@ function RankingSelect({ defaultValue = "" }: { defaultValue?: string }) {
       </select>
     </div>
   );
+}
+
+async function getLatestReviseReason(jrId: string): Promise<ReviseReason | null> {
+  const approvalRows = await prisma.$queryRaw<ReviseReason[]>`
+    SELECT TOP (1)
+      ap.jr_appr_emp_no AS actorNo,
+      COALESCE(
+        NULLIF(LTRIM(RTRIM(ap.jr_appr_name)), ''),
+        NULLIF(LTRIM(RTRIM(CONCAT(
+          COALESCE(actor.emp_th_firstname, actor.emp_en_firstname, ''),
+          ' ',
+          COALESCE(actor.emp_th_lastname, actor.emp_en_lastname, '')
+        ))), '')
+      ) AS actorName,
+      CONVERT(varchar(16), ap.jr_appr_dt, 120) AS actionAt,
+      ap.jr_appr_remark AS remark
+    FROM dbo.jr_appr ap
+    LEFT JOIN dbo.emp_mstr actor
+      ON actor.emp_person_num = ap.jr_appr_emp_no
+      OR actor.emp_scg_emp_id = ap.jr_appr_emp_no
+      OR actor.emp_user_id = ap.jr_appr_emp_no
+    WHERE ap.jr_appr_req_id = ${jrId}
+      AND ap.jr_appr_status = ${"REVISE"}
+    ORDER BY ap.jr_appr_dt DESC, ap.jr_appr_seq DESC
+  `;
+
+  if (approvalRows[0]) {
+    return approvalRows[0];
+  }
+
+  const reviseActionPattern = "%REVISE%";
+  const logRows = await prisma.$queryRaw<ReviseReason[]>`
+    SELECT TOP (1)
+      l.jr_log_by AS actorNo,
+      NULLIF(LTRIM(RTRIM(CONCAT(
+        COALESCE(actor.emp_th_firstname, actor.emp_en_firstname, ''),
+        ' ',
+        COALESCE(actor.emp_th_lastname, actor.emp_en_lastname, '')
+      ))), '') AS actorName,
+      CONVERT(varchar(16), l.jr_log_dt, 120) AS actionAt,
+      l.jr_log_remark AS remark
+    FROM dbo.jr_log l
+    LEFT JOIN dbo.emp_mstr actor
+      ON actor.emp_person_num = l.jr_log_by
+      OR actor.emp_scg_emp_id = l.jr_log_by
+      OR actor.emp_user_id = l.jr_log_by
+    WHERE l.jr_log_req_id = ${jrId}
+      AND l.jr_log_action LIKE ${reviseActionPattern}
+    ORDER BY l.jr_log_dt DESC
+  `;
+
+  return logRows[0] ?? null;
 }
 
 function getValue(value: string | string[] | undefined) {

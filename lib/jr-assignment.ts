@@ -1,7 +1,7 @@
 import { prisma } from "@/lib/db";
 import { sendJrAssignedEmail } from "@/lib/jr-email";
 import { isAdminUser } from "@/lib/roles";
-import { getDefaultStatusSeq, JR_STATUS } from "@/lib/jr-status";
+import { JR_STATUS } from "@/lib/jr-status";
 import type { SessionUser } from "@/lib/session";
 
 export type AssignmentUnitCode = "M" | "UT" | "ENG";

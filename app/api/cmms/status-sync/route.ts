@@ -25,8 +25,9 @@ export async function POST(request: Request) {
     const body = (await request.json()) as CmmsStatusPayload;
 
     const jrNo = body.jr_req_no?.trim();
-    const statusSeq = Number(body.jr_req_status_seq ?? body.status_seq ?? 90);
-    const statusSeqSup = Number(body.jr_req_status_seq_sup ?? body.status_seq_sup ?? body.status);
+    const status = parseOptionalNumber(body.status);
+    const statusSeq = parseOptionalNumber(body.jr_req_status_seq ?? body.status_seq);
+    const statusSeqSup = parseOptionalNumber(body.jr_req_status_seq_sup ?? body.status_seq_sup);
     const updatedBy = sanitizeText(body.jr_req_upd_by, 50) || "CMMS";
 
     if (!jrNo) {
@@ -36,9 +37,11 @@ export async function POST(request: Request) {
       );
     }
 
-    if (statusSeq !== 90 || statusSeqSup !== 999) {
+    const shouldClose = status === 90 || status === 999 || statusSeq === 90 || statusSeqSup === 999;
+
+    if (!shouldClose) {
       return NextResponse.json(
-        { success: false, message: "Unsupported status. Expected jr_req_status_seq=90 and jr_req_status_seq_sup=999" },
+        { success: false, message: "Unsupported status. Expected status 90 or 999" },
         { status: 400 },
       );
     }
@@ -88,4 +91,11 @@ function sanitizeText(value: string | undefined, maxLength: number) {
   if (!trimmed) return null;
 
   return trimmed.slice(0, maxLength);
+}
+
+function parseOptionalNumber(value: number | string | undefined) {
+  if (value === undefined || value === null || value === "") return null;
+
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : null;
 }

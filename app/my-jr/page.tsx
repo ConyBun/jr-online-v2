@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { Prisma } from "@/generated/prisma/client";
 import AppSidebar from "@/components/app-sidebar";
 import MyJrLists, { type MyJrDraftItem, type MyJrSubmittedItem } from "@/components/my-jr-lists";
 import SuccessNoticeModal from "@/components/success-notice-modal";
@@ -9,7 +10,7 @@ import { prisma } from "@/lib/db";
 import { emptyJrDraftData, type JrDraftData } from "@/lib/jr-draft";
 import { validateJrRequestInput } from "@/lib/jr-request";
 import { isAdminUser } from "@/lib/roles";
-import { verifySessionToken } from "@/lib/session";
+import { verifySessionToken, type SessionUser } from "@/lib/session";
 import { LogOut } from "lucide-react";
 
 type MyJrPageProps = {
@@ -20,6 +21,9 @@ type DraftListRow = {
   jr_req_id: string;
   jr_req_draft_data: string | null;
   jr_req_no: string | null;
+  jr_req_status: string;
+  jr_status_name: string | null;
+  jr_status_color: string | null;
   jr_req_need_dt: string | null;
   jr_req_emp_no: string | null;
   jr_req_emp_name: string | null;
@@ -60,9 +64,10 @@ export default async function MyJrPage({ searchParams }: MyJrPageProps) {
   const params = (await searchParams) ?? {};
   const month = normalizeMonth(getValue(params.month));
   const monthRange = getMonthRange(month);
+  const identityValues = await getUserIdentityValues(user);
   const [draftRows, jrRows] = await Promise.all([
-    getDraftRows(user.id, isAdmin, monthRange.startDate, monthRange.endDate),
-    getJrRows(user.id, isAdmin, monthRange.startDate, monthRange.endDate),
+    getDraftRows(identityValues, isAdmin, monthRange.startDate, monthRange.endDate),
+    getJrRows(identityValues, isAdmin, monthRange.startDate, monthRange.endDate),
   ]);
   const drafts = draftRows.map((row) => ({
     ...row,
@@ -70,6 +75,10 @@ export default async function MyJrPage({ searchParams }: MyJrPageProps) {
   }));
   const draftItems: MyJrDraftItem[] = drafts.map((draft) => ({
     id: draft.jr_req_id,
+    jrNo: draft.jr_req_no,
+    status: draft.jr_req_status,
+    statusName: draft.jr_status_name || draft.jr_req_status,
+    statusColor: draft.jr_status_color,
     workType: draft.data.workType,
     machineCode: draft.data.machineCode,
     requesterName: draft.data.requesterName,
@@ -77,17 +86,19 @@ export default async function MyJrPage({ searchParams }: MyJrPageProps) {
     updatedAt: draft.jr_req_upd_dt,
     missingFields: validateJrRequestInput(draft.data),
   }));
-  const submittedItems: MyJrSubmittedItem[] = jrRows.map((jr) => ({
-    id: jr.jr_req_id,
-    jrNo: jr.jr_req_no,
-    createdAt: jr.jr_req_date,
-    status: jr.jr_req_status,
-    statusName: jr.jr_status_name,
-    statusColor: jr.jr_status_color,
-    workType: jr.jr_req_work_type,
-    machineCode: jr.jr_req_mc_code,
-    requesterName: jr.jr_req_emp_name,
-  }));
+  const submittedItems: MyJrSubmittedItem[] = jrRows
+    .filter((jr) => jr.jr_req_status !== "REVISE")
+    .map((jr) => ({
+      id: jr.jr_req_id,
+      jrNo: jr.jr_req_no,
+      createdAt: jr.jr_req_date,
+      status: jr.jr_req_status,
+      statusName: jr.jr_status_name,
+      statusColor: jr.jr_status_color,
+      workType: jr.jr_req_work_type,
+      machineCode: jr.jr_req_mc_code,
+      requesterName: jr.jr_req_emp_name,
+    }));
   const saved = getValue(params.saved) === "1";
   const deleted = getValue(params.deleted) === "1";
   const submittedJrNo = getValue(params.submittedJrNo);
@@ -138,9 +149,9 @@ export default async function MyJrPage({ searchParams }: MyJrPageProps) {
 
         <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
           <div className="grid gap-3 sm:grid-cols-3">
-            <SummaryCard label="งานของฉัน" value={drafts.length} />
-            <SummaryCard label="เกี่ยวข้องกับฉัน" value={jrRows.length} />
-            <SummaryCard label="Total" value={drafts.length + jrRows.length} dark />
+            <SummaryCard label="งานของฉัน" value={draftItems.length} />
+            <SummaryCard label="เกี่ยวข้องกับฉัน" value={submittedItems.length} />
+            <SummaryCard label="Total" value={draftItems.length + submittedItems.length} dark />
           </div>
 
           <Link
@@ -170,12 +181,20 @@ export default async function MyJrPage({ searchParams }: MyJrPageProps) {
   );
 }
 
-async function getDraftRows(userId: string, isAdmin: boolean, startDate: string, endDate: string) {
+async function getDraftRows(
+  identityValues: string[],
+  isAdmin: boolean,
+  startDate: string,
+  endDate: string,
+) {
   return await prisma.$queryRaw<DraftListRow[]>`
     SELECT
       CONVERT(varchar(30), jr_req_id) AS jr_req_id,
       jr_req_draft_data,
       jr_req_no,
+      jr_req_status,
+      COALESCE(s.jr_status_name, jr_req_status) AS jr_status_name,
+      s.jr_status_color,
       CONVERT(varchar(10), jr_req_need_dt, 23) AS jr_req_need_dt,
       jr_req_emp_no,
       jr_req_emp_name,
@@ -191,13 +210,15 @@ async function getDraftRows(userId: string, isAdmin: boolean, startDate: string,
       jr_req_detail,
       jr_req_op_status,
       CONVERT(varchar(16), jr_req_upd_dt, 120) AS jr_req_upd_dt
-    FROM dbo.jr_req
-    WHERE jr_req_status = ${"DRAFT"}
+    FROM dbo.jr_req r
+    LEFT JOIN dbo.jr_status s
+      ON s.jr_status_code = r.jr_req_status
+    WHERE jr_req_status IN (${"DRAFT"}, ${"REVISE"})
       AND jr_req_upd_dt >= ${startDate}
       AND jr_req_upd_dt < ${endDate}
       AND (
-        jr_req_emp_no = ${userId}
-        OR jr_req_cr_by = ${userId}
+        jr_req_emp_no IN (${Prisma.join(identityValues)})
+        OR jr_req_cr_by IN (${Prisma.join(identityValues)})
         OR ${isAdmin ? 1 : 0} = 1
       )
     ORDER BY jr_req_upd_dt DESC
@@ -205,7 +226,7 @@ async function getDraftRows(userId: string, isAdmin: boolean, startDate: string,
 }
 
 async function getJrRows(
-  userId: string,
+  identityValues: string[],
   isAdmin: boolean,
   startDate: string,
   endDate: string,
@@ -229,16 +250,64 @@ async function getJrRows(
       AND r.jr_req_status <> ${"DRAFT"}
       AND (
         ${isAdmin ? 1 : 0} = 1
-        OR r.jr_req_emp_no = ${userId}
+        OR r.jr_req_emp_no IN (${Prisma.join(identityValues)})
         OR EXISTS (
           SELECT 1
           FROM dbo.jr_appr ap
           WHERE ap.jr_appr_req_id = r.jr_req_id
-            AND ap.jr_appr_emp_no = ${userId}
+            AND ap.jr_appr_emp_no IN (${Prisma.join(identityValues)})
         )
       )
     ORDER BY r.jr_req_cr_dt DESC, r.jr_req_id DESC
   `;
+}
+
+async function getUserIdentityValues(user: SessionUser) {
+  const baseValues = [user.id, user.username, user.email].filter(isNonEmptyString);
+
+  if (baseValues.length === 0) {
+    return ["__unknown_user__"];
+  }
+
+  const employeeRows = await prisma.$queryRaw<
+    Array<{
+      emp_person_num: string | null;
+      emp_scg_emp_id: string | null;
+      emp_user_id: string | null;
+      emp_email_bus: string | null;
+    }>
+  >`
+    SELECT TOP (1)
+      emp_person_num,
+      emp_scg_emp_id,
+      emp_user_id,
+      emp_email_bus
+    FROM dbo.emp_mstr
+    WHERE emp_person_num IN (${Prisma.join(baseValues)})
+      OR emp_scg_emp_id IN (${Prisma.join(baseValues)})
+      OR emp_user_id IN (${Prisma.join(baseValues)})
+      OR emp_email_bus IN (${Prisma.join(baseValues)})
+  `;
+
+  const employee = employeeRows[0];
+
+  return Array.from(
+    new Set(
+      [
+        ...baseValues,
+        employee?.emp_person_num,
+        employee?.emp_scg_emp_id,
+        employee?.emp_user_id,
+        employee?.emp_email_bus,
+      ]
+        .filter(isNonEmptyString)
+        .map((value) => value.trim()),
+    ),
+  );
+}
+
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === "string" && value.trim().length > 0;
 }
 
 function SummaryCard({

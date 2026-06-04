@@ -12,6 +12,7 @@ import {
 import AppSidebar from "@/components/app-sidebar";
 import AssignmentDecisionActions from "@/components/assignment-decision-actions";
 import AssignmentPanel from "@/components/assignment-panel";
+import RouteMonthPicker from "@/components/route-month-picker";
 import { prisma } from "@/lib/db";
 import { ensureJrAssignTable, getJrAssignments } from "@/lib/jr-assignment";
 import { isAdminUser } from "@/lib/roles";
@@ -20,6 +21,10 @@ import { verifySessionToken, type SessionUser } from "@/lib/session";
 type AssignedJrPageProps = {
   searchParams?: Promise<Record<string, string | string[] | undefined>>;
 };
+
+type QueueMode = "open" | "done";
+
+const QUEUE_PAGE_SIZE = 5;
 
 type JrAssignListRow = {
   jr_req_id: string;
@@ -75,8 +80,17 @@ export default async function AssignedJrPage({
   const revised = getValue(params.revised) === "1";
   const rejected = getValue(params.rejected) === "1";
   const error = getValue(params.error);
-  const jrRows = await getAssignableJrRows(user, isAdmin);
-  const activeJrId = selectedJrId || jrRows[0]?.jr_req_id || "";
+  const queueMode = normalizeQueueMode(getValue(params.queue));
+  const queuePage = getPositiveInt(getValue(params.page), 1);
+  const month = normalizeMonth(getValue(params.month));
+  const monthRange = getMonthRange(month);
+  const jrRows = await getAssignableJrRows(user, isAdmin, queueMode, monthRange);
+  const queuePageInfo = paginate(jrRows, queuePage, QUEUE_PAGE_SIZE);
+  const selectedRowInPage = queuePageInfo.items.find(
+    (row) => row.jr_req_id === selectedJrId,
+  );
+  const activeJrId =
+    selectedRowInPage?.jr_req_id || queuePageInfo.items[0]?.jr_req_id || "";
   const detailData = activeJrId
     ? await Promise.all([
         getJrDetail(activeJrId, user, isAdmin),
@@ -135,10 +149,28 @@ export default async function AssignedJrPage({
         ) : null}
 
         {jrRows.length === 0 ? (
-          <EmptyState />
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center gap-3">
+              <RouteMonthPicker
+                basePath="/assigned-jr"
+                month={month}
+                preserve={{ queue: queueMode }}
+              />
+              <QueueTabs basePath="/assigned-jr" active={queueMode} month={month} />
+            </div>
+            <EmptyState />
+          </div>
         ) : (
           <div className="grid grid-cols-[280px_1fr_360px] gap-5">
-            <JrQueueList rows={jrRows} activeJrId={activeJrId} />
+            <JrQueueList
+              rows={queuePageInfo.items}
+              activeJrId={activeJrId}
+              queueMode={queueMode}
+              month={month}
+              page={queuePageInfo.page}
+              totalPages={queuePageInfo.totalPages}
+              total={jrRows.length}
+            />
 
             <section className="space-y-5">
               {detail ? (
@@ -180,20 +212,53 @@ export default async function AssignedJrPage({
 function JrQueueList({
   rows,
   activeJrId,
+  queueMode,
+  month,
+  page,
+  totalPages,
+  total,
 }: {
   rows: JrAssignListRow[];
   activeJrId: string;
+  queueMode: QueueMode;
+  month: string;
+  page: number;
+  totalPages: number;
+  total: number;
 }) {
   return (
     <aside className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
       <div className="mb-3 text-xs font-bold uppercase tracking-[0.18em] text-[#7f1d1d]">
         Approved Queue
       </div>
+      <div className="mb-3">
+        <RouteMonthPicker
+          basePath="/assigned-jr"
+          month={month}
+          preserve={{ queue: queueMode }}
+        />
+      </div>
+      <QueueTabs basePath="/assigned-jr" active={queueMode} month={month} compact />
       <div className="space-y-2">
         {rows.map((row) => (
-          <JrQueueItem key={row.jr_req_id} row={row} activeJrId={activeJrId} />
+          <JrQueueItem
+            key={row.jr_req_id}
+            row={row}
+            activeJrId={activeJrId}
+            queueMode={queueMode}
+            month={month}
+            page={page}
+          />
         ))}
       </div>
+      <QueuePager
+        basePath="/assigned-jr"
+        queueMode={queueMode}
+        month={month}
+        page={page}
+        totalPages={totalPages}
+        total={total}
+      />
     </aside>
   );
 }
@@ -201,15 +266,21 @@ function JrQueueList({
 function JrQueueItem({
   row,
   activeJrId,
+  queueMode,
+  month,
+  page,
 }: {
   row: JrAssignListRow;
   activeJrId: string;
+  queueMode: QueueMode;
+  month: string;
+  page: number;
 }) {
   const statusView = getAssignmentStatusView(row.jr_req_status, row.jr_status_name);
 
   return (
     <Link
-      href={`/assigned-jr?jrId=${encodeURIComponent(row.jr_req_id)}`}
+      href={`/assigned-jr?queue=${queueMode}&month=${month}&page=${page}&jrId=${encodeURIComponent(row.jr_req_id)}`}
       className={[
         "block rounded-lg border p-3 text-sm transition",
         row.jr_req_id === activeJrId
@@ -405,6 +476,158 @@ function ApprovalTimeline({ stamps }: { stamps: JrApproverStampRow[] }) {
   );
 }
 
+function QueueTabs({
+  basePath,
+  active,
+  month,
+  compact = false,
+}: {
+  basePath: string;
+  active: QueueMode;
+  month: string;
+  compact?: boolean;
+}) {
+  const tabs: Array<{ value: QueueMode; label: string; hint: string }> = [
+    { value: "open", label: "ยังไม่เสร็จ", hint: "รอมอบหมาย / รอดำเนินการ" },
+    { value: "done", label: "เสร็จแล้ว", hint: "มอบหมายแล้ว / ปิดงานแล้ว" },
+  ];
+
+  return (
+    <div
+      className={[
+        "grid gap-2 rounded-xl border border-slate-200 bg-slate-50 p-1",
+        compact ? "mb-3 grid-cols-1" : "grid-cols-2",
+      ].join(" ")}
+    >
+      {tabs.map((tab) => {
+        const isActive = active === tab.value;
+
+        return (
+          <Link
+            key={tab.value}
+            href={`${basePath}?queue=${tab.value}&month=${month}&page=1`}
+            className={[
+              "rounded-lg px-3 py-2 text-center transition",
+              isActive
+                ? "bg-[#111827] text-white shadow-sm"
+                : "bg-white text-slate-600 hover:bg-slate-100",
+            ].join(" ")}
+          >
+            <div className="text-sm font-bold">{tab.label}</div>
+            <div className={isActive ? "text-[11px] text-slate-300" : "text-[11px] text-slate-400"}>
+              {tab.hint}
+            </div>
+          </Link>
+        );
+      })}
+    </div>
+  );
+}
+
+function QueuePager({
+  basePath,
+  queueMode,
+  month,
+  page,
+  totalPages,
+  total,
+}: {
+  basePath: string;
+  queueMode: QueueMode;
+  month: string;
+  page: number;
+  totalPages: number;
+  total: number;
+}) {
+  const safeTotalPages = Math.max(1, totalPages);
+  const pages = getVisiblePages(page, safeTotalPages);
+
+  if (total <= QUEUE_PAGE_SIZE) return null;
+
+  return (
+    <div className="mt-3 border-t border-slate-200 pt-3 text-xs font-semibold text-slate-600">
+      <div className="mb-2 whitespace-nowrap">
+        Page {page} / {safeTotalPages} ({total} items)
+      </div>
+      <div className="flex flex-wrap items-center gap-1">
+        <QueuePageLink
+          href={getQueuePageHref(basePath, queueMode, month, 1)}
+          disabled={page <= 1}
+        >
+          {"<<"}
+        </QueuePageLink>
+        <QueuePageLink
+          href={getQueuePageHref(basePath, queueMode, month, page - 1)}
+          disabled={page <= 1}
+        >
+          {"<"}
+        </QueuePageLink>
+        {pages.map((item, index) =>
+          item === "dots" ? (
+            <span key={`dots-${index}`} className="px-1 text-slate-400">
+              ...
+            </span>
+          ) : (
+            <QueuePageLink
+              key={item}
+              href={getQueuePageHref(basePath, queueMode, month, item)}
+              active={item === page}
+            >
+              {item}
+            </QueuePageLink>
+          ),
+        )}
+        <QueuePageLink
+          href={getQueuePageHref(basePath, queueMode, month, page + 1)}
+          disabled={page >= safeTotalPages}
+        >
+          {">"}
+        </QueuePageLink>
+        <QueuePageLink
+          href={getQueuePageHref(basePath, queueMode, month, safeTotalPages)}
+          disabled={page >= safeTotalPages}
+        >
+          {">>"}
+        </QueuePageLink>
+      </div>
+    </div>
+  );
+}
+
+function QueuePageLink({
+  href,
+  active = false,
+  disabled = false,
+  children,
+}: {
+  href: string;
+  active?: boolean;
+  disabled?: boolean;
+  children: React.ReactNode;
+}) {
+  if (disabled) {
+    return (
+      <span className="flex h-8 min-w-8 cursor-not-allowed items-center justify-center rounded-md border border-slate-300 bg-white px-2 text-xs font-bold text-slate-400 opacity-50">
+        {children}
+      </span>
+    );
+  }
+
+  return (
+    <Link
+      href={href}
+      className={[
+        "flex h-8 min-w-8 items-center justify-center rounded-md border px-2 text-xs font-bold",
+        active
+          ? "border-[#7f1d1d] bg-[#7f1d1d] text-white"
+          : "border-slate-300 bg-white text-[#111827] hover:bg-red-50",
+      ].join(" ")}
+    >
+      {children}
+    </Link>
+  );
+}
+
 function EmptyState() {
   return (
     <div className="rounded-xl border border-dashed border-slate-300 bg-white px-4 py-14 text-center">
@@ -451,7 +674,12 @@ function getAssignmentStatusView(status: string | null, statusName: string | nul
   };
 }
 
-async function getAssignableJrRows(user: SessionUser, isAdmin: boolean) {
+async function getAssignableJrRows(
+  user: SessionUser,
+  isAdmin: boolean,
+  queueMode: QueueMode,
+  monthRange: { startDate: string; endDate: string },
+) {
   await ensureJrAssignTable();
 
   return await prisma.$queryRaw<JrAssignListRow[]>`
@@ -468,13 +696,18 @@ async function getAssignableJrRows(user: SessionUser, isAdmin: boolean) {
     FROM dbo.jr_req r
     LEFT JOIN dbo.jr_status s
       ON s.jr_status_code = r.jr_req_status
-    WHERE r.jr_req_status IN (
-    ${"WAIT_ASSIGN"},
-    ${"WAIT_ACCEPT"},
-    ${"APPROVED"},
-    ${"ASSIGNED"},
-    ${"TEC_REJECT"}
-  )
+    WHERE (
+      (
+        ${queueMode === "open" ? 1 : 0} = 1
+        AND r.jr_req_status IN (${"WAIT_ASSIGN"}, ${"APPROVED"}, ${"TEC_REJECT"})
+      )
+      OR (
+        ${queueMode === "done" ? 1 : 0} = 1
+        AND r.jr_req_status IN (${"WAIT_ACCEPT"}, ${"ASSIGNED"}, ${"ACCEPTED"}, ${"IN_PROGRESS"}, ${"CLOSED"})
+      )
+    )
+      AND r.jr_req_cr_dt >= ${monthRange.startDate}
+      AND r.jr_req_cr_dt < ${monthRange.endDate}
       AND (
         ${isAdmin ? 1 : 0} = 1
         OR r.jr_req_com_code = ${user.companyCode}
@@ -487,6 +720,9 @@ async function getAssignableJrRows(user: SessionUser, isAdmin: boolean) {
         WHEN 'APPROVED' THEN 2
         WHEN 'WAIT_ACCEPT' THEN 3
         WHEN 'ASSIGNED' THEN 3
+        WHEN 'ACCEPTED' THEN 4
+        WHEN 'IN_PROGRESS' THEN 5
+        WHEN 'CLOSED' THEN 6
         ELSE 9
       END,
       r.jr_req_upd_dt DESC,
@@ -521,7 +757,16 @@ async function getJrDetail(jrId: string, user: SessionUser, isAdmin: boolean) {
       ON requester.emp_person_num = r.jr_req_emp_no
       OR requester.emp_user_id = r.jr_req_emp_no
     WHERE r.jr_req_id = ${jrId}
-      AND r.jr_req_status IN (${"WAIT_ASSIGN"}, ${"WAIT_ACCEPT"}, ${"APPROVED"}, ${"ASSIGNED"}, ${"TEC_REJECT"})
+      AND r.jr_req_status IN (
+        ${"WAIT_ASSIGN"},
+        ${"WAIT_ACCEPT"},
+        ${"APPROVED"},
+        ${"ASSIGNED"},
+        ${"ACCEPTED"},
+        ${"TEC_REJECT"},
+        ${"IN_PROGRESS"},
+        ${"CLOSED"}
+      )
       AND (
         ${isAdmin ? 1 : 0} = 1
         OR r.jr_req_com_code = ${user.companyCode}
@@ -579,4 +824,101 @@ function getValue(value: string | string[] | undefined) {
   }
 
   return value ?? "";
+}
+
+function getPositiveInt(value: string, fallback: number) {
+  const parsed = Number(value);
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback;
+}
+
+function normalizeQueueMode(value: string): QueueMode {
+  return value === "done" ? "done" : "open";
+}
+
+function normalizeMonth(value: string) {
+  if (/^\d{4}-\d{2}$/.test(value)) {
+    return value;
+  }
+
+  return getBangkokMonthKey();
+}
+
+function getMonthRange(monthKey: string) {
+  return {
+    startDate: `${monthKey}-01`,
+    endDate: `${shiftMonth(monthKey, 1)}-01`,
+  };
+}
+
+function shiftMonth(monthKey: string, offset: number) {
+  const [yearText, monthText] = monthKey.split("-");
+  const date = new Date(Number(yearText), Number(monthText) - 1 + offset, 1);
+
+  return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}`;
+}
+
+function getBangkokMonthKey() {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Bangkok",
+    year: "numeric",
+    month: "2-digit",
+  }).formatToParts(new Date());
+  const year = parts.find((part) => part.type === "year")?.value ?? "2026";
+  const month = parts.find((part) => part.type === "month")?.value ?? "01";
+
+  return `${year}-${month}`;
+}
+
+function pad2(value: number) {
+  return value.toString().padStart(2, "0");
+}
+
+function paginate<T>(items: T[], requestedPage: number, pageSize: number) {
+  const totalPages = Math.max(1, Math.ceil(items.length / pageSize));
+  const page = Math.min(Math.max(requestedPage, 1), totalPages);
+  const start = (page - 1) * pageSize;
+
+  return {
+    page,
+    totalPages,
+    items: items.slice(start, start + pageSize),
+  };
+}
+
+function getQueuePageHref(
+  basePath: string,
+  queueMode: QueueMode,
+  month: string,
+  page: number,
+) {
+  return `${basePath}?queue=${queueMode}&month=${month}&page=${page}`;
+}
+
+function getVisiblePages(page: number, totalPages: number) {
+  if (totalPages <= 5) {
+    return Array.from({ length: totalPages }, (_, index) => index + 1);
+  }
+
+  const pages = new Set<number>([1, totalPages]);
+  const start = Math.max(2, page - 1);
+  const end = Math.min(totalPages - 1, page + 1);
+
+  for (let item = start; item <= end; item += 1) {
+    pages.add(item);
+  }
+
+  const sortedPages = Array.from(pages).sort((a, b) => a - b);
+  const result: Array<number | "dots"> = [];
+
+  for (const item of sortedPages) {
+    const previous = result[result.length - 1];
+
+    if (typeof previous === "number" && item - previous > 1) {
+      result.push("dots");
+    }
+
+    result.push(item);
+  }
+
+  return result;
 }

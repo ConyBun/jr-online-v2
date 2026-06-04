@@ -21,6 +21,10 @@ import SubmitConfirmButton from "@/components/submit-confirm-button";
 
 export type MyJrDraftItem = {
   id: string;
+  jrNo: string | null;
+  status: string;
+  statusName: string;
+  statusColor: string | null;
   workType: string;
   machineCode: string;
   requesterName: string;
@@ -71,6 +75,9 @@ export default function MyJrLists({
         includesKeyword(
           [
             "draft",
+            draft.jrNo,
+            draft.status,
+            draft.statusName,
             draft.workType,
             draft.machineCode,
             draft.requesterName,
@@ -193,7 +200,7 @@ export default function MyJrLists({
       <CollapsibleSection
         icon={<Clock3 size={16} />}
         eyebrow="งานของฉัน"
-        title="เอกสารที่บันทึกไว้ แต่ยังไม่ได้ Submit"
+        title="เอกสารที่ต้องดำเนินการต่อ"
         count={filteredDrafts.length}
         open={draftOpen}
         onToggle={() => setDraftOpen((current) => !current)}
@@ -310,6 +317,7 @@ function DraftTable({
         <div className="text-center">จัดการ</div>
       </div>
       {drafts.map((draft) => {
+        const isRevise = draft.status === "REVISE";
         const canSubmit = draft.missingFields.length === 0;
         const submitTitle = canSubmit
           ? "Submit JR"
@@ -321,12 +329,24 @@ function DraftTable({
             className="grid grid-cols-[1.2fr_1fr_150px_380px] items-center border-t border-slate-200 px-4 py-3 text-sm"
           >
             <div className="min-w-0">
-              <div className="font-bold text-[#111827]">Draft JR</div>
+              <div className="flex items-center gap-2">
+                <div className="font-bold text-[#111827]">
+                  {isRevise ? draft.jrNo || "Revise JR" : "Draft JR"}
+                </div>
+                <span
+                  className={[
+                    "inline-flex rounded-full px-2 py-0.5 text-[11px] font-bold",
+                    isRevise ? getStatusClass(draft.statusColor) : "bg-slate-200 text-slate-800",
+                  ].join(" ")}
+                >
+                  {isRevise ? draft.statusName : "Draft"}
+                </span>
+              </div>
               <div className="mt-1 truncate text-slate-500">
                 {draft.workType || "ยังไม่เลือกประเภทงาน"} /{" "}
                 {draft.machineCode || "ยังไม่ระบุเครื่องจักร"}
               </div>
-              {!canSubmit ? (
+              {!canSubmit && !isRevise ? (
                 <div className="mt-1 text-xs font-semibold text-[#7f1d1d]">
                   กรอกข้อมูลเพิ่มก่อน Submit: {draft.missingFields.slice(0, 3).join(", ")}
                   {draft.missingFields.length > 3 ? "..." : ""}
@@ -344,27 +364,35 @@ function DraftTable({
             <div className="text-xs text-slate-500">{draft.updatedAt}</div>
             <div className="flex justify-end gap-2">
               <Link
-                href={`/preview-jr?draftId=${encodeURIComponent(draft.id)}`}
+                href={
+                  isRevise
+                    ? `/preview-jr?jrId=${encodeURIComponent(draft.id)}`
+                    : `/preview-jr?draftId=${encodeURIComponent(draft.id)}`
+                }
                 className="flex h-9 items-center gap-1 rounded-md border border-slate-300 bg-white px-3 text-xs font-bold text-[#111827] hover:bg-slate-100"
               >
                 <Eye size={14} />
                 Preview
               </Link>
               <Link
-                href={`/create-jr?draftId=${encodeURIComponent(draft.id)}`}
+                href={
+                  isRevise
+                    ? `/create-jr?jrId=${encodeURIComponent(draft.id)}`
+                    : `/create-jr?draftId=${encodeURIComponent(draft.id)}`
+                }
                 className="flex h-9 items-center gap-1 rounded-md border border-slate-300 bg-white px-3 text-xs font-bold text-[#111827] hover:bg-slate-100"
               >
                 <Edit3 size={14} />
                 Edit
               </Link>
-              <form action="/api/jr-drafts/delete" method="post">
+              <form action="/api/jr-drafts/delete" method="post" className={isRevise ? "hidden" : ""}>
                 <input type="hidden" name="draftId" value={draft.id} />
                 <button className="flex h-9 items-center gap-1 rounded-md bg-[#3f3f46] px-3 text-xs font-bold text-white hover:bg-[#27272a]">
                   <Trash2 size={14} />
                   Delete
                 </button>
               </form>
-              <form action="/api/jr-requests" method="post">
+              <form action="/api/jr-requests" method="post" className={isRevise ? "hidden" : ""}>
                 <input type="hidden" name="draftId" value={draft.id} />
                 <span title={submitTitle}>
                   <SubmitConfirmButton

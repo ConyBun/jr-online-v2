@@ -63,6 +63,7 @@ export default function MachineLookup({
           q: searchText,
           page: page.toString(),
           pageSize: "10",
+          fast: "1",
         });
 
         const response = await fetch(

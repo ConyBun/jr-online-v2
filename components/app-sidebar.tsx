@@ -12,7 +12,11 @@ import {
   Wrench,
 } from "lucide-react";
 import { isAdminUser } from "@/lib/roles";
-import { canAlwaysViewApprovalQueue, hasPendingApprovalForViewer } from "@/lib/jr-approval";
+import {
+  canAlwaysViewApprovalQueue,
+  hasCompletedApprovalForViewer,
+  hasPendingApprovalForViewer,
+} from "@/lib/jr-approval";
 
 type ActiveMenu =
   | "home"
@@ -49,12 +53,17 @@ export default async function AppSidebar({ active }: AppSidebarProps) {
   const token = cookieStore.get("session")?.value;
   const user = token ? await verifySessionToken(token).catch(() => null) : null;
   const isAdmin = await isAdminUser(user);
-  const hasPendingApproval = user ? await hasPendingApprovalForViewer(user) : false;
+  const [hasPendingApproval, hasCompletedApproval] = user
+    ? await Promise.all([
+        hasPendingApprovalForViewer(user),
+        hasCompletedApprovalForViewer(user),
+      ])
+    : [false, false];
   const canViewApproval = Boolean(user && canAlwaysViewApprovalQueue(user));
   const visibleMenuItems = menuItems.filter(
     (item) =>
       (item.key !== "admin" || isAdmin) &&
-      (item.key !== "approval" || hasPendingApproval || canViewApproval),
+      (item.key !== "approval" || hasPendingApproval || hasCompletedApproval || canViewApproval),
   );
 
   return (

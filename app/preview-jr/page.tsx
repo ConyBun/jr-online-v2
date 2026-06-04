@@ -943,10 +943,10 @@ function CmmsCloseDetail({
         </span>
       </div>
       <div className="grid gap-3 text-sm md:grid-cols-2">
+        <CmmsCloseLine label="งบประมาณจากช่าง" value={budget} />
         <CmmsCloseLine label="สาเหตุการเสีย" value={causes} />
         <CmmsCloseLine label="วิธีแก้ไขปัญหา" value={solvedDetail} />
         <CmmsCloseLine label="หมายเหตุอื่นๆ" value={other} />
-        <CmmsCloseLine label="งบประมาณจากช่าง" value={budget} />
       </div>
     </div>
   );
