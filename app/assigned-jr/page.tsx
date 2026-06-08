@@ -13,6 +13,7 @@ import AppSidebar from "@/components/app-sidebar";
 import AssignmentDecisionActions from "@/components/assignment-decision-actions";
 import AssignmentPanel from "@/components/assignment-panel";
 import RouteMonthPicker from "@/components/route-month-picker";
+import UserAvatar from "@/components/user-avatar";
 import { prisma } from "@/lib/db";
 import { ensureJrAssignTable, getJrAssignments } from "@/lib/jr-assignment";
 import { isAdminUser } from "@/lib/roles";
@@ -82,8 +83,9 @@ export default async function AssignedJrPage({
   const error = getValue(params.error);
   const queueMode = normalizeQueueMode(getValue(params.queue));
   const queuePage = getPositiveInt(getValue(params.page), 1);
+  const showAllQueue = getValue(params.all) === "1";
   const month = normalizeMonth(getValue(params.month));
-  const monthRange = getMonthRange(month);
+  const monthRange = showAllQueue ? null : getMonthRange(month);
   const jrRows = await getAssignableJrRows(user, isAdmin, queueMode, monthRange);
   const queuePageInfo = paginate(jrRows, queuePage, QUEUE_PAGE_SIZE);
   const selectedRowInPage = queuePageInfo.items.find(
@@ -121,9 +123,31 @@ export default async function AssignedJrPage({
                 พร้อมเลือกพนักงานรับผิดชอบ
               </p>
             </div>
-            <div className="rounded-lg border border-red-900/40 bg-[#7f1d1d]/20 px-4 py-3 text-right text-sm">
-              <div className="font-semibold text-red-200">Dispatcher</div>
-              <div className="mt-1 text-white">{user.name}</div>
+            <div className="flex items-center gap-3 rounded-lg border border-red-900/40 bg-[#7f1d1d]/20 px-4 py-3">
+              <UserAvatar
+                name={user.name as string}
+                username={user.username as string}
+                size={56}
+              />
+              <div className="min-w-[190px] text-right text-sm">
+                <div className="text-[11px] font-bold uppercase tracking-[0.18em] text-red-200">
+                  Dispatcher
+                </div>
+                <div className="mt-1 text-base font-extrabold leading-tight text-white">
+                  {user.name}
+                </div>
+                <div className="text-xs font-bold uppercase tracking-wide text-slate-300">
+                  {user.username}
+                </div>
+                <div className="mt-2 flex flex-wrap justify-end gap-1.5">
+                  <span className="rounded-full border border-white/10 bg-white/10 px-2 py-0.5 text-[11px] font-semibold text-slate-200">
+                    {user.department || "No department"}
+                  </span>
+                  <span className="rounded-full border border-red-400/20 bg-[#7f1d1d]/35 px-2 py-0.5 text-[11px] font-bold uppercase tracking-[0.08em] text-red-100">
+                    Plant: {user.plantCode || "-"}
+                  </span>
+                </div>
+              </div>
             </div>
           </div>
         </header>
@@ -170,6 +194,7 @@ export default async function AssignedJrPage({
               page={queuePageInfo.page}
               totalPages={queuePageInfo.totalPages}
               total={jrRows.length}
+              showAll={showAllQueue}
             />
 
             <section className="space-y-5">
@@ -217,6 +242,7 @@ function JrQueueList({
   page,
   totalPages,
   total,
+  showAll,
 }: {
   rows: JrAssignListRow[];
   activeJrId: string;
@@ -225,11 +251,25 @@ function JrQueueList({
   page: number;
   totalPages: number;
   total: number;
+  showAll: boolean;
 }) {
   return (
     <aside className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-      <div className="mb-3 text-xs font-bold uppercase tracking-[0.18em] text-[#7f1d1d]">
-        Approved Queue
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <div className="text-xs font-bold uppercase tracking-[0.18em] text-[#7f1d1d]">
+          Approved Queue
+        </div>
+        <Link
+          href={getQueuePageHref("/assigned-jr", queueMode, month, 1, !showAll)}
+          className={[
+            "rounded-md border px-2.5 py-1 text-[11px] font-bold transition",
+            showAll
+              ? "border-slate-300 bg-white text-slate-600 hover:bg-slate-100"
+              : "border-[#7f1d1d] bg-[#7f1d1d] text-white hover:bg-[#991b1b]",
+          ].join(" ")}
+        >
+          {showAll ? "แสดงทีละ 5" : "เอกสารทั้งหมด"}
+        </Link>
       </div>
       <div className="mb-3">
         <RouteMonthPicker
@@ -248,6 +288,7 @@ function JrQueueList({
             queueMode={queueMode}
             month={month}
             page={page}
+            showAll={showAll}
           />
         ))}
       </div>
@@ -258,6 +299,7 @@ function JrQueueList({
         page={page}
         totalPages={totalPages}
         total={total}
+        showAll={showAll}
       />
     </aside>
   );
@@ -269,18 +311,20 @@ function JrQueueItem({
   queueMode,
   month,
   page,
+  showAll,
 }: {
   row: JrAssignListRow;
   activeJrId: string;
   queueMode: QueueMode;
   month: string;
   page: number;
+  showAll: boolean;
 }) {
   const statusView = getAssignmentStatusView(row.jr_req_status, row.jr_status_name);
 
   return (
     <Link
-      href={`/assigned-jr?queue=${queueMode}&month=${month}&page=${page}&jrId=${encodeURIComponent(row.jr_req_id)}`}
+      href={`${getQueuePageHref("/assigned-jr", queueMode, month, page, showAll)}&jrId=${encodeURIComponent(row.jr_req_id)}`}
       className={[
         "block rounded-lg border p-3 text-sm transition",
         row.jr_req_id === activeJrId
@@ -531,6 +575,7 @@ function QueuePager({
   page,
   totalPages,
   total,
+  showAll,
 }: {
   basePath: string;
   queueMode: QueueMode;
@@ -538,6 +583,7 @@ function QueuePager({
   page: number;
   totalPages: number;
   total: number;
+  showAll: boolean;
 }) {
   const safeTotalPages = Math.max(1, totalPages);
   const pages = getVisiblePages(page, safeTotalPages);
@@ -546,18 +592,23 @@ function QueuePager({
 
   return (
     <div className="mt-3 border-t border-slate-200 pt-3 text-xs font-semibold text-slate-600">
-      <div className="mb-2 whitespace-nowrap">
-        Page {page} / {safeTotalPages} ({total} items)
+      <div className="mb-2 flex items-center justify-between gap-3">
+        <div className="whitespace-nowrap">
+          Page {page} / {safeTotalPages}
+        </div>
+        <div className="whitespace-nowrap text-[11px] text-slate-400">
+          {total} items
+        </div>
       </div>
-      <div className="flex flex-wrap items-center gap-1">
+      <div className="flex max-w-full items-center gap-1 overflow-x-auto pb-1">
         <QueuePageLink
-          href={getQueuePageHref(basePath, queueMode, month, 1)}
+          href={getQueuePageHref(basePath, queueMode, month, 1, showAll)}
           disabled={page <= 1}
         >
           {"<<"}
         </QueuePageLink>
         <QueuePageLink
-          href={getQueuePageHref(basePath, queueMode, month, page - 1)}
+          href={getQueuePageHref(basePath, queueMode, month, page - 1, showAll)}
           disabled={page <= 1}
         >
           {"<"}
@@ -570,7 +621,7 @@ function QueuePager({
           ) : (
             <QueuePageLink
               key={item}
-              href={getQueuePageHref(basePath, queueMode, month, item)}
+              href={getQueuePageHref(basePath, queueMode, month, item, showAll)}
               active={item === page}
             >
               {item}
@@ -578,13 +629,13 @@ function QueuePager({
           ),
         )}
         <QueuePageLink
-          href={getQueuePageHref(basePath, queueMode, month, page + 1)}
+          href={getQueuePageHref(basePath, queueMode, month, page + 1, showAll)}
           disabled={page >= safeTotalPages}
         >
           {">"}
         </QueuePageLink>
         <QueuePageLink
-          href={getQueuePageHref(basePath, queueMode, month, safeTotalPages)}
+          href={getQueuePageHref(basePath, queueMode, month, safeTotalPages, showAll)}
           disabled={page >= safeTotalPages}
         >
           {">>"}
@@ -607,7 +658,7 @@ function QueuePageLink({
 }) {
   if (disabled) {
     return (
-      <span className="flex h-8 min-w-8 cursor-not-allowed items-center justify-center rounded-md border border-slate-300 bg-white px-2 text-xs font-bold text-slate-400 opacity-50">
+      <span className="flex h-8 min-w-8 shrink-0 cursor-not-allowed items-center justify-center rounded-md border border-slate-300 bg-white px-2 text-xs font-bold text-slate-400 opacity-50">
         {children}
       </span>
     );
@@ -617,7 +668,7 @@ function QueuePageLink({
     <Link
       href={href}
       className={[
-        "flex h-8 min-w-8 items-center justify-center rounded-md border px-2 text-xs font-bold",
+        "flex h-8 min-w-8 shrink-0 items-center justify-center rounded-md border px-2 text-xs font-bold",
         active
           ? "border-[#7f1d1d] bg-[#7f1d1d] text-white"
           : "border-slate-300 bg-white text-[#111827] hover:bg-red-50",
@@ -678,9 +729,11 @@ async function getAssignableJrRows(
   user: SessionUser,
   isAdmin: boolean,
   queueMode: QueueMode,
-  monthRange: { startDate: string; endDate: string },
+  monthRange: { startDate: string; endDate: string } | null,
 ) {
   await ensureJrAssignTable();
+  const startDate = monthRange?.startDate ?? "1900-01-01";
+  const endDate = monthRange?.endDate ?? "9999-12-31";
 
   return await prisma.$queryRaw<JrAssignListRow[]>`
     SELECT TOP (50)
@@ -705,9 +758,14 @@ async function getAssignableJrRows(
         ${queueMode === "done" ? 1 : 0} = 1
         AND r.jr_req_status IN (${"WAIT_ACCEPT"}, ${"ASSIGNED"}, ${"ACCEPTED"}, ${"IN_PROGRESS"}, ${"CLOSED"})
       )
-    )
-      AND r.jr_req_cr_dt >= ${monthRange.startDate}
-      AND r.jr_req_cr_dt < ${monthRange.endDate}
+      )
+      AND (
+        ${monthRange ? 1 : 0} = 0
+        OR (
+          r.jr_req_cr_dt >= ${startDate}
+          AND r.jr_req_cr_dt < ${endDate}
+        )
+      )
       AND (
         ${isAdmin ? 1 : 0} = 1
         OR r.jr_req_com_code = ${user.companyCode}
@@ -890,8 +948,19 @@ function getQueuePageHref(
   queueMode: QueueMode,
   month: string,
   page: number,
+  showAll = false,
 ) {
-  return `${basePath}?queue=${queueMode}&month=${month}&page=${page}`;
+  const params = new URLSearchParams({
+    queue: queueMode,
+    month,
+    page: page.toString(),
+  });
+
+  if (showAll) {
+    params.set("all", "1");
+  }
+
+  return `${basePath}?${params.toString()}`;
 }
 
 function getVisiblePages(page: number, totalPages: number) {

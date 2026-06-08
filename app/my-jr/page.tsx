@@ -11,7 +11,6 @@ import { emptyJrDraftData, type JrDraftData } from "@/lib/jr-draft";
 import { validateJrRequestInput } from "@/lib/jr-request";
 import { isAdminUser } from "@/lib/roles";
 import { verifySessionToken, type SessionUser } from "@/lib/session";
-import { LogOut } from "lucide-react";
 
 type MyJrPageProps = {
   searchParams?: Promise<Record<string, string | string[] | undefined>>;
@@ -128,22 +127,24 @@ export default async function MyJrPage({ searchParams }: MyJrPageProps) {
             <UserAvatar
               name={user.name as string}
               username={user.username as string}
+              size={56}
             />
-            <div className="text-right">
-              <p className="text-sm font-bold uppercase tracking-wide text-white">
+            <div className="min-w-[190px] text-right">
+              <p className="text-base font-extrabold leading-tight text-white">
+                {user.name as string}
+              </p>
+              <p className="text-xs font-bold uppercase tracking-wide text-slate-300">
                 {user.username as string}
               </p>
-              <p className="text-xs font-medium text-slate-300">{user.name as string}</p>
-              <p className="mt-0.5 text-[13px] font-semibold leading-4 text-slate-400">
-                {user.department || "No department"}
-              </p>
+              <div className="mt-2 flex flex-wrap justify-end gap-1.5">
+                <span className="rounded-full border border-white/10 bg-white/10 px-2 py-0.5 text-[11px] font-semibold text-slate-200">
+                  {user.department || "No department"}
+                </span>
+                <span className="rounded-full border border-red-400/20 bg-[#7f1d1d]/35 px-2 py-0.5 text-[11px] font-bold uppercase tracking-[0.08em] text-red-100">
+                  Plant: {user.plantCode || "-"}
+                </span>
+              </div>
             </div>
-            <form action="/api/logout" method="post">
-              <button className="flex items-center gap-2 rounded-md bg-[#7f1d1d] px-4 py-2 text-sm text-white shadow-md hover:bg-[#991b1b]">
-                <LogOut size={16} />
-                Logout
-              </button>
-            </form>
           </div>
         </header>
 
@@ -269,25 +270,36 @@ async function getUserIdentityValues(user: SessionUser) {
     return ["__unknown_user__"];
   }
 
-  const employeeRows = await prisma.$queryRaw<
-    Array<{
-      emp_person_num: string | null;
-      emp_scg_emp_id: string | null;
-      emp_user_id: string | null;
-      emp_email_bus: string | null;
-    }>
-  >`
-    SELECT TOP (1)
-      emp_person_num,
-      emp_scg_emp_id,
-      emp_user_id,
-      emp_email_bus
-    FROM dbo.emp_mstr
-    WHERE emp_person_num IN (${Prisma.join(baseValues)})
-      OR emp_scg_emp_id IN (${Prisma.join(baseValues)})
-      OR emp_user_id IN (${Prisma.join(baseValues)})
-      OR emp_email_bus IN (${Prisma.join(baseValues)})
-  `;
+  let employeeRows: Array<{
+    emp_person_num: string | null;
+    emp_scg_emp_id: string | null;
+    emp_user_id: string | null;
+    emp_email_bus: string | null;
+  }> = [];
+
+  try {
+    employeeRows = await prisma.$queryRaw<
+      Array<{
+        emp_person_num: string | null;
+        emp_scg_emp_id: string | null;
+        emp_user_id: string | null;
+        emp_email_bus: string | null;
+      }>
+    >`
+      SELECT TOP (1)
+        emp_person_num,
+        emp_scg_emp_id,
+        emp_user_id,
+        emp_email_bus
+      FROM dbo.emp_mstr
+      WHERE emp_person_num IN (${Prisma.join(baseValues)})
+        OR emp_scg_emp_id IN (${Prisma.join(baseValues)})
+        OR emp_user_id IN (${Prisma.join(baseValues)})
+        OR emp_email_bus IN (${Prisma.join(baseValues)})
+    `;
+  } catch (error) {
+    console.warn("[my-jr] identity lookup failed, using session identity fallback", error);
+  }
 
   const employee = employeeRows[0];
 

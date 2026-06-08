@@ -1,8 +1,6 @@
 import { cookies } from "next/headers";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { PrismaClient } from "@/generated/prisma/client";
-import { PrismaMssql } from "@prisma/adapter-mssql";
 import AppSidebar from "@/components/app-sidebar";
 import AttachmentPicker from "@/components/attachment-picker";
 import CostElementLookup from "@/components/cost-element-lookup";
@@ -20,21 +18,8 @@ import RankingSelectGate from "@/components/ranking-select-gate";
 import RequesterCostCenterField from "@/components/requester-cost-center-field";
 import Image from "next/image";
 import { verifySessionToken } from "@/lib/session";
+import { prisma } from "@/lib/db";
 import { CheckCircle2, Download, FileUp, RotateCcw, Trash2 } from "lucide-react";
-
-const adapter = new PrismaMssql({
-  server: process.env.DB_SERVER!,
-  port: Number(process.env.DB_PORT),
-  database: process.env.DB_NAME!,
-  user: process.env.DB_USER!,
-  password: process.env.DB_PASSWORD!,
-  options: {
-    encrypt: true,
-    trustServerCertificate: true,
-  },
-});
-
-const prisma = new PrismaClient({ adapter });
 
 const workTypes = [
   "งาน Breakdown",

@@ -1,29 +1,14 @@
-import { PrismaClient } from "@/generated/prisma/client";
-import { PrismaMssql } from "@prisma/adapter-mssql";
 import { Client } from "ldapts";
 import { cookies } from "next/headers";
 import { createSessionToken } from "@/lib/session";
 import { cacheUserPhoto, fetchLdapUserPhoto } from "@/lib/ldap-photo";
+import { prisma } from "@/lib/db";
 
 export const runtime = "nodejs";
 
 const LDAP_CONNECT_TIMEOUT_MS = getNumberEnv("LDAP_CONNECT_TIMEOUT_MS", 10_000);
 const LDAP_OPERATION_TIMEOUT_MS = getNumberEnv("LDAP_OPERATION_TIMEOUT_MS", 10_000);
 const LDAP_FETCH_PHOTO_ON_LOGIN = process.env.LDAP_FETCH_PHOTO_ON_LOGIN !== "false";
-
-const adapter = new PrismaMssql({
-  server: process.env.DB_SERVER!,
-  port: Number(process.env.DB_PORT),
-  database: process.env.DB_NAME!,
-  user: process.env.DB_USER!,
-  password: process.env.DB_PASSWORD!,
-  options: {
-    encrypt: true,
-    trustServerCertificate: true,
-  },
-});
-
-const prisma = new PrismaClient({ adapter });
 
 export async function POST(req: Request) {
   const startedAt = Date.now();

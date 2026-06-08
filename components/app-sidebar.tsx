@@ -5,6 +5,7 @@ import {
   ClipboardList,
   FilePlus2,
   Home,
+  LogOut,
   MessageCircleQuestion,
   ShieldCheck,
   Stamp,
@@ -78,6 +79,17 @@ export default async function AppSidebar({ active }: AppSidebarProps) {
             label={item.label}
           />
         ))}
+        {user ? (
+          <form action="/api/logout" method="post" className="mt-2 w-full px-2">
+            <button
+              type="submit"
+              className="flex w-full flex-col items-center rounded-2xl border border-white/10 px-2 py-3 text-center text-slate-300 transition hover:border-red-900/50 hover:bg-[#7f1d1d] hover:text-white"
+            >
+              <LogOut size={28} />
+              <span className="mt-1 text-xs font-bold leading-tight">Logout</span>
+            </button>
+          </form>
+        ) : null}
       </nav>
     </aside>
   );

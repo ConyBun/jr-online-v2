@@ -2,35 +2,62 @@
 
 Guidance for AI coding agents working in this repository.
 
-## Project Overview
+---
+
+# Project Overview
 
 JR Online is a Next.js App Router application for creating, approving, assigning, and tracking JR job requests.
 
 Core areas:
-- Login via LDAP with a local admin fallback for development/testing.
-- JR draft, submit, approval, revise/reject, assignment, technician acceptance, team member, attachment, PDF/email preview flows.
-- Microsoft SQL Server access through Prisma with `@prisma/adapter-mssql`.
-- SMTP email through Nodemailer.
-- File uploads are stored on the server filesystem under `uploads/`.
 
-## Next.js Rule
+* Login via LDAP with a local admin fallback for development/testing.
+* JR draft, submit, approval, revise/reject, assignment, technician acceptance, team member, attachment, PDF/email preview flows.
+* Microsoft SQL Server access through Prisma with `@prisma/adapter-mssql`.
+* SMTP email through Nodemailer.
+* File uploads are stored on the server filesystem under `uploads/`.
+
+---
+
+# Non-Negotiable Architecture Decisions
+
+The following decisions are intentional and must not be changed without explicit user approval:
+
+* Authentication uses LDAP with local admin fallback.
+* Database is Microsoft SQL Server via Prisma.
+* App Router is mandatory.
+* Session authentication uses JWT stored in cookies.
+* File uploads are stored on local filesystem under `uploads/`.
+* SMTP email is handled via Nodemailer.
+
+Do not replace these technologies with alternatives.
+
+---
+
+# Next.js Rule
 
 This is NOT the Next.js you know.
 
-This project uses Next.js `16.2.4`, which may include breaking changes compared with older Next.js versions. Before writing code that touches routing, App Router pages, route handlers, config, server/client components, forms, or data loading, read the relevant guide in:
+This project uses Next.js `16.2.4`, which may include breaking changes compared with older Next.js versions.
+
+Before writing code that touches routing, App Router pages, route handlers, config, server/client components, forms, or data loading, read the relevant guide in:
 
 ```text
 node_modules/next/dist/docs/
 ```
 
 Important examples:
-- Route handlers: `node_modules/next/dist/docs/01-app/01-getting-started/15-route-handlers.md`
-- Server/client components: `node_modules/next/dist/docs/01-app/01-getting-started/05-server-and-client-components.md`
-- Next config: `node_modules/next/dist/docs/01-app/03-api-reference/05-config/01-next-config-js/`
+
+```text
+node_modules/next/dist/docs/01-app/01-getting-started/15-route-handlers.md
+node_modules/next/dist/docs/01-app/01-getting-started/05-server-and-client-components.md
+node_modules/next/dist/docs/01-app/03-api-reference/05-config/01-next-config-js/
+```
 
 Follow current docs and heed deprecation notices.
 
-## Common Commands
+---
+
+# Common Commands
 
 Run checks before finishing code changes:
 
@@ -39,196 +66,447 @@ npm run lint
 npx tsc --noEmit
 ```
 
-Run the dev server for LAN testing:
+Run development server for LAN testing:
 
 ```powershell
 npm run dev -- -H 0.0.0.0 -p 3000
 ```
 
-If another machine accesses the dev server by IP, update `allowedDevOrigins` in `next.config.ts` and restart the dev server.
+If another machine accesses the dev server by IP:
 
-## Coding Guidelines
+```text
+Update allowedDevOrigins in next.config.ts
+Restart the development server
+```
 
-- Prefer existing project patterns in `app/`, `components/`, and `lib/`.
-- Keep edits scoped to the requested feature or bug.
-- Use TypeScript types where helpful; avoid broad `any`.
-- Do not expose secrets from `.env` in logs, UI, or responses.
-- Keep user-facing Thai text consistent with the existing app tone.
-- For interactive UI, use client components only when needed.
-- For icons, prefer the existing `lucide-react` dependency.
-- Use `apply_patch` for manual edits.
+---
 
-## Database Guidelines
+# Existing Project Conventions
 
-- Do not run destructive SQL or reset data unless the user explicitly confirms.
-- Avoid schema mutation inside read-only GET/download routes.
-- Prefer explicit table/field naming for JR-owned tables, using `jr_` prefixes where practical.
-- Keep production safety in mind: migrations/setup should be separate from normal request handlers when possible.
-- Validate and bound user input before writing to SQL Server.
+Before creating:
 
-## Security Guidelines
+* new hooks
+* new services
+* new components
+* new validators
+* new database helpers
 
-- Attachment access must be based on whether the user can access the JR, not only whether they share a company code.
-- Validate file count, size, metadata, and temp IDs before saving drafts or submitting JR documents.
-- Keep LDAP credentials and SMTP credentials server-side only.
-- Treat local admin as development/testing only unless role rules are moved into approved config/DB tables.
-- Log security-sensitive admin actions enough for audit, without logging passwords or tokens.
-- Email approval tokens should be treated as secrets.
+Search the repository first.
 
-## Feature Flow Notes
+Prefer extending existing functionality instead of creating parallel implementations.
+
+---
+
+# Coding Guidelines
+
+* Prefer existing project patterns in `app/`, `components/`, and `lib/`.
+* Keep edits scoped to the requested feature or bug.
+* Use TypeScript types where helpful.
+* Avoid broad `any`.
+* Do not expose secrets from `.env`.
+* Keep user-facing Thai text consistent with the existing app tone.
+* Use client components only when required.
+* Prefer existing `lucide-react` icons.
+* Use `apply_patch` for manual edits.
+
+---
+
+# TypeScript Standards
+
+* Avoid `any`.
+* Prefer explicit types.
+* Use `type` for object definitions.
+* Use `interface` only when extension is required.
+* Prefer discriminated unions for status handling.
+* Prefer readonly values when practical.
+* Keep strict mode compatibility.
+
+---
+
+# Database Guidelines
+
+* Do not run destructive SQL unless explicitly approved.
+* Avoid schema mutation inside read-only routes.
+* Prefer explicit table and field naming.
+* Validate and bound user input.
+* Keep production safety in mind.
+
+---
+
+# Prisma Rules
+
+* Prefer Prisma Client over raw SQL when possible.
+* Use `$transaction` for multi-step updates.
+* Avoid `SELECT *`.
+* Select only required fields.
+* Avoid N+1 query patterns.
+* Reuse existing helpers from `lib/`.
+* Do not duplicate Prisma access patterns.
+
+---
+
+# Security Guidelines
+
+* Attachment access must be based on JR authorization.
+* Validate file count, size, metadata, and temp IDs.
+* LDAP credentials remain server-side.
+* SMTP credentials remain server-side.
+* Email approval tokens are secrets.
+* Local admin is development/testing only.
+* Log security-sensitive actions without logging passwords or tokens.
+
+---
+
+# API Standards
+
+Route handlers should:
+
+1. Validate input.
+2. Check authorization.
+3. Execute business logic.
+4. Return JSON response.
+
+Response format:
+
+```ts
+{
+  success: boolean;
+  data?: unknown;
+  error?: string;
+}
+```
+
+Success example:
+
+```ts
+return NextResponse.json({
+  success: true,
+  data,
+});
+```
+
+Error example:
+
+```ts
+return NextResponse.json(
+  {
+    success: false,
+    error: "Message",
+  },
+  {
+    status: 400,
+  }
+);
+```
+
+Never expose stack traces to clients.
+
+---
+
+# Feature Flow Notes
 
 Current intended JR flow:
 
 ```text
-Create Request -> Save Draft -> My JR -> Submit -> Approval -> Assignment -> Technician
+Create Request
+→ Save Draft
+→ My JR
+→ Submit
+→ Approval
+→ Assignment
+→ Technician
 ```
 
 Approval flow:
-- Approvers act in sequence.
-- Approve continues to the next approver.
-- Revise returns the JR to the requester and resets approval after resubmit.
-- Reject ends the approval flow unless future admin reopen behavior is added.
 
-Assignment/technician flow:
-- Dispatcher/admin assigns approved JR to one responsible person per selected unit.
-- Technician can accept or reject the assigned job.
-- After accepting, technician can add team members or confirm no additional team members.
+* Approvers act in sequence.
+* Approve advances to next approver.
+* Revise returns JR to requester.
+* Reject ends approval flow.
 
-## Files Worth Knowing
+Assignment flow:
 
-- `app/api/login/route.ts` - LDAP/local admin login.
-- `lib/session.ts` - session JWT creation/verification.
-- `lib/jr-request.ts` - JR submit/revise behavior.
-- `lib/jr-draft.ts` - draft save/load/delete behavior.
-- `lib/jr-assignment.ts` - assignment and technician flow.
-- `lib/jr-email.ts` - email template and SMTP send flow.
-- `lib/attachments.ts` - attachment storage helpers.
-- `components/attachment-picker.tsx` - upload UI.
-- `components/assignment-panel.tsx` - dispatcher assignment UI.
-- `components/technician-team-panel.tsx` - technician team UI.
-- `components/user-avatar.tsx` - profile image/fallback initials.
+* Dispatcher assigns approved JR.
+* Technician accepts or rejects.
+* Technician can add team members.
 
-## Architecture Rules
+---
 
-- Route handlers should stay thin.
-- Business logic belongs in `lib/`.
-- Prisma access should not be duplicated across routes.
-- Do not call Prisma directly from client components.
-- Avoid mixing authorization logic into UI components.
+# JR Status System
 
-## Error Handling
+Primary Status Sequence
 
-- API routes should return consistent JSON:
-  `{ success: boolean, error?: string, data?: unknown }`
-- Never expose stack traces to clients.
-- Log internal errors server-side only.
+```text
+10 Draft
+20 Wait Approve
+30 Wait Assign
+40 Wait Accept / Accepted
+90 Closed
+```
 
-## Authorization Notes
+Sub Status
 
-Roles:
-- requester
-- approver
-- dispatcher
-- technician
-- admin
+```text
+101 Draft
+110 Saved Draft
+
+201 Wait Approve
+230 Rejected
+
+301 Wait Assign
+
+401 Wait Accept
+410 Accepted
+
+999 Closed from CMMS
+```
+
+Never invent new status codes without approval.
+
+---
+
+# Files Worth Knowing
+
+```text
+app/api/login/route.ts
+lib/session.ts
+lib/jr-request.ts
+lib/jr-draft.ts
+lib/jr-assignment.ts
+lib/jr-email.ts
+lib/attachments.ts
+components/attachment-picker.tsx
+components/assignment-panel.tsx
+components/technician-team-panel.tsx
+components/user-avatar.tsx
+```
+
+---
+
+# Architecture Rules
+
+* Route handlers stay thin.
+* Business logic belongs in `lib/`.
+* Prisma access should not be duplicated.
+* Never call Prisma from client components.
+* Authorization logic belongs outside UI components.
+
+---
+
+# Error Handling
+
+API routes should return:
+
+```ts
+{
+  success: boolean;
+  error?: string;
+  data?: unknown;
+}
+```
 
 Rules:
-- Only admins and dispatchers can assign jobs.
-- Only assigned technicians can accept/reject jobs.
-- Approvers can only act on pending approval steps assigned to them.
 
-## Database Transactions
+* Never expose stack traces.
+* Log internal errors server-side.
+* Return consistent error responses.
+
+---
+
+# Authorization Notes
+
+Roles:
+
+```text
+requester
+approver
+dispatcher
+technician
+admin
+```
+
+Rules:
+
+* Admins and dispatchers assign jobs.
+* Assigned technicians accept/reject jobs.
+* Approvers act only on assigned approval steps.
+
+---
+
+# Database Transactions
 
 Use Prisma transactions when:
-- advancing approval steps
-- revising/rejecting requests
-- assignment creation
-- attachment finalization
 
-## UI Guidelines
+* advancing approval steps
+* revising requests
+* rejecting requests
+* assignment creation
+* attachment finalization
+* status transitions
 
-- Use existing card/table/form patterns before creating new layouts.
-- Prefer server actions and server components when possible.
-- Keep loading/error states consistent with existing pages.
+---
 
-## Review Style
+# UI Guidelines
 
-When asked to review, prioritize:
-- Security
-- Validation
-- Error handling
-- Authorization
-- Data integrity
-- Code readability
+* Use existing card/table/form patterns.
+* Prefer server components.
+* Prefer server actions.
+* Keep loading states consistent.
+* Keep error states consistent.
 
-Report findings with file and line references. Do not edit code during review unless the user confirms.
+---
 
-## Safe Editing Rules
+# UI Consistency
+
+* Use rounded-xl design.
+* Maintain consistent spacing.
+* Reuse existing UI patterns.
+* Ensure mobile responsiveness.
+* Avoid cluttered interfaces.
+
+---
+
+# Performance Rules
+
+* Avoid unnecessary client components.
+* Avoid unnecessary re-renders.
+* Lazy-load large components.
+* Prefer server-side data fetching.
+* Optimize Prisma queries.
+
+---
+
+# File Structure Rules
+
+Shared UI:
+
+```text
+components/
+```
+
+Business logic:
+
+```text
+lib/
+```
+
+Hooks:
+
+```text
+hooks/
+```
+
+Validators:
+
+```text
+validators/
+```
+
+Types:
+
+```text
+types/
+```
+
+Integrations:
+
+```text
+services/
+```
+
+Prefer splitting files exceeding 500 lines when readability improves.
+
+---
+
+# Safe Editing Rules
 
 When modifying existing code:
 
-- Preserve existing functionality unless explicitly requested.
-- Avoid rewriting unrelated sections.
-- Prefer minimal scoped changes.
-- Do not remove imports/functions unless confirmed unused.
-- Keep naming conventions consistent.
-- Prefer surgical edits over full rewrites.
+* Preserve existing functionality.
+* Avoid unrelated rewrites.
+* Prefer minimal scoped changes.
+* Do not remove imports unless confirmed unused.
+* Keep naming conventions consistent.
+* Prefer surgical edits.
 
-## Bug Prevention
+---
 
-Before finalizing code:
+# Bug Prevention Checklist
 
-- Check null/undefined handling.
-- Validate async/await usage.
-- Prevent hydration mismatch.
-- Ensure loading and error states exist.
-- Avoid duplicated state.
-- Check TypeScript compatibility.
+Before finalizing:
 
-## Performance Rules
+* Check null handling.
+* Check undefined handling.
+* Verify async/await.
+* Prevent hydration mismatches.
+* Ensure loading states exist.
+* Ensure error states exist.
+* Avoid duplicated state.
+* Verify TypeScript compatibility.
 
-- Avoid unnecessary client components.
-- Avoid unnecessary re-renders.
-- Lazy load large components when possible.
-- Prefer server components for data fetching.
-- Optimize Prisma queries.
+---
 
-## UI Consistency
+# Review Style
 
-- Use rounded-xl design.
-- Keep spacing/layout consistent.
-- Reuse existing table/card/form styles.
-- Ensure responsive mobile layouts.
-- Avoid cluttered interfaces.
+When reviewing code prioritize:
 
-## File Structure Rules
+1. Security
+2. Validation
+3. Error Handling
+4. Authorization
+5. Data Integrity
+6. Readability
 
-- Shared UI components belong in `components/`
-- Shared business logic belongs in `lib/`
-- Reusable hooks belong in `hooks/`
-- Validation logic belongs in `validators/`
-- Shared types belong in `types/`
-- External integrations belong in `services/`
-- Avoid files over 300-400 lines when practical.
-- Split large components into smaller reusable units.
+Report findings with file and line references.
 
-## Self Review
+Do not modify code during review unless requested.
+
+---
+
+# Self Review
 
 Before returning code:
 
-1. Check for TypeScript errors.
+1. Check TypeScript errors.
 2. Check imports.
 3. Check authorization impact.
 4. Check responsive behavior.
 5. Check loading/error states.
 6. Check DB transaction safety.
-7. Ensure no unrelated code was modified.
+7. Ensure no unrelated code changed.
 
-## Senior Engineer Mindset
+---
+
+# Agent Workflow
+
+Before coding:
+
+1. Read AGENTS.md.
+2. Read related files.
+3. Understand existing patterns.
+4. Propose minimal changes.
+
+Before returning code:
+
+1. Verify TypeScript types.
+2. Verify imports.
+3. Verify authorization.
+4. Verify database safety.
+5. Verify UI consistency.
+6. Verify no unrelated changes.
+
+When unsure:
+
+Ask for clarification instead of guessing.
+
+---
+
+# Senior Engineer Mindset
 
 Act like a senior software engineer.
 
 Prioritize:
+
 1. Stability
 2. Maintainability
 3. Scalability

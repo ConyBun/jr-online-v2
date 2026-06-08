@@ -1,36 +1,189 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# JR Online
 
-## Getting Started
+JR Online is an internal Job Request Management System built with Next.js App Router.
 
-First, run the development server:
+The system is used to create, approve, assign, and track maintenance and engineering job requests.
 
-```bash
+---
+
+## Features
+
+* LDAP Login
+* Local Admin Login (Development)
+* Draft Management
+* JR Submission Workflow
+* Sequential Approval Workflow
+* Assignment Management
+* Technician Acceptance Workflow
+* Team Member Management
+* Attachment Upload
+* Email Notification
+* CMMS Integration
+* PDF Preview
+
+---
+
+## Technology Stack
+
+Frontend
+
+* Next.js 16
+* React
+* TypeScript
+* Tailwind CSS
+
+Backend
+
+* Next.js Route Handlers
+* Node.js
+
+Database
+
+* Microsoft SQL Server
+* Prisma ORM
+* @prisma/adapter-mssql
+
+Authentication
+
+* LDAP
+* JWT Cookie Session
+
+Email
+
+* Nodemailer SMTP
+
+Storage
+
+* Local Filesystem
+
+---
+
+## Project Structure
+
+app/
+components/
+lib/
+hooks/
+services/
+validators/
+types/
+uploads/
+
+---
+
+## Environment Variables
+
+Create a .env file:
+
+DB_SERVER=
+DB_PORT=
+DB_NAME=
+DB_USER=
+DB_PASSWORD=
+
+LDAP_SERVER=
+LDAP_DOMAIN=
+
+JWT_SECRET=
+
+SMTP_HOST=
+SMTP_PORT=
+SMTP_USER=
+SMTP_PASSWORD=
+
+---
+
+## Install
+
+npm install
+
+---
+
+## Development
+
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+For LAN access:
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+npm run dev -- -H 0.0.0.0 -p 3000
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+---
 
-## Learn More
+## Build
 
-To learn more about Next.js, take a look at the following resources:
+npm run build
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+---
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Type Check
 
-## Deploy on Vercel
+npx tsc --noEmit
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+---
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## Lint
+
+npm run lint
+
+---
+
+## Documentation
+
+Project rules:
+
+* AGENTS.md
+
+Project business context:
+
+* CONTEXT.md
+
+---
+
+## Main Workflow
+
+Create Request
+→ Save Draft
+→ Submit
+→ Approval
+→ Assignment
+→ Technician
+→ Closed
+
+---
+
+## User Roles
+
+* Requester
+* Approver
+* Dispatcher
+* Technician
+* Admin
+
+---
+
+## Status System
+
+10 Draft
+
+20 Wait Approve
+
+30 Wait Assign
+
+40 Accepted
+
+90 Closed
+
+---
+
+## Security Notes
+
+* Do not expose LDAP credentials.
+* Do not expose SMTP credentials.
+* Do not expose JWT secrets.
+* Attachment access must follow JR authorization rules.
+
+---
+
+## Maintainer
+
+IT Business Solution Team

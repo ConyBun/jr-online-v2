@@ -6,15 +6,17 @@ import { useState } from "react";
 type UserAvatarProps = {
   name: string;
   username: string;
+  size?: number;
 };
 
-export default function UserAvatar({ name, username }: UserAvatarProps) {
+export default function UserAvatar({ name, username, size = 44 }: UserAvatarProps) {
   const [imageFailed, setImageFailed] = useState(false);
   const initials = getInitials(username || name);
+  const dimensionClass = size >= 56 ? "h-14 w-14 text-base" : "h-11 w-11 text-sm";
 
   if (imageFailed) {
     return (
-      <div className="h-11 w-11 rounded-full bg-[#7f1d1d] text-white flex items-center justify-center text-sm font-bold">
+      <div className={`${dimensionClass} flex shrink-0 items-center justify-center rounded-full bg-[#7f1d1d] font-bold text-white`}>
         {initials}
       </div>
     );
@@ -24,10 +26,10 @@ export default function UserAvatar({ name, username }: UserAvatarProps) {
     <Image
       src="/api/me/photo"
       alt={name || username}
-      width={44}
-      height={44}
+      width={size}
+      height={size}
       unoptimized
-      className="h-11 w-11 rounded-full object-cover bg-[#7f1d1d]"
+      className={`${dimensionClass} shrink-0 rounded-full bg-[#7f1d1d] object-cover`}
       onError={() => setImageFailed(true)}
     />
   );
