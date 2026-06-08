@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { CloseWindowButton } from "@/components/close-window-button";
 
 type EmailApprovalResultPageProps = {
   searchParams?: Promise<Record<string, string | string[] | undefined>>;
@@ -7,22 +7,23 @@ type EmailApprovalResultPageProps = {
 const resultText: Record<string, { title: string; detail: string; color: string }> = {
   approved: {
     title: "อนุมัติเรียบร้อยแล้ว",
-    detail: "ท่านได้ทำการอนุมัติเอกสารนี้เรียบร้อยแล้วหากต้องการดูเอกสาร สามารถคลิกที่ปุ่มด้านล่างเพื่อเข้าสู่ระบบและดูรายละเอียดได้",
+    detail:
+      "ระบบบันทึกผลการอนุมัติเอกสารนี้เรียบร้อยแล้ว หากต้องการดูเอกสารเพิ่มเติมสามารถเข้าสู่ระบบ JR Online ได้",
     color: "text-green-700",
   },
   revise: {
     title: "ส่งกลับแก้ไขเรียบร้อยแล้ว",
-    detail: "ระบบบันทึกเหตุผลและเปลี่ยนสถานะเอกสารแล้ว",
+    detail: "ระบบบันทึกเหตุผลและเปลี่ยนสถานะเอกสารเรียบร้อยแล้ว",
     color: "text-amber-700",
   },
   rejected: {
     title: "Reject เรียบร้อยแล้ว",
-    detail: "ระบบบันทึกเหตุผลและปิดขั้นตอนอนุมัติแล้ว",
+    detail: "ระบบบันทึกเหตุผลและปิดขั้นตอนอนุมัติเรียบร้อยแล้ว",
     color: "text-red-700",
   },
   invalid: {
-    title: "ท่านได้ทำการอนุมัติเอกสารนี้ไปแล้ว",
-    detail: "หากท่านต้องการดูเอกสาร สามารถคลิกที่ปุ่มด้านล่างเพื่อเข้าสู่ระบบและดูรายละเอียดได้",
+    title: "ลิงก์นี้ถูกใช้งานแล้วหรือไม่ถูกต้อง",
+    detail: "หากต้องการดูเอกสาร กรุณาเข้าสู่ระบบ JR Online เพื่อตรวจสอบรายการอีกครั้ง",
     color: "text-red-700",
   },
   failed: {
@@ -39,7 +40,6 @@ export default async function EmailApprovalResultPage({
   const status = getValue(params.status);
   const jrNo = getValue(params.jrNo);
   const message = getValue(params.message);
-  const returnTo = normalizeReturnTo(getValue(params.returnTo));
   const result = resultText[status] ?? resultText.failed;
 
   return (
@@ -60,20 +60,9 @@ export default async function EmailApprovalResultPage({
           </div>
         ) : null}
         <div className="mt-6 flex flex-wrap justify-center gap-3">
-          {returnTo ? (
-            <Link
-              href={returnTo}
-              className="inline-flex h-11 items-center rounded-md bg-[#7f1d1d] px-5 text-sm font-bold text-white hover:bg-[#991b1b]"
-            >
-              กลับไปรออนุมัติ
-            </Link>
-          ) : null}
-          <Link
-            href="/login"
-            className="inline-flex h-11 items-center rounded-md bg-[#111827] px-5 text-sm font-bold text-white hover:bg-black"
-          >
-            เข้า JR Online
-          </Link>
+          <CloseWindowButton className="inline-flex h-11 items-center rounded-md bg-green-600 px-8 text-sm font-bold text-white hover:bg-green-700">
+            OK
+          </CloseWindowButton>
         </div>
       </section>
     </main>
@@ -86,12 +75,4 @@ function getValue(value: string | string[] | undefined) {
   }
 
   return value ?? "";
-}
-
-function normalizeReturnTo(value: string) {
-  if (value === "/approval-jr") {
-    return value;
-  }
-
-  return "";
 }

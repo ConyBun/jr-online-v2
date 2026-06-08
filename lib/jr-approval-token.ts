@@ -33,22 +33,56 @@ export async function createApprovalTokens(input: {
     REJECTED: "",
   };
 
+  const token = randomBytes(32).toString("base64url");
+  const hash = hashToken(token);
+  const expiresAt = getTokenExpirationDate();
+  const jrReqNo = await getJrRequestNo(input.jrReqId);
+
   await prisma.$executeRaw`
-    UPDATE dbo.jr_appr_token
-    SET jr_tok_status = ${"REVOKED"}
-    WHERE jr_tok_appr_id = ${input.jrApprId}
-      AND jr_tok_status = ${"ACTIVE"}
-      AND jr_tok_used_dt IS NULL
-  `;
+    ;WITH duplicate_tokens AS (
+      SELECT
+        jr_tok_id,
+        jr_tok_status,
+        jr_tok_used_dt,
+        jr_tok_used_by,
+        ROW_NUMBER() OVER (ORDER BY jr_tok_id DESC) AS rn
+      FROM dbo.jr_appr_token
+      WHERE jr_tok_appr_id = ${input.jrApprId}
+        AND jr_tok_status = ${"ACTIVE"}
+        AND jr_tok_used_dt IS NULL
+    )
+    UPDATE duplicate_tokens
+    SET jr_tok_status = ${"REVOKED"},
+        jr_tok_used_dt = SYSDATETIME(),
+        jr_tok_used_by = ${input.createdBy}
+    WHERE rn > 1;
 
-  for (const action of APPROVAL_ACTIONS) {
-    const token = randomBytes(32).toString("base64url");
-    const hash = hashToken(token);
-    const expiresAt = getTokenExpirationDate();
+    ;WITH token_to_update AS (
+      SELECT TOP (1) *
+      FROM dbo.jr_appr_token
+      WHERE jr_tok_appr_id = ${input.jrApprId}
+        AND jr_tok_status = ${"ACTIVE"}
+        AND jr_tok_used_dt IS NULL
+      ORDER BY jr_tok_id DESC
+    )
+    UPDATE token_to_update
+    SET jr_tok_req_id = ${input.jrReqId},
+        jr_tok_req_no = ${jrReqNo},
+        jr_tok_emp_no = ${input.empNo},
+        jr_tok_action = ${"APPROVED"},
+        jr_tok_hash = ${hash},
+        jr_tok_exp_dt = ${expiresAt},
+        jr_tok_status = ${"ACTIVE"},
+        jr_tok_used_dt = NULL,
+        jr_tok_used_by = NULL,
+        jr_tok_cr_by = ${input.createdBy},
+        jr_tok_cr_dt = SYSDATETIME();
 
-    await prisma.$executeRaw`
+    IF @@ROWCOUNT = 0
+    BEGIN
       INSERT INTO dbo.jr_appr_token (
         jr_tok_req_id,
+        jr_tok_req_no,
         jr_tok_appr_id,
         jr_tok_emp_no,
         jr_tok_action,
@@ -60,17 +94,20 @@ export async function createApprovalTokens(input: {
       )
       VALUES (
         ${input.jrReqId},
+        ${jrReqNo},
         ${input.jrApprId},
         ${input.empNo},
-        ${action},
+        ${"APPROVED"},
         ${hash},
         ${expiresAt},
         ${"ACTIVE"},
         ${input.createdBy},
         SYSDATETIME()
       )
-    `;
+    END
+  `;
 
+  for (const action of APPROVAL_ACTIONS) {
     result[action] = token;
   }
 
@@ -153,6 +190,7 @@ async function ensureApprovalTokenTable() {
       CREATE TABLE dbo.jr_appr_token (
         jr_tok_id BIGINT IDENTITY(1,1) NOT NULL PRIMARY KEY,
         jr_tok_req_id BIGINT NOT NULL,
+        jr_tok_req_no NVARCHAR(50) NULL,
         jr_tok_appr_id BIGINT NOT NULL,
         jr_tok_emp_no NVARCHAR(50) NOT NULL,
         jr_tok_action NVARCHAR(20) NOT NULL,
@@ -167,6 +205,32 @@ async function ensureApprovalTokenTable() {
       )
     END
   `;
+
+  await prisma.$executeRaw`
+    IF COL_LENGTH('dbo.jr_appr_token', 'jr_tok_used_by') IS NULL
+    BEGIN
+      ALTER TABLE dbo.jr_appr_token
+      ADD jr_tok_used_by NVARCHAR(50) NULL
+    END
+  `;
+
+  await prisma.$executeRaw`
+    IF COL_LENGTH('dbo.jr_appr_token', 'jr_tok_req_no') IS NULL
+    BEGIN
+      ALTER TABLE dbo.jr_appr_token
+      ADD jr_tok_req_no NVARCHAR(50) NULL
+    END
+  `;
+}
+
+async function getJrRequestNo(jrReqId: string) {
+  const rows = await prisma.$queryRaw<Array<{ jr_req_no: string | null }>>`
+    SELECT TOP (1) jr_req_no
+    FROM dbo.jr_req
+    WHERE jr_req_id = ${jrReqId}
+  `;
+
+  return rows[0]?.jr_req_no ?? null;
 }
 
 async function isCurrentApprover(jrReqId: string, jrApprId: string) {

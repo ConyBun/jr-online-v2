@@ -1,6 +1,6 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { syncAcceptedJrToCmmsJrb } from "@/lib/cmms-jrb";
+import { syncAcceptedJrToCmmsHist } from "@/lib/cmms-jrb";
 import { acceptJrAssignment, addJrAssignmentTeamMembers } from "@/lib/jr-assignment";
 import { sendJrAssignmentAcceptedEmailFromAssignment } from "@/lib/jr-email";
 import { verifySessionToken } from "@/lib/session";
@@ -50,11 +50,11 @@ export async function POST(request: Request) {
       });
     }
 
-    await syncAcceptedJrToCmmsJrb({
+    await syncAcceptedJrToCmmsHist({
       assignmentId,
       user,
     }).catch((cmmsError) => {
-      console.error("[cmms] jrb_hist sync failed", cmmsError);
+      console.error("[cmms] hist sync failed", cmmsError);
     });
 
     await sendJrAssignmentAcceptedEmailFromAssignment({

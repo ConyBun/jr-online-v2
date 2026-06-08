@@ -24,6 +24,7 @@ export async function POST(request: Request) {
   const jrId = getString(formData, "jrId");
   const action = getApprovalAction(getString(formData, "action"));
   const remark = getString(formData, "remark");
+  const returnTo = normalizeReturnTo(getString(formData, "returnTo"));
 
   if (!jrId || !action) {
     redirect("/my-jr");
@@ -49,10 +50,24 @@ export async function POST(request: Request) {
     throw error;
   }
 
+  if (returnTo) {
+    redirect(
+      `/email-approval/result?status=${action.toLowerCase()}&returnTo=${encodeURIComponent(returnTo)}`,
+    );
+  }
+
   redirect(`/preview-jr?jrId=${encodeURIComponent(jrId)}&approval=${action.toLowerCase()}`);
 }
 
 function getString(formData: FormData, name: string) {
   const value = formData.get(name);
   return typeof value === "string" ? value.trim() : "";
+}
+
+function normalizeReturnTo(value: string) {
+  if (value === "/approval-jr") {
+    return value;
+  }
+
+  return "";
 }

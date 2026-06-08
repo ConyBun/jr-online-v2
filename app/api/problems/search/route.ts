@@ -17,7 +17,7 @@ export async function GET(request: Request) {
     return Response.json({ problems: [] }, { status: 401 });
   }
 
-  await verifySessionToken(token);
+  const user = await verifySessionToken(token);
 
   const { searchParams } = new URL(request.url);
   const query = searchParams.get("q")?.trim();
@@ -28,6 +28,7 @@ export async function GET(request: Request) {
   const offset = (page - 1) * pageSize;
   const codeLikeQuery = `${query ?? ""}%`;
   const detailLikeQuery = `%${query ?? ""}%`;
+  const plantFilter = mapProblemPlant(user.plantCode);
 
   const rows = query
     ? await prisma.$queryRaw<ProblemRow[]>`
@@ -36,8 +37,13 @@ export async function GET(request: Request) {
           pbm_detail
         FROM dbo.pbm_mstr
         WHERE
-          pbm_code LIKE ${codeLikeQuery}
-          OR pbm_detail LIKE ${detailLikeQuery}
+          (${plantFilter} IS NULL OR pbm_plant = ${plantFilter})
+          AND ISNULL(pbm_active, 1) = 1
+          AND (
+            pbm_code LIKE ${codeLikeQuery}
+            OR pbm_detail LIKE ${detailLikeQuery}
+            OR pbm_keyword LIKE ${detailLikeQuery}
+          )
         ORDER BY
           CASE WHEN pbm_code LIKE ${codeLikeQuery} THEN 0 ELSE 1 END ASC,
           pbm_code ASC,
@@ -49,13 +55,18 @@ export async function GET(request: Request) {
           pbm_code,
           pbm_detail
         FROM dbo.pbm_mstr
+        WHERE
+          (${plantFilter} IS NULL OR pbm_plant = ${plantFilter})
+          AND ISNULL(pbm_active, 1) = 1
         ORDER BY pbm_code ASC
         OFFSET ${offset} ROWS FETCH NEXT ${fetchSize} ROWS ONLY
       `;
 
   const hasNextPage = fastMode && rows.length > pageSize;
   const visibleRows = hasNextPage ? rows.slice(0, pageSize) : rows;
-  const exactTotal = fastMode ? null : await getProblemTotal(query, codeLikeQuery, detailLikeQuery);
+  const exactTotal = fastMode
+    ? null
+    : await getProblemTotal(query, codeLikeQuery, detailLikeQuery, plantFilter);
   const total = exactTotal ?? offset + visibleRows.length + (hasNextPage ? 1 : 0);
 
   return Response.json({
@@ -76,18 +87,27 @@ async function getProblemTotal(
   query: string | undefined,
   codeLikeQuery: string,
   detailLikeQuery: string,
+  plantFilter: string | null,
 ) {
   const countRows = query
     ? await prisma.$queryRaw<Array<{ total: number }>>`
         SELECT COUNT(1) AS total
         FROM dbo.pbm_mstr
         WHERE
-          pbm_code LIKE ${codeLikeQuery}
-          OR pbm_detail LIKE ${detailLikeQuery}
+          (${plantFilter} IS NULL OR pbm_plant = ${plantFilter})
+          AND ISNULL(pbm_active, 1) = 1
+          AND (
+            pbm_code LIKE ${codeLikeQuery}
+            OR pbm_detail LIKE ${detailLikeQuery}
+            OR pbm_keyword LIKE ${detailLikeQuery}
+          )
       `
     : await prisma.$queryRaw<Array<{ total: number }>>`
         SELECT COUNT(1) AS total
         FROM dbo.pbm_mstr
+        WHERE
+          (${plantFilter} IS NULL OR pbm_plant = ${plantFilter})
+          AND ISNULL(pbm_active, 1) = 1
       `;
 
   return Number(countRows[0]?.total ?? 0);
@@ -96,4 +116,19 @@ async function getProblemTotal(
 function getPositiveInt(value: string | null, fallback: number) {
   const parsed = Number(value);
   return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback;
+}
+
+function mapProblemPlant(plantCode: string | null | undefined) {
+  const normalizedPlant = plantCode?.trim().toUpperCase();
+
+  if (!normalizedPlant || normalizedPlant === "SCG") return null;
+
+  const plantMap: Record<string, string> = {
+    HK: "HK1",
+    NKIE: "NE1",
+    NK1: "NK1",
+    NK2: "NK2",
+  };
+
+  return plantMap[normalizedPlant] || normalizedPlant;
 }

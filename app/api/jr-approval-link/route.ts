@@ -55,7 +55,7 @@ export async function POST(request: Request) {
   const actionToken = tokens[action as ApprovalAction];
 
   redirect(
-    `/email-approval?token=${encodeURIComponent(actionToken)}&returnTo=${encodeURIComponent("/approval-jr")}`,
+    `/email-approval?token=${encodeURIComponent(actionToken)}&action=${encodeURIComponent(action)}&returnTo=${encodeURIComponent("/approval-jr")}`,
   );
 }
 

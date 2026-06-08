@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/db";
 import { revokeApprovalTokensForRequest } from "@/lib/jr-approval-token";
 import { sendJrRecallNotificationEmailFromRequest } from "@/lib/jr-email";
+import { ensureJrReferenceColumns } from "@/lib/jr-reference-columns";
 import { isAdminUser } from "@/lib/roles";
 import { getDefaultStatusSeq, getDefaultStatusSeqSup, JR_STATUS } from "@/lib/jr-status";
 import type { SessionUser } from "@/lib/session";
@@ -32,6 +33,7 @@ export async function recallJrForRevision({
   requestOrigin?: string;
 }) {
   const isAdmin = await isAdminUser(user);
+  await ensureJrReferenceColumns();
 
   const recalled = await prisma.$transaction(async (tx) => {
     const rows = await tx.$queryRaw<RecallableJrRow[]>`
@@ -71,6 +73,7 @@ export async function recallJrForRevision({
     await tx.$executeRaw`
       INSERT INTO dbo.jr_log (
         jr_log_req_id,
+        jr_log_req_no,
         jr_log_action,
         jr_log_from,
         jr_log_to,
@@ -80,6 +83,7 @@ export async function recallJrForRevision({
       )
       VALUES (
         ${jrId},
+        ${jr.jr_req_no},
         ${"RECALL"},
         ${"WAIT_APPROVE"},
         ${"REVISE"},

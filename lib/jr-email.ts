@@ -77,10 +77,6 @@ type JrRoleEmailRow = {
   jr_role_email: string | null;
 };
 
-type JrRecipientEmailRow = {
-  emp_email_bus: string | null;
-};
-
 type SendJrSubmittedEmailInput = {
   jrReqId: string;
   jrNo: string;
@@ -501,9 +497,8 @@ export async function sendJrAssignmentAcceptedEmailFromAssignment({
     };
   }
 
-  const [roleRecipients, relatedRecipients, attachments, approvers] = await Promise.all([
+  const [roleRecipients, attachments, approvers] = await Promise.all([
     getAssignmentRejectRoleRecipients(),
-    getAssignmentAcceptedRelatedRecipients(assignment.jr_req_id),
     getAttachments(assignment.jr_req_id),
     getAllApprovers(assignment.jr_req_id),
   ]);
@@ -512,7 +507,6 @@ export async function sendJrAssignmentAcceptedEmailFromAssignment({
       [
         assignment.requester_email?.trim(),
         ...roleRecipients.map((recipient) => recipient.jr_role_email?.trim()),
-        ...relatedRecipients.map((recipient) => recipient.emp_email_bus?.trim()),
       ].filter((email): email is string => Boolean(email)),
     ),
   );
@@ -601,7 +595,7 @@ export async function sendJrAssignmentAcceptedEmailFromAssignment({
             width: 108,
           })}
           <div style="clear: both; color: #6b7280; font-size: 12px; margin-top: 8px;">
-            This notification was sent to the requester, admin/dispatcher, and related approvers.
+            This notification was sent to the requester and admin/dispatcher.
           </div>
         </div>
       </div>
@@ -720,9 +714,9 @@ async function sendJrApprovalEmail(input: SendJrSubmittedEmailInput & { targetSe
     empNo: approver.jr_appr_emp_no || "",
     createdBy: "SYSTEM",
   });
-  const approveUrl = `${baseUrl}/email-approval?token=${encodeURIComponent(tokens.APPROVED)}`;
-  const reviseUrl = `${baseUrl}/email-approval?token=${encodeURIComponent(tokens.REVISE)}`;
-  const rejectUrl = `${baseUrl}/email-approval?token=${encodeURIComponent(tokens.REJECTED)}`;
+  const approveUrl = `${baseUrl}/email-approval?token=${encodeURIComponent(tokens.APPROVED)}&action=APPROVED`;
+  const reviseUrl = `${baseUrl}/email-approval?token=${encodeURIComponent(tokens.REVISE)}&action=REVISE`;
+  const rejectUrl = `${baseUrl}/email-approval?token=${encodeURIComponent(tokens.REJECTED)}&action=REJECTED`;
   const subject = `[JR Online] รออนุมัติ JR ${input.jrNo}`;
   const requesterName = input.requestInput.requesterName || input.requester.name;
   const createdDate = formatThaiDate(new Date());
@@ -845,20 +839,6 @@ async function getAssignmentRejectRoleRecipients() {
       AND jr_role_role IN (${ "ADMIN" }, ${ "DISPATCHER" })
       AND jr_role_email IS NOT NULL
       AND LTRIM(RTRIM(jr_role_email)) <> ''
-  `;
-}
-
-async function getAssignmentAcceptedRelatedRecipients(jrReqId: string) {
-  return await prisma.$queryRaw<JrRecipientEmailRow[]>`
-    SELECT e.emp_email_bus
-    FROM dbo.jr_appr ap
-    LEFT JOIN dbo.emp_mstr e
-      ON e.emp_person_num = ap.jr_appr_emp_no
-      OR e.emp_user_id = ap.jr_appr_emp_no
-      OR e.emp_scg_emp_id = ap.jr_appr_emp_no
-    WHERE ap.jr_appr_req_id = ${jrReqId}
-      AND e.emp_email_bus IS NOT NULL
-      AND LTRIM(RTRIM(e.emp_email_bus)) <> ''
   `;
 }
 

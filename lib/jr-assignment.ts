@@ -59,6 +59,7 @@ export async function ensureJrAssignTable() {
       CREATE TABLE dbo.jr_assign (
         jr_asg_id bigint IDENTITY(1,1) NOT NULL PRIMARY KEY,
         jr_asg_req_id bigint NOT NULL,
+        jr_asg_req_no nvarchar(50) NULL,
         jr_asg_unit nvarchar(20) NOT NULL,
         jr_asg_emp_no nvarchar(50) NOT NULL,
         jr_asg_emp_name nvarchar(255) NULL,
@@ -88,6 +89,7 @@ export async function ensureJrAssignTable() {
         jr_team_id bigint IDENTITY(1,1) NOT NULL PRIMARY KEY,
         jr_team_asg_id bigint NOT NULL,
         jr_team_req_id bigint NOT NULL,
+        jr_team_req_no nvarchar(50) NULL,
         jr_team_emp_no nvarchar(50) NOT NULL,
         jr_team_emp_name nvarchar(255) NULL,
         jr_team_dept nvarchar(255) NULL,
@@ -105,6 +107,18 @@ export async function ensureJrAssignTable() {
 
       CREATE INDEX IX_jr_assign_team_emp_status
         ON dbo.jr_assign_team (jr_team_emp_no, jr_team_status);
+    END
+
+    IF COL_LENGTH('dbo.jr_assign', 'jr_asg_req_no') IS NULL
+    BEGIN
+      ALTER TABLE dbo.jr_assign
+      ADD jr_asg_req_no nvarchar(50) NULL;
+    END
+
+    IF COL_LENGTH('dbo.jr_assign_team', 'jr_team_req_no') IS NULL
+    BEGIN
+      ALTER TABLE dbo.jr_assign_team
+      ADD jr_team_req_no nvarchar(50) NULL;
     END
   `;
 }
@@ -178,12 +192,14 @@ export async function assignJrToTechnicians(
         USING (
           SELECT
             ${input.jrId} AS jr_asg_req_id,
+            ${jr.jr_req_no} AS jr_asg_req_no,
             ${assignment.unit} AS jr_asg_unit
         ) AS source
         ON target.jr_asg_req_id = source.jr_asg_req_id
           AND target.jr_asg_unit = source.jr_asg_unit
         WHEN MATCHED THEN
           UPDATE SET
+            jr_asg_req_no = source.jr_asg_req_no,
             jr_asg_emp_no = ${assignment.empNo},
             jr_asg_emp_name = ${assignment.empName},
             jr_asg_dept = ${assignment.dept || null},
@@ -197,6 +213,7 @@ export async function assignJrToTechnicians(
         WHEN NOT MATCHED THEN
           INSERT (
             jr_asg_req_id,
+            jr_asg_req_no,
             jr_asg_unit,
             jr_asg_emp_no,
             jr_asg_emp_name,
@@ -211,6 +228,7 @@ export async function assignJrToTechnicians(
           )
           VALUES (
             ${input.jrId},
+            ${jr.jr_req_no},
             ${assignment.unit},
             ${assignment.empNo},
             ${assignment.empName},
@@ -239,6 +257,7 @@ WHERE jr_req_id = ${input.jrId}
     await tx.$executeRaw`
       INSERT INTO dbo.jr_log (
         jr_log_req_id,
+        jr_log_req_no,
         jr_log_action,
         jr_log_from,
         jr_log_to,
@@ -248,6 +267,7 @@ WHERE jr_req_id = ${input.jrId}
       )
       VALUES (
         ${input.jrId},
+        ${jr.jr_req_no},
         ${"ASSIGN"},
         ${jr.jr_req_status || JR_STATUS.WAIT_ASSIGN},
         ${JR_STATUS.WAIT_ACCEPT},
@@ -360,6 +380,7 @@ WHERE jr_req_id = ${assignment.jr_asg_req_id}
     await tx.$executeRaw`
       INSERT INTO dbo.jr_log (
         jr_log_req_id,
+        jr_log_req_no,
         jr_log_action,
         jr_log_from,
         jr_log_to,
@@ -369,6 +390,7 @@ WHERE jr_req_id = ${assignment.jr_asg_req_id}
       )
       VALUES (
         ${assignment.jr_asg_req_id},
+        ${assignment.jr_req_no},
         ${"ACCEPT_ASSIGN"},
         ${assignment.jr_req_status || JR_STATUS.WAIT_ACCEPT},
         ${totalOpen === 0 ? JR_STATUS.ACCEPTED : JR_STATUS.WAIT_ACCEPT},
@@ -462,6 +484,7 @@ WHERE jr_req_id = ${assignment.jr_asg_req_id}
     await tx.$executeRaw`
       INSERT INTO dbo.jr_log (
         jr_log_req_id,
+        jr_log_req_no,
         jr_log_action,
         jr_log_from,
         jr_log_to,
@@ -471,6 +494,7 @@ WHERE jr_req_id = ${assignment.jr_asg_req_id}
       )
       VALUES (
         ${assignment.jr_asg_req_id},
+        ${assignment.jr_req_no},
         ${"REJECT_ASSIGN"},
         ${JR_STATUS.TEC_REJECT},
         ${JR_STATUS.WAIT_ASSIGN},
@@ -589,12 +613,14 @@ export async function addJrAssignmentTeamMembers({
         USING (
           SELECT
             ${assignmentId} AS jr_team_asg_id,
+            ${assignment.jr_req_no} AS jr_team_req_no,
             ${member.empNo} AS jr_team_emp_no
         ) AS source
         ON target.jr_team_asg_id = source.jr_team_asg_id
           AND target.jr_team_emp_no = source.jr_team_emp_no
         WHEN MATCHED THEN
           UPDATE SET
+            jr_team_req_no = source.jr_team_req_no,
             jr_team_emp_name = ${member.empName},
             jr_team_dept = ${member.dept || null},
             jr_team_cc = ${member.costCenter || null},
@@ -606,6 +632,7 @@ export async function addJrAssignmentTeamMembers({
           INSERT (
             jr_team_asg_id,
             jr_team_req_id,
+            jr_team_req_no,
             jr_team_emp_no,
             jr_team_emp_name,
             jr_team_dept,
@@ -620,6 +647,7 @@ export async function addJrAssignmentTeamMembers({
           VALUES (
             ${assignmentId},
             ${assignment.jr_asg_req_id},
+            ${assignment.jr_req_no},
             ${member.empNo},
             ${member.empName},
             ${member.dept || null},
@@ -637,6 +665,7 @@ export async function addJrAssignmentTeamMembers({
     await tx.$executeRaw`
       INSERT INTO dbo.jr_log (
         jr_log_req_id,
+        jr_log_req_no,
         jr_log_action,
         jr_log_from,
         jr_log_to,
@@ -646,6 +675,7 @@ export async function addJrAssignmentTeamMembers({
       )
       VALUES (
         ${assignment.jr_asg_req_id},
+        ${assignment.jr_req_no},
         ${"ADD_TEAM"},
         ${"ACCEPTED"},
         ${"ACCEPTED"},

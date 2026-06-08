@@ -11,6 +11,8 @@ type CmmsJrbSourceRow = {
   jr_req_time: string | null;
   jr_req_mc_code: string | null;
   jr_req_com_code: string | null;
+  jr_req_work_type: string | null;
+  jr_req_pbm_code: string | null;
   jr_req_detail: string | null;
   jr_req_op_status: string | null;
   jr_asg_emp_no: string | null;
@@ -24,7 +26,7 @@ type NextIdRow = {
   nbr: number | null;
 };
 
-export async function syncAcceptedJrToCmmsJrb({
+export async function syncAcceptedJrToCmmsHist({
   assignmentId,
   user,
 }: {
@@ -42,6 +44,8 @@ export async function syncAcceptedJrToCmmsJrb({
       REPLACE(CONVERT(varchar(5), r.jr_req_cr_dt, 108), ':', '.') AS jr_req_time,
       r.jr_req_mc_code,
       r.jr_req_com_code,
+      r.jr_req_work_type,
+      r.jr_req_pbm_code,
       r.jr_req_detail,
       r.jr_req_op_status,
       a.jr_asg_emp_no
@@ -68,8 +72,6 @@ export async function syncAcceptedJrToCmmsJrb({
 
   const plant = mapCmmsPlantCode(rawPlant);
 
-  const jrbId = await getNextJrbId(plant);
-
   const memberRows = await prisma.$queryRaw<CmmsJrbMemberRow[]>`
     SELECT a.jr_asg_emp_no AS emp_no
     FROM dbo.jr_assign a
@@ -91,12 +93,141 @@ export async function syncAcceptedJrToCmmsJrb({
 
   const detail = source.jr_req_detail || "";
 
-  const problemCode = getProblemCodeFromDetail(detail);
+  const problemCode = source.jr_req_pbm_code || getProblemCodeFromDetail(detail);
 
   const actor = truncate(
     (user.username || user.id)?.toUpperCase(),
     30,
   );
+
+  if (!isBreakdownWorkType(source.jr_req_work_type)) {
+    const jrpId = await getNextJrpId(plant);
+
+    await prisma.$executeRaw`
+      MERGE [dev_cmms2025].[dbo].[jrp_hist] AS target
+      USING (
+        SELECT
+          ${jrpId} AS jrp_id,
+
+          ${truncate(source.jr_req_no, 20)} AS jrp_no,
+
+          ${truncate(mapProjectJobType(source.jr_req_work_type), 20)} AS jrp_jbt_code,
+
+          ${truncate(source.jr_req_rank, 8)} AS jrp_rank_code,
+
+          ${truncate(
+            source.jr_req_emp_no?.toUpperCase(),
+            30,
+          )} AS jrp_inform_by,
+
+          ${source.jr_req_date} AS jrp_rec_date,
+
+          ${source.jr_req_need_date} AS jrp_owner_need_date,
+
+          ${truncate(source.jr_req_mc_code, 15)} AS jrp_mc_code,
+
+          ${truncate(plant, 8)} AS jrp_plant,
+
+          ${detail || null} AS jrp_detail,
+
+          ${truncate(problemCode, 8)} AS jrp_pbm_code,
+
+          ${truncate(
+            source.jr_asg_emp_no?.toUpperCase(),
+            30,
+          )} AS jrp_eng_response_by,
+
+          ${truncate(memberText, 255)} AS jrp_eng_member,
+
+          ${source.jr_req_need_date} AS jrp_est_solve_date1,
+
+          ${source.jr_req_need_date} AS jrp_est_solve_date2,
+
+          ${"S_NEW"} AS jrp_job_status,
+
+          ${mapOperationStatus(source.jr_req_op_status)} AS jrp_oper_status,
+
+          ${actor} AS jrp_update_by
+      ) AS source
+      ON target.jrp_no = source.jrp_no
+
+      WHEN MATCHED THEN
+        UPDATE SET
+          jrp_jbt_code = source.jrp_jbt_code,
+          jrp_rank_code = source.jrp_rank_code,
+          jrp_inform_by = source.jrp_inform_by,
+          jrp_rec_date = source.jrp_rec_date,
+          jrp_owner_need_date = source.jrp_owner_need_date,
+          jrp_mc_code = source.jrp_mc_code,
+          jrp_plant = source.jrp_plant,
+          jrp_detail = source.jrp_detail,
+          jrp_pbm_code = source.jrp_pbm_code,
+          jrp_eng_response_by = source.jrp_eng_response_by,
+          jrp_eng_member = source.jrp_eng_member,
+          jrp_est_solve_date1 = source.jrp_est_solve_date1,
+          jrp_est_solve_date2 = source.jrp_est_solve_date2,
+          jrp_job_status = source.jrp_job_status,
+          jrp_oper_status = source.jrp_oper_status,
+          jrp_update_by = source.jrp_update_by,
+          jrp_update_date = SYSDATETIME()
+
+      WHEN NOT MATCHED THEN
+        INSERT (
+          jrp_id,
+          jrp_no,
+          jrp_jbt_code,
+          jrp_rank_code,
+          jrp_inform_by,
+          jrp_rec_date,
+          jrp_owner_need_date,
+          jrp_mc_code,
+          jrp_plant,
+          jrp_detail,
+          jrp_pbm_code,
+          jrp_eng_response_by,
+          jrp_eng_member,
+          jrp_est_solve_date1,
+          jrp_est_solve_date2,
+          jrp_job_status,
+          jrp_oper_status,
+          jrp_create_by,
+          jrp_create_date,
+          jrp_update_by,
+          jrp_update_date
+        )
+        VALUES (
+          source.jrp_id,
+          source.jrp_no,
+          source.jrp_jbt_code,
+          source.jrp_rank_code,
+          source.jrp_inform_by,
+          source.jrp_rec_date,
+          source.jrp_owner_need_date,
+          source.jrp_mc_code,
+          source.jrp_plant,
+          source.jrp_detail,
+          source.jrp_pbm_code,
+          source.jrp_eng_response_by,
+          source.jrp_eng_member,
+          source.jrp_est_solve_date1,
+          source.jrp_est_solve_date2,
+          source.jrp_job_status,
+          source.jrp_oper_status,
+          source.jrp_update_by,
+          SYSDATETIME(),
+          source.jrp_update_by,
+          SYSDATETIME()
+        );
+    `;
+
+    return {
+      status: "synced" as const,
+      target: "jrp_hist" as const,
+      jrpId,
+    };
+  }
+
+  const jrbId = await getNextJrbId(plant);
 
   await prisma.$executeRaw`
     MERGE [dev_cmms2025].[dbo].[jrb_hist] AS target
@@ -234,9 +365,12 @@ export async function syncAcceptedJrToCmmsJrb({
 
   return {
     status: "synced" as const,
+    target: "jrb_hist" as const,
     jrbId,
   };
 }
+
+export const syncAcceptedJrToCmmsJrb = syncAcceptedJrToCmmsHist;
 
 async function getNextJrbId(plant: string) {
   const now = new Date();
@@ -254,6 +388,29 @@ async function getNextJrbId(plant: string) {
     FROM [dev_cmms2025].[dbo].[jrb_hist]
     WHERE SUBSTRING(jrb_id, 1, 12) = ${prefix}
       AND jrb_plant = ${plant}
+  `;
+
+  const nextNumber = (rows[0]?.nbr || 0) + 1;
+
+  return `${prefix}-${String(nextNumber).padStart(5, "0")}`;
+}
+
+async function getNextJrpId(plant: string) {
+  const now = new Date();
+
+  const year = String(now.getFullYear()).slice(-2);
+
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+
+  const engym = `${year}${month}`;
+
+  const prefix = `${plant}-JRP-${engym}`;
+
+  const rows = await prisma.$queryRaw<NextIdRow[]>`
+    SELECT MAX(CAST(SUBSTRING(jrp_id, 14, 5) AS INT)) AS nbr
+    FROM [dev_cmms2025].[dbo].[jrp_hist]
+    WHERE SUBSTRING(jrp_id, 1, 12) = ${prefix}
+      AND jrp_plant = ${plant}
   `;
 
   const nextNumber = (rows[0]?.nbr || 0) + 1;
@@ -283,6 +440,14 @@ function getProblemCodeFromDetail(detail: string) {
   );
 
   return match?.[1] || "";
+}
+
+function isBreakdownWorkType(value: string | null) {
+  return value?.toLowerCase().includes("breakdown") ?? false;
+}
+
+function mapProjectJobType(value: string | null) {
+  return value || "JR";
 }
 
 function mapOperationStatus(value: string | null) {

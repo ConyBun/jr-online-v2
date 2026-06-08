@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db";
 import type { SessionUser } from "@/lib/session";
 import { moveTempAttachmentToJr } from "@/lib/attachments";
 import { isAdminUser } from "@/lib/roles";
+import { ensureJrReferenceColumns } from "@/lib/jr-reference-columns";
 import {
   ensureJrStatusInfrastructure,
   getDefaultStatusSeq,
@@ -75,6 +76,7 @@ type AttachmentNameRow = {
 
 export async function ensureJrRequestColumns() {
   await ensureJrStatusInfrastructure();
+  await ensureJrReferenceColumns();
 
   await prisma.$executeRaw`
     IF COL_LENGTH('dbo.jr_req', 'jr_req_pbm_code') IS NULL
@@ -194,6 +196,7 @@ export async function createJrRequest(input: JrRequestInput, user: SessionUser) 
         await tx.$executeRaw`
           INSERT INTO dbo.jr_appr (
             jr_appr_req_id,
+            jr_appr_req_no,
             jr_appr_seq,
             jr_appr_emp_no,
             jr_appr_name,
@@ -208,6 +211,7 @@ export async function createJrRequest(input: JrRequestInput, user: SessionUser) 
           )
           VALUES (
             ${jrReqId},
+            ${jrNo},
             ${approver.seq},
             ${approver.empNo},
             ${approver.name},
@@ -231,6 +235,7 @@ export async function createJrRequest(input: JrRequestInput, user: SessionUser) 
         await tx.$executeRaw`
           INSERT INTO dbo.jr_attach (
             jr_attach_req_id,
+            jr_attach_req_no,
             jr_attach_name,
             jr_attach_org_name,
             jr_attach_path,
@@ -241,6 +246,7 @@ export async function createJrRequest(input: JrRequestInput, user: SessionUser) 
           )
           VALUES (
             ${jrReqId},
+            ${jrNo},
             ${attachment.storedName},
             ${attachment.originalName},
             ${attachment.filePath},
@@ -255,6 +261,7 @@ export async function createJrRequest(input: JrRequestInput, user: SessionUser) 
       await tx.$executeRaw`
         INSERT INTO dbo.jr_log (
           jr_log_req_id,
+          jr_log_req_no,
           jr_log_action,
           jr_log_from,
           jr_log_to,
@@ -264,6 +271,7 @@ export async function createJrRequest(input: JrRequestInput, user: SessionUser) 
         )
         VALUES (
           ${jrReqId},
+          ${jrNo},
           ${"SUBMIT"},
           ${JR_STATUS.DRAFT},
           ${JR_STATUS.WAIT_APPROVE},
@@ -367,6 +375,7 @@ export async function submitDraftJrRequest(
       await tx.$executeRaw`
         INSERT INTO dbo.jr_appr (
           jr_appr_req_id,
+          jr_appr_req_no,
           jr_appr_seq,
           jr_appr_emp_no,
           jr_appr_name,
@@ -381,6 +390,7 @@ export async function submitDraftJrRequest(
         )
         VALUES (
           ${draft.jr_req_id},
+          ${jrNo},
           ${approver.seq},
           ${approver.empNo},
           ${approver.name},
@@ -404,6 +414,7 @@ export async function submitDraftJrRequest(
       await tx.$executeRaw`
         INSERT INTO dbo.jr_attach (
           jr_attach_req_id,
+          jr_attach_req_no,
           jr_attach_name,
           jr_attach_org_name,
           jr_attach_path,
@@ -414,6 +425,7 @@ export async function submitDraftJrRequest(
         )
         VALUES (
           ${draft.jr_req_id},
+          ${jrNo},
           ${attachment.storedName},
           ${attachment.originalName},
           ${attachment.filePath},
@@ -428,6 +440,7 @@ export async function submitDraftJrRequest(
     await tx.$executeRaw`
       INSERT INTO dbo.jr_log (
         jr_log_req_id,
+        jr_log_req_no,
         jr_log_action,
         jr_log_from,
         jr_log_to,
@@ -437,6 +450,7 @@ export async function submitDraftJrRequest(
       )
       VALUES (
         ${draft.jr_req_id},
+        ${jrNo},
         ${"SUBMIT"},
         ${JR_STATUS.DRAFT},
         ${JR_STATUS.WAIT_APPROVE},
@@ -626,6 +640,7 @@ export async function resubmitRevisedJrRequest(
       await tx.$executeRaw`
         INSERT INTO dbo.jr_appr (
           jr_appr_req_id,
+          jr_appr_req_no,
           jr_appr_seq,
           jr_appr_emp_no,
           jr_appr_name,
@@ -640,6 +655,7 @@ export async function resubmitRevisedJrRequest(
         )
         VALUES (
           ${jrId},
+          ${existing.jr_req_no},
           ${approver.seq},
           ${approver.empNo},
           ${approver.name},
@@ -663,6 +679,7 @@ export async function resubmitRevisedJrRequest(
       await tx.$executeRaw`
         INSERT INTO dbo.jr_attach (
           jr_attach_req_id,
+          jr_attach_req_no,
           jr_attach_name,
           jr_attach_org_name,
           jr_attach_path,
@@ -673,6 +690,7 @@ export async function resubmitRevisedJrRequest(
         )
         VALUES (
           ${jrId},
+          ${existing.jr_req_no},
           ${attachment.storedName},
           ${attachment.originalName},
           ${attachment.filePath},
@@ -687,6 +705,7 @@ export async function resubmitRevisedJrRequest(
     await tx.$executeRaw`
       INSERT INTO dbo.jr_log (
         jr_log_req_id,
+        jr_log_req_no,
         jr_log_action,
         jr_log_from,
         jr_log_to,
@@ -696,6 +715,7 @@ export async function resubmitRevisedJrRequest(
       )
       VALUES (
         ${jrId},
+        ${existing.jr_req_no},
         ${"RESUBMIT"},
         ${"REVISE"},
         ${"WAIT_APPROVE"},
@@ -753,9 +773,17 @@ export async function saveRevisedJrRequest(
     throw new JrRequestValidationError(["JR ไม่อยู่ในสถานะ Revise หรือไม่มีสิทธิ์แก้ไข"]);
   }
 
+  const jrRows = await prisma.$queryRaw<Array<{ jr_req_no: string | null }>>`
+    SELECT TOP (1) jr_req_no
+    FROM dbo.jr_req
+    WHERE jr_req_id = ${jrId}
+  `;
+  const jrNo = jrRows[0]?.jr_req_no ?? null;
+
   await prisma.$executeRaw`
     INSERT INTO dbo.jr_log (
       jr_log_req_id,
+      jr_log_req_no,
       jr_log_action,
       jr_log_from,
       jr_log_to,
@@ -765,6 +793,7 @@ export async function saveRevisedJrRequest(
     )
     VALUES (
       ${jrId},
+      ${jrNo},
       ${"SAVE_REVISE"},
       ${"REVISE"},
       ${"REVISE"},

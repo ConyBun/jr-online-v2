@@ -4,6 +4,7 @@ import {
   sendJrApprovalEmailFromRequest,
   sendJrRequesterDecisionEmailFromRequest,
 } from "@/lib/jr-email";
+import { ensureJrReferenceColumns } from "@/lib/jr-reference-columns";
 import { getDefaultStatusSeq, getDefaultStatusSeqSup, JR_STATUS } from "@/lib/jr-status";
 
 export type ApprovalAction = "APPROVED" | "REJECTED" | "REVISE";
@@ -75,6 +76,8 @@ export async function processJrApproval({
   allowAdminOverride?: boolean;
   bypassActorCheck?: boolean;
 }) {
+  await ensureJrReferenceColumns();
+
   const currentApprover = await getCurrentApprover(jrId);
 
   if (!currentApprover) {
@@ -166,6 +169,7 @@ async function approveCurrentStep(
     await tx.$executeRaw`
       INSERT INTO dbo.jr_log (
         jr_log_req_id,
+        jr_log_req_no,
         jr_log_action,
         jr_log_from,
         jr_log_to,
@@ -175,6 +179,7 @@ async function approveCurrentStep(
       )
       VALUES (
         ${currentApprover.jr_req_id},
+        ${currentApprover.jr_req_no},
         ${"APPROVE"},
         ${"WAIT_APPROVE"},
         ${nextSeq ? "WAIT_APPROVE" : "WAIT_ASSIGN"},
@@ -219,6 +224,7 @@ async function closeRequestWithDecision(
     await tx.$executeRaw`
       INSERT INTO dbo.jr_log (
         jr_log_req_id,
+        jr_log_req_no,
         jr_log_action,
         jr_log_from,
         jr_log_to,
@@ -228,6 +234,7 @@ async function closeRequestWithDecision(
       )
       VALUES (
         ${currentApprover.jr_req_id},
+        ${currentApprover.jr_req_no},
         ${action === "REJECTED" ? "REJECT" : "REVISE"},
         ${"WAIT_APPROVE"},
         ${action},

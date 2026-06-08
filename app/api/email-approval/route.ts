@@ -1,22 +1,24 @@
 import { redirect } from "next/navigation";
 import { getApprovalToken, markApprovalTokenUsed } from "@/lib/jr-approval-token";
-import { JrApprovalError, processJrApproval } from "@/lib/jr-approval";
+import { getApprovalAction, JrApprovalError, processJrApproval } from "@/lib/jr-approval";
 
 export const runtime = "nodejs";
 
 export async function GET(request: Request) {
   const { searchParams, origin } = new URL(request.url);
   const token = searchParams.get("token")?.trim() ?? "";
+  const action = getApprovalAction(searchParams.get("action")?.trim() ?? "");
   const tokenRow = token ? await getApprovalToken(token) : null;
+  const approvalAction = action || tokenRow?.jr_tok_action;
 
-  if (!tokenRow || tokenRow.jr_tok_action !== "APPROVED") {
+  if (!tokenRow || approvalAction !== "APPROVED") {
     redirect("/email-approval/result?status=invalid");
   }
 
   try {
     await processJrApproval({
       jrId: tokenRow.jr_tok_req_id,
-      action: tokenRow.jr_tok_action,
+      action: approvalAction,
       actorId: tokenRow.jr_tok_emp_no,
       remark: "",
       requestOrigin: origin,
@@ -38,24 +40,26 @@ export async function POST(request: Request) {
   const { origin } = new URL(request.url);
   const formData = await request.formData();
   const token = getString(formData, "token");
+  const action = getApprovalAction(getString(formData, "action"));
   const remark = getString(formData, "remark");
   const returnTo = normalizeReturnTo(getString(formData, "returnTo"));
   const tokenRow = token ? await getApprovalToken(token) : null;
+  const approvalAction = action || tokenRow?.jr_tok_action;
 
-  if (!tokenRow) {
+  if (!tokenRow || !approvalAction) {
     redirect("/email-approval/result?status=invalid");
   }
 
-  if (tokenRow.jr_tok_action !== "APPROVED" && !remark) {
+  if (approvalAction !== "APPROVED" && !remark) {
     redirect(
-      `/email-approval?token=${encodeURIComponent(token)}&error=remark${returnTo ? `&returnTo=${encodeURIComponent(returnTo)}` : ""}`,
+      `/email-approval?token=${encodeURIComponent(token)}&action=${encodeURIComponent(approvalAction)}&error=remark${returnTo ? `&returnTo=${encodeURIComponent(returnTo)}` : ""}`,
     );
   }
 
   try {
     await processJrApproval({
       jrId: tokenRow.jr_tok_req_id,
-      action: tokenRow.jr_tok_action,
+      action: approvalAction,
       actorId: tokenRow.jr_tok_emp_no,
       remark,
       requestOrigin: origin,
@@ -71,7 +75,7 @@ export async function POST(request: Request) {
   }
 
   redirect(
-    `/email-approval/result?status=${tokenRow.jr_tok_action.toLowerCase()}&jrNo=${encodeURIComponent(tokenRow.jr_req_no)}${returnTo ? `&returnTo=${encodeURIComponent(returnTo)}` : ""}`,
+    `/email-approval/result?status=${approvalAction.toLowerCase()}&jrNo=${encodeURIComponent(tokenRow.jr_req_no)}${returnTo ? `&returnTo=${encodeURIComponent(returnTo)}` : ""}`,
   );
 }
 

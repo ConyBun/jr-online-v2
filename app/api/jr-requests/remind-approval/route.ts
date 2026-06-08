@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { sendJrApprovalEmailFromRequest } from "@/lib/jr-email";
+import { ensureJrReferenceColumns } from "@/lib/jr-reference-columns";
 import { isAdminUser } from "@/lib/roles";
 import { verifySessionToken } from "@/lib/session";
 
@@ -22,6 +23,7 @@ export async function POST(request: Request) {
 
   const user = await verifySessionToken(token);
   const isAdmin = await isAdminUser(user);
+  await ensureJrReferenceColumns();
   const formData = await request.formData();
   const jrId = getString(formData, "jrId");
 
@@ -58,6 +60,7 @@ export async function POST(request: Request) {
   await prisma.$executeRaw`
     INSERT INTO dbo.jr_log (
       jr_log_req_id,
+      jr_log_req_no,
       jr_log_action,
       jr_log_from,
       jr_log_to,
@@ -67,6 +70,7 @@ export async function POST(request: Request) {
     )
     VALUES (
       ${jrId},
+      ${rows[0].jr_req_no},
       ${"REMIND_APPROVAL"},
       ${"WAIT_APPROVE"},
       ${"WAIT_APPROVE"},

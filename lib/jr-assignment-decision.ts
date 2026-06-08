@@ -102,6 +102,7 @@ export async function decideJrFromAssignment({
     await tx.$executeRaw`
       INSERT INTO dbo.jr_log (
         jr_log_req_id,
+        jr_log_req_no,
         jr_log_action,
         jr_log_from,
         jr_log_to,
@@ -111,6 +112,7 @@ export async function decideJrFromAssignment({
       )
       VALUES (
         ${jrId},
+        ${jr.jr_req_no},
         ${action === JR_STATUS.REVISE ? "DISPATCH_REVISE" : "DISPATCH_REJECT"},
         ${jr.jr_req_status || JR_STATUS.WAIT_ASSIGN},
         ${action},

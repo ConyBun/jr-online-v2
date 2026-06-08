@@ -661,6 +661,7 @@ function ApprovalActions({
       className="mr-auto w-full max-w-5xl rounded-xl border border-slate-300 bg-white shadow-2xl"
     >
       <input type="hidden" name="jrId" value={jrId} />
+      <input type="hidden" name="returnTo" value="/approval-jr" />
       <div className="grid gap-0 lg:grid-cols-[220px_1fr_310px]">
         <div className="border-b border-slate-200 bg-[#181b22] px-5 py-4 text-white lg:border-b-0 lg:border-r lg:border-slate-700">
           <div className="text-xs font-bold uppercase tracking-[0.18em] text-red-300">

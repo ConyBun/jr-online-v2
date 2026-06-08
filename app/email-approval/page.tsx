@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { getApprovalAction } from "@/lib/jr-approval";
 import { getApprovalToken } from "@/lib/jr-approval-token";
 
 type EmailApprovalPageProps = {
@@ -11,6 +12,7 @@ export default async function EmailApprovalPage({
 }: EmailApprovalPageProps) {
   const params = (await searchParams) ?? {};
   const token = getValue(params.token);
+  const action = getApprovalAction(getValue(params.action));
   const error = getValue(params.error);
   const returnTo = normalizeReturnTo(getValue(params.returnTo));
   const tokenRow = token ? await getApprovalToken(token) : null;
@@ -19,25 +21,26 @@ export default async function EmailApprovalPage({
     redirect("/email-approval/result?status=invalid");
   }
 
+  const approvalAction = action || tokenRow.jr_tok_action;
   const actionLabel =
-    tokenRow.jr_tok_action === "APPROVED"
+    approvalAction === "APPROVED"
       ? "Approve"
-      : tokenRow.jr_tok_action === "REVISE"
+      : approvalAction === "REVISE"
         ? "Revise"
         : "Reject";
   const actionThai =
-    tokenRow.jr_tok_action === "APPROVED"
+    approvalAction === "APPROVED"
       ? "อนุมัติ"
-      : tokenRow.jr_tok_action === "REVISE"
+      : approvalAction === "REVISE"
         ? "ส่งกลับแก้ไข"
         : "ไม่อนุมัติ";
   const actionClass =
-    tokenRow.jr_tok_action === "APPROVED"
+    approvalAction === "APPROVED"
       ? "bg-green-600 hover:bg-green-700"
-      : tokenRow.jr_tok_action === "REVISE"
+      : approvalAction === "REVISE"
         ? "bg-amber-500 hover:bg-amber-600"
         : "bg-[#7f1d1d] hover:bg-[#991b1b]";
-  const remarkRequired = tokenRow.jr_tok_action !== "APPROVED";
+  const remarkRequired = approvalAction !== "APPROVED";
 
   return (
     <main className="flex min-h-screen items-center justify-center bg-[#0f1115] px-6 py-10 text-[#111827]">
@@ -63,6 +66,7 @@ export default async function EmailApprovalPage({
 
         <form action="/api/email-approval" method="post" className="mt-5 space-y-4">
           <input type="hidden" name="token" value={token} />
+          <input type="hidden" name="action" value={approvalAction} />
           <input type="hidden" name="returnTo" value={returnTo} />
           <div>
             <label className="block text-sm font-bold text-[#111827]">
