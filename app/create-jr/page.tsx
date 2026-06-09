@@ -6,6 +6,7 @@ import AttachmentPicker from "@/components/attachment-picker";
 import CostElementLookup from "@/components/cost-element-lookup";
 import DateInputField from "@/components/date-input-field";
 import EmployeeRequesterLookup from "@/components/employee-requester-lookup";
+import JrSubmitReadiness from "@/components/jr-submit-readiness";
 import SubmitConfirmButton from "@/components/submit-confirm-button";
 import SuccessNoticeModal from "@/components/success-notice-modal";
 import WorkTypeApprovalRule from "@/components/work-type-approval-rule";
@@ -330,6 +331,8 @@ export default async function CreateJrPage({
                   : "Save failed: please try again."}
               </div>
             ) : null}
+
+            {isSubmitMode ? <JrSubmitReadiness /> : null}
 
             <div className="flex justify-end gap-10 pt-3">
               {isEditDraft || isEditRevise ? (

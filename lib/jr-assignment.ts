@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/db";
 import { sendJrAssignedEmail } from "@/lib/jr-email";
-import { isAdminUser } from "@/lib/roles";
+import { hasRoleUser, isAdminUser } from "@/lib/roles";
 import { JR_STATUS } from "@/lib/jr-status";
 import type { SessionUser } from "@/lib/session";
 
@@ -39,6 +39,13 @@ type JrAssignRequestRow = {
 
 type OpenAssignmentRow = {
   total_open: number;
+};
+
+type EditableJrDetailRow = {
+  jr_req_id: string;
+  jr_req_no: string;
+  jr_req_detail: string | null;
+  jr_req_status: string | null;
 };
 
 export type JrAssignmentTeamMember = {
@@ -296,6 +303,97 @@ WHERE jr_req_id = ${input.jrId}
   );
 
   return result;
+}
+
+export async function updateAssignedJrDetail(input: {
+  jrId: string;
+  detail: string;
+  user: SessionUser;
+}) {
+  const jrId = input.jrId.trim();
+  const detail = input.detail.trim();
+  const isAdmin = await isAdminUser(input.user);
+  const canDispatch = await hasRoleUser(input.user, ["DISPATCHER"]);
+
+  if (!isAdmin && !canDispatch) {
+    throw new Error("You do not have permission to edit JR detail.");
+  }
+
+  if (!jrId) {
+    throw new Error("JR id is required.");
+  }
+
+  if (!detail) {
+    throw new Error("รายละเอียดงานต้องไม่ว่าง");
+  }
+
+  if (detail.length > 4000) {
+    throw new Error("รายละเอียดงานต้องไม่เกิน 4000 ตัวอักษร");
+  }
+
+  await prisma.$transaction(async (tx) => {
+    const rows = await tx.$queryRaw<EditableJrDetailRow[]>`
+      SELECT TOP (1)
+        CONVERT(varchar(30), jr_req_id) AS jr_req_id,
+        jr_req_no,
+        jr_req_detail,
+        jr_req_status
+      FROM dbo.jr_req WITH (UPDLOCK, HOLDLOCK)
+      WHERE jr_req_id = ${jrId}
+        AND jr_req_status IN (
+          ${JR_STATUS.WAIT_ASSIGN},
+          ${JR_STATUS.WAIT_ACCEPT},
+          ${JR_STATUS.APPROVED},
+          ${JR_STATUS.ACCEPTED},
+          ${JR_STATUS.TEC_REJECT},
+          ${JR_STATUS.IN_PROGRESS}
+        )
+        AND (
+          ${isAdmin ? 1 : 0} = 1
+          OR jr_req_com_code = ${input.user.companyCode}
+        )
+    `;
+    const jr = rows[0];
+
+    if (!jr) {
+      throw new Error("JR นี้ไม่พร้อมให้แก้รายละเอียดงาน หรือไม่มีสิทธิ์เข้าถึง");
+    }
+
+    if ((jr.jr_req_detail || "").trim() === detail) {
+      return;
+    }
+
+    await tx.$executeRaw`
+      UPDATE dbo.jr_req
+      SET jr_req_detail = ${detail},
+          jr_req_upd_by = ${input.user.id},
+          jr_req_upd_dt = SYSDATETIME()
+      WHERE jr_req_id = ${jrId}
+    `;
+
+    await tx.$executeRaw`
+      INSERT INTO dbo.jr_log (
+        jr_log_req_id,
+        jr_log_req_no,
+        jr_log_action,
+        jr_log_from,
+        jr_log_to,
+        jr_log_by,
+        jr_log_dt,
+        jr_log_remark
+      )
+      VALUES (
+        ${jrId},
+        ${jr.jr_req_no},
+        ${"EDIT_DETAIL"},
+        ${jr.jr_req_status || null},
+        ${jr.jr_req_status || null},
+        ${input.user.id},
+        SYSDATETIME(),
+        ${"Dispatcher edited work detail"}
+      )
+    `;
+  });
 }
 
 export async function acceptJrAssignment(

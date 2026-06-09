@@ -1,0 +1,217 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-06-09T00:00:00+07:00",
+  "title": "Design System: JR Online",
+  "extensions": {
+    "colorMeta": {
+      "shell-black": {
+        "role": "neutral",
+        "displayName": "Shell Black",
+        "canonical": "#0f1115",
+        "tonalRamp": ["#050609", "#0f1115", "#181b22", "#272b34", "#4b5563", "#94a3b8", "#e2e8f0", "#f8fafc"]
+      },
+      "panel-ink": {
+        "role": "neutral",
+        "displayName": "Panel Ink",
+        "canonical": "#181b22",
+        "tonalRamp": ["#07080b", "#111318", "#181b22", "#242833", "#374151", "#64748b", "#cbd5e1", "#f1f5f9"]
+      },
+      "accent-maroon": {
+        "role": "primary",
+        "displayName": "Control Maroon",
+        "canonical": "#7f1d1d",
+        "tonalRamp": ["#1f0707", "#450a0a", "#7f1d1d", "#991b1b", "#b91c1c", "#ef4444", "#fecaca", "#fef2f2"]
+      },
+      "page-gray": {
+        "role": "neutral",
+        "displayName": "Page Gray",
+        "canonical": "#f4f4f5",
+        "tonalRamp": ["#18181b", "#27272a", "#52525b", "#71717a", "#a1a1aa", "#d4d4d8", "#e4e4e7", "#f4f4f5"]
+      },
+      "success": {
+        "role": "success",
+        "displayName": "Workflow Green",
+        "canonical": "#16a34a",
+        "tonalRamp": ["#052e16", "#14532d", "#166534", "#15803d", "#16a34a", "#22c55e", "#bbf7d0", "#f0fdf4"]
+      },
+      "warning": {
+        "role": "warning",
+        "displayName": "Workflow Amber",
+        "canonical": "#f59e0b",
+        "tonalRamp": ["#451a03", "#78350f", "#92400e", "#b45309", "#f59e0b", "#fbbf24", "#fde68a", "#fffbeb"]
+      },
+      "danger": {
+        "role": "danger",
+        "displayName": "Workflow Red",
+        "canonical": "#dc2626",
+        "tonalRamp": ["#450a0a", "#7f1d1d", "#991b1b", "#b91c1c", "#dc2626", "#ef4444", "#fecaca", "#fef2f2"]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "Page titles, document titles, and high-level calendar headings."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Dense operational Thai and English UI text."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Compact metadata, status chips, table heads, and form labels."
+      }
+    },
+    "shadows": [
+      {
+        "name": "surface-rest",
+        "value": "0 1px 2px rgba(15, 23, 42, 0.08)",
+        "purpose": "Quiet separation for cards on gray surfaces."
+      },
+      {
+        "name": "header-lift",
+        "value": "0 20px 25px -5px rgba(15, 23, 42, 0.22), 0 8px 10px -6px rgba(15, 23, 42, 0.18)",
+        "purpose": "Major dark headers and command panels."
+      },
+      {
+        "name": "modal-lift",
+        "value": "0 25px 50px -12px rgba(15, 23, 42, 0.35)",
+        "purpose": "Lookup dialogs, confirmation modals, and document preview panels."
+      }
+    ],
+    "motion": [
+      {
+        "name": "state-transition",
+        "value": "150ms ease-out",
+        "purpose": "Hover, focus, and selected state feedback."
+      },
+      {
+        "name": "modal-transition",
+        "value": "200ms ease-out",
+        "purpose": "Confirmation and lookup dialog appearance."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "sm",
+        "value": "640px"
+      },
+      {
+        "name": "lg",
+        "value": "1024px"
+      },
+      {
+        "name": "xl",
+        "value": "1280px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Main workflow action such as save, submit, assign, or lookup.",
+      "html": "<button class=\"ds-btn-primary\">Save document</button>",
+      "css": ".ds-btn-primary { height: 40px; border: 0; border-radius: 6px; background: #7f1d1d; color: #ffffff; padding: 0 20px; font-family: Geist, Arial, Helvetica, sans-serif; font-size: 14px; font-weight: 700; transition: background 150ms ease-out, box-shadow 150ms ease-out; box-shadow: 0 4px 6px rgba(15, 23, 42, 0.12); } .ds-btn-primary:hover { background: #991b1b; } .ds-btn-primary:focus-visible { outline: 2px solid rgba(252, 165, 165, 0.9); outline-offset: 2px; }"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Neutral command action such as view, open, back, or download.",
+      "html": "<button class=\"ds-btn-secondary\">Open JR</button>",
+      "css": ".ds-btn-secondary { height: 40px; border: 0; border-radius: 6px; background: #111827; color: #ffffff; padding: 0 20px; font-family: Geist, Arial, Helvetica, sans-serif; font-size: 14px; font-weight: 700; transition: background 150ms ease-out; } .ds-btn-secondary:hover { background: #000000; } .ds-btn-secondary:focus-visible { outline: 2px solid rgba(148, 163, 184, 0.9); outline-offset: 2px; }"
+    },
+    {
+      "name": "Text Input",
+      "kind": "input",
+      "refersTo": "input-default",
+      "description": "Standard form field for JR data entry and lookup search.",
+      "html": "<label class=\"ds-field\"><span>Cost Center</span><input class=\"ds-input\" value=\"0650-30000\" /></label>",
+      "css": ".ds-field { display: grid; gap: 6px; color: #374151; font-family: Geist, Arial, Helvetica, sans-serif; font-size: 13px; font-weight: 600; } .ds-input { height: 44px; border: 1px solid #cbd5e1; border-radius: 6px; background: #ffffff; color: #111827; padding: 0 12px; font-size: 14px; font-weight: 600; outline: none; } .ds-input:focus { border-color: #7f1d1d; } .ds-input:disabled { background: #f1f5f9; color: #64748b; }"
+    },
+    {
+      "name": "Work Card",
+      "kind": "card",
+      "refersTo": "card-default",
+      "description": "Main white task surface for forms, tables, queues, and document sections.",
+      "html": "<section class=\"ds-card\"><h3>Create Request</h3><p>Fill JR detail, attachments, approvers, and submit when ready.</p></section>",
+      "css": ".ds-card { border: 1px solid #e2e8f0; border-radius: 16px; background: #ffffff; color: #111827; padding: 24px; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08); font-family: Geist, Arial, Helvetica, sans-serif; } .ds-card h3 { margin: 0; font-size: 18px; line-height: 1.3; font-weight: 700; } .ds-card p { margin: 8px 0 0; color: #64748b; font-size: 14px; line-height: 1.5; }"
+    },
+    {
+      "name": "App Header",
+      "kind": "nav",
+      "refersTo": "app-header",
+      "description": "Dark page header carrying page title, user identity, department, and plant.",
+      "html": "<header class=\"ds-app-header\"><div><h1>JR Online</h1><p>Job Request Management</p></div><span>Plant: NKIE</span></header>",
+      "css": ".ds-app-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; border: 1px solid #e2e8f0; border-radius: 12px; background: #181b22; color: #ffffff; padding: 20px; box-shadow: 0 20px 25px -5px rgba(15, 23, 42, 0.22), 0 8px 10px -6px rgba(15, 23, 42, 0.18); font-family: Geist, Arial, Helvetica, sans-serif; } .ds-app-header h1 { margin: 0; font-size: 24px; line-height: 1.2; font-weight: 700; } .ds-app-header p { margin: 4px 0 0; color: #94a3b8; font-size: 14px; } .ds-app-header span { border: 1px solid rgba(248, 113, 113, 0.2); border-radius: 999px; background: rgba(127, 29, 29, 0.35); padding: 2px 8px; color: #fee2e2; font-size: 11px; font-weight: 700; }"
+    },
+    {
+      "name": "Status Chip",
+      "kind": "chip",
+      "refersTo": "status-chip",
+      "description": "Compact workflow state marker used in queues, preview pages, and cards.",
+      "html": "<span class=\"ds-status-chip ds-status-wait\">รออนุมัติ</span>",
+      "css": ".ds-status-chip { display: inline-flex; align-items: center; border-radius: 999px; padding: 4px 10px; font-family: Geist, Arial, Helvetica, sans-serif; font-size: 12px; font-weight: 700; line-height: 1; } .ds-status-wait { background: #fef3c7; color: #92400e; } .ds-status-ok { background: #dcfce7; color: #166534; } .ds-status-danger { background: #fee2e2; color: #991b1b; }"
+    },
+    {
+      "name": "Lookup Dialog",
+      "kind": "custom",
+      "refersTo": "lookup-dialog",
+      "description": "Search modal for employees, approvers, cost center, cost element, machines, and problem codes.",
+      "html": "<div class=\"ds-lookup\"><h3>ค้นหาผู้แจ้งงาน</h3><div class=\"ds-lookup-search\"><input value=\"phongpwi\" /><button>ค้นหา</button></div><table><thead><tr><th>รหัส</th><th>ชื่อ</th><th>แผนก</th></tr></thead><tbody><tr><td>10050198</td><td>ตัวอย่าง ผู้ใช้</td><td>IT</td></tr></tbody></table></div>",
+      "css": ".ds-lookup { border: 1px solid #334155; border-radius: 12px; background: #f4f4f5; color: #111827; padding: 20px; box-shadow: 0 25px 50px -12px rgba(15, 23, 42, 0.35); font-family: Geist, Arial, Helvetica, sans-serif; } .ds-lookup h3 { margin: 0 0 14px; color: #7f1d1d; font-size: 14px; font-weight: 700; } .ds-lookup-search { display: flex; height: 40px; } .ds-lookup-search input { flex: 1; border: 1px solid #cbd5e1; border-right: 0; border-radius: 6px 0 0 6px; padding: 0 12px; outline: none; } .ds-lookup-search input:focus { border-color: #7f1d1d; } .ds-lookup-search button { border: 0; border-radius: 0 6px 6px 0; background: #7f1d1d; color: white; padding: 0 18px; font-weight: 700; } .ds-lookup table { width: 100%; margin-top: 16px; border-collapse: collapse; background: white; font-size: 12px; } .ds-lookup th { background: #181b22; color: white; padding: 10px; } .ds-lookup td { border-top: 1px solid #e2e8f0; padding: 10px; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "Plant Workflow Control Ledger",
+    "overview": "JR Online combines three operating modes: an operations control room for visibility, a digital job ledger for document trust, and a plant workflow console for requester, approver, dispatcher, technician, and CMMS handoff. The interface should feel serious and dependable, with a dark shell framing bright work surfaces where forms, tables, and document previews stay easy to scan.",
+    "keyCharacteristics": [
+      "Dark operational shell with light task surfaces.",
+      "Maroon accent used sparingly for primary actions, active navigation, and critical affordances.",
+      "Dense but readable forms, tables, cards, calendars, and document previews.",
+      "Rounded controls stay moderate and functional.",
+      "State color supports workflow meaning, not decoration."
+    ],
+    "rules": [
+      {
+        "name": "The One Accent Rule",
+        "body": "Maroon is the action and identity accent. It must not be sprayed across inactive decoration.",
+        "section": "colors"
+      },
+      {
+        "name": "The Status Is Semantic Rule",
+        "body": "Green, amber, and red are reserved for workflow state. Do not use them as generic decoration.",
+        "section": "colors"
+      },
+      {
+        "name": "The Product Type Rule",
+        "body": "Do not use display fonts in buttons, tables, form labels, or JR values. One sans family keeps the product stable.",
+        "section": "typography"
+      },
+      {
+        "name": "The Flat Until It Matters Rule",
+        "body": "Dense tables and form fields stay mostly flat. Shadows are for page structure, dialogs, and high-risk actions.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do keep workflow state visible on every operational page.",
+      "Do use Control Maroon for primary action, active navigation, lookup buttons, and JR emphasis.",
+      "Do keep forms and document content on white or light gray surfaces.",
+      "Do make Thai labels, employee names, JR numbers, dates, and status text readable at normal office monitor distances.",
+      "Do use Lucide icons consistently for view, edit, approve, reject, revise, assign, download, and logout actions.",
+      "Do confirm risky workflow actions and show clear success feedback.",
+      "Do preserve audit confidence by showing actor, time, status, and comment where available."
+    ],
+    "donts": [
+      "Don't use marketing-site layouts, decorative hero sections, or oversized typography in operational screens.",
+      "Don't use decorative glass effects, noisy gradients, or pale low-contrast text.",
+      "Don't over-round cards beyond 16px or make all controls feel like soft novelty UI.",
+      "Don't invent new button shapes or colors per screen. Same action type, same component vocabulary.",
+      "Don't use semantic green, amber, or red unless the state actually means success, waiting, or danger.",
+      "Don't hide action meaning behind icon-only buttons unless a title, aria label, or tooltip names the action.",
+      "Don't let lookup dropdowns, dialogs, or pagination jump while the user is typing."
+    ]
+  }
+}

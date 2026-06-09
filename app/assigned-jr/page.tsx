@@ -10,6 +10,7 @@ import {
   FileText,
 } from "lucide-react";
 import AppSidebar from "@/components/app-sidebar";
+import AssignmentDetailEditor from "@/components/assignment-detail-editor";
 import AssignmentDecisionActions from "@/components/assignment-decision-actions";
 import AssignmentPanel from "@/components/assignment-panel";
 import RouteMonthPicker from "@/components/route-month-picker";
@@ -400,14 +401,10 @@ function JrPreviewCard({
 
       <AttachmentList attachments={attachments} />
 
-      <div className="mt-5 rounded-md border border-slate-200 bg-slate-50 p-4">
-        <div className="mb-1 text-sm font-semibold text-[#111827]">
-          รายละเอียดงาน
-        </div>
-        <p className="whitespace-pre-wrap text-sm leading-6 text-[#7f1d1d]">
-          {detail.jr_req_detail || "-"}
-        </p>
-      </div>
+      <AssignmentDetailEditor
+        jrId={detail.jr_req_id}
+        initialDetail={detail.jr_req_detail || ""}
+      />
     </section>
   );
 }
