@@ -233,6 +233,7 @@ export default async function PreviewJrPage({ searchParams }: PreviewJrPageProps
               width={170}
               height={60}
               className="h-18 w-auto object-contain print:h-10"
+              style={{ width: "auto" }}
               priority
             />
           </div>
