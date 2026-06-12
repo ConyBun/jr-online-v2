@@ -462,34 +462,27 @@ async function getApprovalVisibleEmpNos(
   canViewMirroredApprovals: boolean,
 ) {
   const values = [user.id, user.username].filter(isNonEmptyString);
+  const baseEmployee = await findEmployeeApprovalIdentity(values);
+
+  values.push(
+    ...[
+      baseEmployee?.emp_person_num,
+      baseEmployee?.emp_scg_emp_id,
+      baseEmployee?.emp_user_id,
+      baseEmployee?.emp_email_bus,
+    ].filter(isNonEmptyString),
+  );
 
   if (canViewMirroredApprovals && mirror.from) {
     values.push(mirror.from);
 
-    const mirrorRows = await prisma.$queryRaw<
-      Array<{
-        emp_person_num: string | null;
-        emp_scg_emp_id: string | null;
-        emp_user_id: string | null;
-      }>
-    >`
-      SELECT TOP (1)
-        emp_person_num,
-        emp_scg_emp_id,
-        emp_user_id
-      FROM dbo.emp_mstr
-      WHERE LOWER(emp_user_id) = ${mirror.from}
-         OR LOWER(emp_email_bus) = ${mirror.from}
-         OR LOWER(emp_person_num) = ${mirror.from}
-         OR LOWER(emp_scg_emp_id) = ${mirror.from}
-    `;
-
-    const mirrorEmployee = mirrorRows[0];
+    const mirrorEmployee = await findEmployeeApprovalIdentity([mirror.from]);
     values.push(
       ...[
         mirrorEmployee?.emp_person_num,
         mirrorEmployee?.emp_scg_emp_id,
         mirrorEmployee?.emp_user_id,
+        mirrorEmployee?.emp_email_bus,
       ].filter(isNonEmptyString),
     );
   }
@@ -499,6 +492,46 @@ async function getApprovalVisibleEmpNos(
   );
 
   return uniqueValues.length > 0 ? uniqueValues : ["__approval_no_match__"];
+}
+
+async function findEmployeeApprovalIdentity(values: string[]) {
+  const lookupValues = Array.from(
+    new Set(
+      values
+        .flatMap((value) => {
+          const trimmed = value.trim();
+          return [trimmed, trimmed.toUpperCase(), trimmed.toLowerCase()];
+        })
+        .filter(Boolean),
+    ),
+  );
+
+  if (lookupValues.length === 0) return null;
+
+  const rows = await prisma.$queryRaw<
+    Array<{
+      emp_person_num: string | null;
+      emp_scg_emp_id: string | null;
+      emp_user_id: string | null;
+      emp_email_bus: string | null;
+    }>
+  >`
+    SELECT TOP (1)
+      emp_person_num,
+      emp_scg_emp_id,
+      emp_user_id,
+      emp_email_bus
+    FROM dbo.emp_mstr
+    WHERE emp_user_id IN (${Prisma.join(lookupValues)})
+       OR emp_email_bus IN (${Prisma.join(lookupValues)})
+       OR emp_person_num IN (${Prisma.join(lookupValues)})
+       OR emp_scg_emp_id IN (${Prisma.join(lookupValues)})
+    ORDER BY
+      CASE WHEN emp_user_id IN (${Prisma.join(lookupValues)}) THEN 0 ELSE 1 END,
+      emp_person_num ASC
+  `;
+
+  return rows[0] ?? null;
 }
 
 function isNonEmptyString(value: unknown): value is string {

@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { addJrAssignmentTeamMembers } from "@/lib/jr-assignment";
 import { verifySessionToken } from "@/lib/session";
+import { syncJrWhoCanReadForAssignmentId } from "@/lib/jr-who-can-read";
 
 export const runtime = "nodejs";
 
@@ -50,6 +51,13 @@ export async function POST(request: Request) {
         email: member.email || "",
       })),
     });
+    await syncJrWhoCanReadForAssignmentId(assignmentId, [
+      user.id,
+      user.username,
+      user.name,
+      user.email,
+      ...members.flatMap((member) => [member.id, member.name, member.email]),
+    ]);
   } catch (error) {
     const message = error instanceof Error ? error.message : "Add team failed";
     redirect(`/technician-jr?error=${encodeURIComponent(message)}`);

@@ -4,6 +4,7 @@ import { syncAcceptedJrToCmmsHist } from "@/lib/cmms-jrb";
 import { acceptJrAssignment, addJrAssignmentTeamMembers } from "@/lib/jr-assignment";
 import { sendJrAssignmentAcceptedEmailFromAssignment } from "@/lib/jr-email";
 import { verifySessionToken } from "@/lib/session";
+import { syncJrWhoCanReadForAssignmentId } from "@/lib/jr-who-can-read";
 
 export const runtime = "nodejs";
 
@@ -49,6 +50,14 @@ export async function POST(request: Request) {
         })),
       });
     }
+
+    await syncJrWhoCanReadForAssignmentId(assignmentId, [
+      user.id,
+      user.username,
+      user.name,
+      user.email,
+      ...members.flatMap((member) => [member.id, member.name, member.email]),
+    ]);
 
     await syncAcceptedJrToCmmsHist({
       assignmentId,

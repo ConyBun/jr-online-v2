@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Building2, CheckCircle2, Clock3, Search, Send, UserRound, X } from "lucide-react";
+import { AlertTriangle, Building2, CheckCircle2, Clock3, Search, Send, UserRound, X } from "lucide-react";
 import LookupPagination from "@/components/lookup-pagination";
 import SubmitConfirmButton from "@/components/submit-confirm-button";
 
@@ -82,6 +82,9 @@ export default function AssignmentPanel({
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState("");
   const searchRequestId = useRef(0);
+  const rejectedAssignments = initialAssignments.filter(
+    (assignment) => assignment.status === "REJECTED",
+  );
   const lockedAssignments = Object.fromEntries(
     initialAssignments
       .filter((assignment) => assignment.status !== "REJECTED")
@@ -211,11 +214,37 @@ export default function AssignmentPanel({
           <h2 className="text-sm font-bold text-[#111827]">เลือกหน่วยงานผู้รับผิดชอบ</h2>
         </div>
 
+      {rejectedAssignments.length > 0 ? (
+        <div className="mb-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-950">
+          <div className="flex items-start gap-2">
+            <AlertTriangle size={18} className="mt-0.5 shrink-0 text-[#7f1d1d]" />
+            <div className="min-w-0">
+              <div className="font-extrabold text-[#7f1d1d]">
+                ช่างไม่รับงาน ต้องมอบหมายใหม่
+              </div>
+              <div className="mt-1 space-y-1 text-xs font-semibold leading-5">
+                {rejectedAssignments.map((assignment) => (
+                  <div key={`${assignment.unit}-${assignment.empNo || assignment.empName || "rejected"}`}>
+                    <span className="font-bold">{assignment.unit}</span>
+                    {assignment.empName ? `: ${assignment.empName}` : ""}
+                    <span className="text-red-800"> เหตุผล: {assignment.remark || "-"}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
       <div className="grid gap-2 lg:grid-cols-3">
         {assignmentUnits.map((unit) => {
           const checked = selectedUnits.includes(unit.code);
           const lockedStatus = lockedAssignments[unit.code];
           const isLocked = Boolean(lockedStatus);
+          const rejectedAssignment = rejectedAssignments.find(
+            (assignment) => assignment.unit === unit.code,
+          );
+          const isRejected = Boolean(rejectedAssignment);
 
           return (
             <label
@@ -223,6 +252,8 @@ export default function AssignmentPanel({
               className={`flex min-h-[74px] gap-2 rounded-lg border p-3 transition ${
                 isLocked
                   ? "cursor-not-allowed border-slate-300 bg-slate-100 text-slate-500"
+                  : isRejected
+                  ? "border-red-300 bg-red-50 text-red-950"
                   : checked
                   ? "border-[#7f1d1d] bg-red-50/60"
                   : "border-slate-200 bg-slate-50 hover:border-[#7f1d1d] hover:bg-red-50/40"
@@ -241,6 +272,12 @@ export default function AssignmentPanel({
                 <div className="text-sm font-bold text-[#111827]">{unit.code}</div>
                 <div className="text-xs font-semibold text-[#7f1d1d]">{unit.name}</div>
                 <div className="mt-0.5 line-clamp-1 text-[11px] leading-4 text-slate-500">{unit.description}</div>
+                {isRejected ? (
+                  <div className="mt-2 inline-flex items-center gap-1 rounded-full bg-red-100 px-2 py-0.5 text-[11px] font-extrabold text-[#7f1d1d]">
+                    <AlertTriangle size={12} />
+                    ช่างไม่รับงาน
+                  </div>
+                ) : null}
                 {isLocked ? (
                   <div className="mt-2 inline-flex items-center gap-1 rounded-full bg-slate-200 px-2 py-0.5 text-[11px] font-bold text-slate-600">
                     {lockedStatus === "ACCEPTED" ? (

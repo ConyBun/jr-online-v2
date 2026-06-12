@@ -43,6 +43,7 @@ export type MyJrSubmittedItem = {
   workType: string | null;
   machineCode: string | null;
   requesterName: string | null;
+  relationLabels: string[];
 };
 
 type MyJrListsProps = {
@@ -102,6 +103,7 @@ export default function MyJrLists({
             jr.workType,
             jr.machineCode,
             jr.requesterName,
+            ...jr.relationLabels,
           ],
           normalizedKeyword,
         ),
@@ -228,7 +230,7 @@ export default function MyJrLists({
       <CollapsibleSection
         icon={<FileText size={16} />}
         eyebrow="เกี่ยวข้องกับฉัน"
-        title="เอกสาร JR ที่ส่งเข้าระบบแล้ว"
+        title="เอกสาร JR ที่เกี่ยวข้องกับคุณ"
         count={filteredSubmitted.length}
         open={submittedOpen}
         onToggle={() => setSubmittedOpen((current) => !current)}
@@ -418,18 +420,19 @@ function DraftTable({
 function SubmittedTable({ submitted }: { submitted: MyJrSubmittedItem[] }) {
   return (
     <div className="overflow-hidden rounded-xl border border-slate-200">
-      <div className="grid grid-cols-[170px_1fr_150px_150px_130px_170px] bg-[#181b22] px-4 py-3 text-xs font-bold text-white">
+      <div className="grid grid-cols-[170px_1fr_150px_150px_170px_130px_120px] bg-[#181b22] px-4 py-3 text-xs font-bold text-white">
         <div>JR No.</div>
         <div>รายการ</div>
-        <div>วันที่สร้าง</div>
+        <div>อัปเดตล่าสุด</div>
         <div>ผู้แจ้ง</div>
+        <div>เกี่ยวข้องในฐานะ</div>
         <div className="text-center">Status</div>
         <div className="text-center">จัดการ</div>
       </div>
       {submitted.map((jr) => (
         <article
           key={jr.id}
-          className="grid grid-cols-[170px_1fr_150px_150px_130px_170px] items-center border-t border-slate-200 px-4 py-3 text-sm"
+          className="grid grid-cols-[170px_1fr_150px_150px_170px_130px_120px] items-center border-t border-slate-200 px-4 py-3 text-sm"
         >
           <div className="font-bold text-[#111827]">{jr.jrNo}</div>
           <div className="min-w-0">
@@ -441,6 +444,20 @@ function SubmittedTable({ submitted }: { submitted: MyJrSubmittedItem[] }) {
           <div className="text-xs text-slate-500">{jr.createdAt}</div>
           <div className="truncate text-xs text-slate-600">
             {jr.requesterName || "-"}
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {jr.relationLabels.length > 0 ? (
+              jr.relationLabels.map((label) => (
+                <span
+                  key={label}
+                  className="rounded-full border border-red-100 bg-red-50 px-2 py-0.5 text-[11px] font-bold text-[#7f1d1d]"
+                >
+                  {label}
+                </span>
+              ))
+            ) : (
+              <span className="text-xs text-slate-400">-</span>
+            )}
           </div>
           <div className="text-center">
             <span
@@ -510,15 +527,29 @@ function normalizeSearch(value: string) {
 
 function getStatusClass(color: string | null) {
   switch (color) {
+    case "gray":
+    case "slate":
+      return "bg-slate-200 text-slate-800";
+    case "zinc":
+      return "bg-zinc-200 text-zinc-800";
     case "green":
       return "bg-green-100 text-green-800";
+    case "emerald":
+      return "bg-emerald-100 text-emerald-800";
+    case "teal":
+      return "bg-teal-100 text-teal-800";
     case "red":
       return "bg-red-100 text-red-800";
+    case "rose":
+      return "bg-rose-100 text-rose-800";
     case "blue":
       return "bg-blue-100 text-blue-800";
     case "amber":
-    case "yellow":
       return "bg-amber-100 text-amber-800";
+    case "orange":
+      return "bg-orange-100 text-orange-800";
+    case "yellow":
+      return "bg-yellow-100 text-yellow-800";
     case "purple":
       return "bg-purple-100 text-purple-800";
     default:

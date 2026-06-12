@@ -3,6 +3,7 @@ import { sendJrAssignedEmail } from "@/lib/jr-email";
 import { hasRoleUser, isAdminUser } from "@/lib/roles";
 import { JR_STATUS } from "@/lib/jr-status";
 import type { SessionUser } from "@/lib/session";
+import { ensureJrWhoCanReadColumn, syncJrWhoCanReadUsers } from "@/lib/jr-who-can-read";
 
 export type AssignmentUnitCode = "M" | "UT" | "ENG";
 
@@ -163,6 +164,7 @@ export async function assignJrToTechnicians(
   requestOrigin?: string,
 ) {
   await ensureJrAssignTable();
+  await ensureJrWhoCanReadColumn();
 
   if (input.assignments.length === 0) {
     throw new Error("กรุณาเลือกหน่วยงานและพนักงานรับผิดชอบอย่างน้อย 1 รายการ");
@@ -260,6 +262,16 @@ SET jr_req_status = ${JR_STATUS.WAIT_ACCEPT},
     jr_req_upd_dt = SYSDATETIME()
 WHERE jr_req_id = ${input.jrId}
     `;
+
+    await syncJrWhoCanReadUsers(tx, input.jrId, [
+      user.username,
+      user.id,
+      user.name,
+      user.email,
+      ...input.assignments.map((assignment) => assignment.empName),
+      ...input.assignments.map((assignment) => assignment.empNo),
+      ...input.assignments.map((assignment) => assignment.email),
+    ]);
 
     await tx.$executeRaw`
       INSERT INTO dbo.jr_log (
@@ -363,6 +375,8 @@ export async function updateAssignedJrDetail(input: {
       return;
     }
 
+    const oldDetail = (jr.jr_req_detail || "").trim() || "-";
+
     await tx.$executeRaw`
       UPDATE dbo.jr_req
       SET jr_req_detail = ${detail},
@@ -390,7 +404,7 @@ export async function updateAssignedJrDetail(input: {
         ${jr.jr_req_status || null},
         ${input.user.id},
         SYSDATETIME(),
-        ${"Dispatcher edited work detail"}
+        ${`แก้รายละเอียดงาน\n\nก่อนแก้:\n${oldDetail}\n\nหลังแก้:\n${detail}`}
       )
     `;
   });
@@ -401,6 +415,7 @@ export async function acceptJrAssignment(
   user: SessionUser,
 ) {
   await ensureJrAssignTable();
+  await ensureJrWhoCanReadColumn();
   const isAdmin = await isAdminUser(user);
 
   return await prisma.$transaction(async (tx) => {
@@ -410,6 +425,7 @@ export async function acceptJrAssignment(
         jr_asg_req_id: string;
         jr_asg_unit: string;
         jr_asg_emp_no: string | null;
+        jr_asg_emp_name: string | null;
         jr_asg_status: string | null;
         jr_req_no: string;
         jr_req_status: string | null;
@@ -420,6 +436,7 @@ export async function acceptJrAssignment(
         CONVERT(varchar(30), a.jr_asg_req_id) AS jr_asg_req_id,
         a.jr_asg_unit,
         a.jr_asg_emp_no,
+        a.jr_asg_emp_name,
         a.jr_asg_status,
         r.jr_req_no,
         r.jr_req_status
@@ -474,6 +491,15 @@ SET jr_req_status = ${JR_STATUS.ACCEPTED},
 WHERE jr_req_id = ${assignment.jr_asg_req_id}
       `;
     }
+
+    await syncJrWhoCanReadUsers(tx, assignment.jr_asg_req_id, [
+      user.username,
+      user.id,
+      user.name,
+      user.email,
+      assignment.jr_asg_emp_no,
+      assignment.jr_asg_emp_name,
+    ]);
 
     await tx.$executeRaw`
       INSERT INTO dbo.jr_log (
@@ -579,6 +605,9 @@ SET jr_req_status = ${JR_STATUS.WAIT_ASSIGN},
     jr_req_upd_dt = SYSDATETIME()
 WHERE jr_req_id = ${assignment.jr_asg_req_id}
     `;
+
+    await syncJrWhoCanReadUsers(tx, assignment.jr_asg_req_id);
+
     await tx.$executeRaw`
       INSERT INTO dbo.jr_log (
         jr_log_req_id,
@@ -654,6 +683,7 @@ export async function addJrAssignmentTeamMembers({
   user: SessionUser;
 }) {
   await ensureJrAssignTable();
+  await ensureJrWhoCanReadColumn();
   const shouldRequireTeamMember = false;
   const isAdmin = await isAdminUser(user);
 
@@ -759,6 +789,12 @@ export async function addJrAssignmentTeamMembers({
           );
       `;
     }
+
+    await syncJrWhoCanReadUsers(tx, assignment.jr_asg_req_id, [
+      ...members.map((member) => member.empNo),
+      ...members.map((member) => member.empName),
+      ...members.map((member) => member.email),
+    ]);
 
     await tx.$executeRaw`
       INSERT INTO dbo.jr_log (

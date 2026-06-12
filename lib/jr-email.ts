@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db";
 import { createApprovalTokens } from "@/lib/jr-approval-token";
+import { createAssignmentToken } from "@/lib/jr-assignment-token";
 import { getAppBaseUrl, sendMail } from "@/lib/mail";
 import { ensureJrRoleTable } from "@/lib/roles";
 import type { JrRequestInput } from "@/lib/jr-request";
@@ -71,6 +72,13 @@ type JrAssignmentRejectEmailRow = JrEmailRequestRow & {
   jr_asg_email: string | null;
   jr_asg_remark: string | null;
   requester_email: string | null;
+};
+
+type JrAssignmentMailTokenRow = {
+  jr_asg_id: string;
+  jr_asg_req_id: string;
+  jr_asg_req_no: string | null;
+  jr_asg_emp_no: string | null;
 };
 
 type JrRoleEmailRow = {
@@ -282,6 +290,22 @@ export async function sendJrAssignedEmail({
 
   const baseUrl = getAppBaseUrl(requestOrigin);
   const viewUrl = `${baseUrl}/preview-jr?jrId=${encodeURIComponent(jrReqId)}`;
+  const assignment = await getAssignmentForMailToken(jrReqId, unit, email);
+  const assignmentToken = assignment?.jr_asg_emp_no
+    ? await createAssignmentToken({
+        assignmentId: assignment.jr_asg_id,
+        jrReqId: assignment.jr_asg_req_id,
+        jrReqNo: assignment.jr_asg_req_no || jrNo,
+        empNo: assignment.jr_asg_emp_no,
+        createdBy: "SYSTEM",
+      })
+    : "";
+  const acceptUrl = assignmentToken
+    ? `${baseUrl}/email-assignment?token=${encodeURIComponent(assignmentToken)}&action=ACCEPT`
+    : "";
+  const rejectUrl = assignmentToken
+    ? `${baseUrl}/email-assignment?token=${encodeURIComponent(assignmentToken)}&action=REJECT`
+    : "";
   const subject = `[JR Online] มอบหมายงาน ${unit} / JR ${jrNo}`;
   const text = [
     `JR No.: ${jrNo}`,
@@ -291,8 +315,10 @@ export async function sendJrAssignedEmail({
     `Work type: ${request.jr_req_work_type || "-"}`,
     `Machine: ${request.jr_req_mc_code || "-"}`,
     `Detail: ${request.jr_req_detail || "-"}`,
+    acceptUrl ? `Accept job: ${acceptUrl}` : "",
+    rejectUrl ? `Reject job: ${rejectUrl}` : "",
     `View JR: ${viewUrl}`,
-  ].join("\n");
+  ].filter(Boolean).join("\n");
   const html = `
     <div style="font-family: Tahoma, Arial, sans-serif; color: #111827; line-height: 1.45;">
       <div style="max-width: 640px; border: 1px solid #d1d5db; border-radius: 10px; overflow: hidden; background: #ffffff;">
@@ -307,9 +333,29 @@ export async function sendJrAssignedEmail({
           ${decisionInfoLine("ประเภทงาน", request.jr_req_work_type || "-")}
           ${decisionInfoLine("รหัสเครื่องจักร", request.jr_req_mc_code || "-")}
           ${decisionInfoLine("รายละเอียด", request.jr_req_detail || "-")}
-          <a href="${escapeHtml(viewUrl)}" style="display: inline-block; margin-top: 12px; background: #7f1d1d; color: #ffffff; padding: 10px 16px; border-radius: 6px; text-decoration: none; font-weight: 800;">
-            เปิดดู JR
-          </a>
+          <div style="margin-top: 18px; border-top: 1px solid #e5e7eb; padding-top: 14px;">
+            ${acceptUrl ? emailButton({
+              href: acceptUrl,
+              label: "Accept Job",
+              color: "#16a34a",
+              width: 112,
+            }) : ""}
+            ${rejectUrl ? emailButton({
+              href: rejectUrl,
+              label: "Reject Job",
+              color: "#7f1d1d",
+              width: 112,
+            }) : ""}
+            ${emailButton({
+              href: viewUrl,
+              label: "Open JR",
+              color: "#111827",
+              width: 108,
+            })}
+            <div style="clear: both; color: #6b7280; font-size: 12px; margin-top: 8px;">
+              Please confirm this assigned job. Once accepted, the JR will be recorded to CMMS.
+            </div>
+          </div>
         </div>
       </div>
     </div>
@@ -321,6 +367,31 @@ export async function sendJrAssignedEmail({
     text,
     html,
   });
+}
+
+async function getAssignmentForMailToken(
+  jrReqId: string,
+  unit: string,
+  technicianEmail: string,
+) {
+  const rows = await prisma.$queryRaw<JrAssignmentMailTokenRow[]>`
+    SELECT TOP (1)
+      CONVERT(varchar(30), jr_asg_id) AS jr_asg_id,
+      CONVERT(varchar(30), jr_asg_req_id) AS jr_asg_req_id,
+      jr_asg_req_no,
+      jr_asg_emp_no
+    FROM dbo.jr_assign
+    WHERE jr_asg_req_id = ${jrReqId}
+      AND jr_asg_unit = ${unit}
+      AND jr_asg_status = ${"ASSIGNED"}
+      AND (
+        jr_asg_email = ${technicianEmail}
+        OR ${technicianEmail} = ${""}
+      )
+    ORDER BY jr_asg_id DESC
+  `;
+
+  return rows[0] ?? null;
 }
 
 export async function sendJrAssignmentRejectedEmailFromAssignment({

@@ -11,6 +11,8 @@ type RecallableJrRow = {
   jr_req_no: string;
   jr_req_status: string | null;
   jr_req_emp_no: string | null;
+  jr_req_cr_by: string | null;
+  jr_req_upd_by: string | null;
 };
 
 export class JrRecallError extends Error {
@@ -41,7 +43,9 @@ export async function recallJrForRevision({
         CONVERT(varchar(30), jr_req_id) AS jr_req_id,
         jr_req_no,
         jr_req_status,
-        jr_req_emp_no
+        jr_req_emp_no,
+        jr_req_cr_by,
+        jr_req_upd_by
       FROM dbo.jr_req WITH (UPDLOCK, HOLDLOCK)
       WHERE jr_req_id = ${jrId}
     `;
@@ -51,8 +55,10 @@ export async function recallJrForRevision({
       throw new JrRecallError("JR was not found", "NOT_FOUND");
     }
 
-    if (jr.jr_req_emp_no !== user.id && !isAdmin) {
-      throw new JrRecallError("Only requester or admin can recall this JR", "FORBIDDEN");
+    const canRecall = canUserRecall(jr, user);
+
+    if (!canRecall && !isAdmin) {
+      throw new JrRecallError("Only requester, creator, or admin can recall this JR", "FORBIDDEN");
     }
 
     if (jr.jr_req_status !== "WAIT_APPROVE") {
@@ -107,4 +113,15 @@ export async function recallJrForRevision({
   });
 
   return recalled;
+}
+
+function canUserRecall(jr: RecallableJrRow, user: SessionUser) {
+  const userValues = [user.id, user.username]
+    .map((value) => value?.trim().toLowerCase())
+    .filter((value): value is string => Boolean(value));
+  const ownerValues = [jr.jr_req_emp_no, jr.jr_req_cr_by, jr.jr_req_upd_by]
+    .map((value) => value?.trim().toLowerCase())
+    .filter((value): value is string => Boolean(value));
+
+  return userValues.some((userValue) => ownerValues.includes(userValue));
 }

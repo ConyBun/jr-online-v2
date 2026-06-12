@@ -15,7 +15,6 @@ import {
 import { isAdminUser } from "@/lib/roles";
 import {
   canAlwaysViewApprovalQueue,
-  hasCompletedApprovalForViewer,
   hasPendingApprovalForViewer,
 } from "@/lib/jr-approval";
 
@@ -54,17 +53,12 @@ export default async function AppSidebar({ active }: AppSidebarProps) {
   const token = cookieStore.get("session")?.value;
   const user = token ? await verifySessionToken(token).catch(() => null) : null;
   const isAdmin = await isAdminUser(user);
-  const [hasPendingApproval, hasCompletedApproval] = user
-    ? await Promise.all([
-        hasPendingApprovalForViewer(user),
-        hasCompletedApprovalForViewer(user),
-      ])
-    : [false, false];
+  const hasPendingApproval = user ? await hasPendingApprovalForViewer(user) : false;
   const canViewApproval = Boolean(user && canAlwaysViewApprovalQueue(user));
   const visibleMenuItems = menuItems.filter(
     (item) =>
       (item.key !== "admin" || isAdmin) &&
-      (item.key !== "approval" || hasPendingApproval || hasCompletedApproval || canViewApproval),
+      (item.key !== "approval" || hasPendingApproval || canViewApproval),
   );
 
   return (

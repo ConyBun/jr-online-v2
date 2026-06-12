@@ -194,9 +194,9 @@ export default function TechnicianTeamPanel({
 
       {members.length > 0 ? (
         <div className="space-y-2">
-          {members.map((member) => (
+          {members.map((member, index) => (
             <div
-              key={member.id}
+              key={getMemberKey(member, index)}
               className="grid gap-2 rounded-md border border-slate-200 bg-white px-3 py-2 text-sm sm:grid-cols-[1fr_120px_40px] sm:items-center"
             >
               <div className="min-w-0">
@@ -248,7 +248,7 @@ export default function TechnicianTeamPanel({
               {submitConfirmLabel}
             </SubmitConfirmButton>
           </form>
-          {footerActions}
+          {footerActions ? <div className="contents">{footerActions}</div> : null}
         </div>
       ) : null}
 
@@ -267,6 +267,15 @@ export default function TechnicianTeamPanel({
         />
       ) : null}
     </section>
+  );
+}
+
+function getMemberKey(member: TeamMember, index: number) {
+  return (
+    member.teamId ||
+    member.rowKey ||
+    [member.id, member.username, member.email, index].filter(Boolean).join("-") ||
+    `member-${index}`
   );
 }
 

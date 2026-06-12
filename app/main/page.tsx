@@ -689,15 +689,29 @@ function formatThaiDate(dateKey: string) {
 
 function getStatusClass(color: string | null) {
   switch (color) {
+    case "gray":
+    case "slate":
+      return "bg-slate-200 text-slate-800";
+    case "zinc":
+      return "bg-zinc-200 text-zinc-800";
     case "green":
       return "bg-green-100 text-green-800";
+    case "emerald":
+      return "bg-emerald-100 text-emerald-800";
+    case "teal":
+      return "bg-teal-100 text-teal-800";
     case "red":
       return "bg-red-100 text-red-800";
+    case "rose":
+      return "bg-rose-100 text-rose-800";
     case "blue":
       return "bg-blue-100 text-blue-800";
     case "amber":
-    case "yellow":
       return "bg-amber-100 text-amber-800";
+    case "orange":
+      return "bg-orange-100 text-orange-800";
+    case "yellow":
+      return "bg-yellow-100 text-yellow-800";
     case "purple":
       return "bg-purple-100 text-purple-800";
     default:
@@ -707,15 +721,29 @@ function getStatusClass(color: string | null) {
 
 function getEventClass(color: string | null) {
   switch (color) {
+    case "gray":
+    case "slate":
+      return "border-slate-200 bg-slate-50 text-slate-900";
+    case "zinc":
+      return "border-zinc-200 bg-zinc-50 text-zinc-900";
     case "green":
       return "border-green-200 bg-green-50 text-green-900";
+    case "emerald":
+      return "border-emerald-200 bg-emerald-50 text-emerald-900";
+    case "teal":
+      return "border-teal-200 bg-teal-50 text-teal-900";
     case "red":
       return "border-red-200 bg-red-50 text-red-900";
+    case "rose":
+      return "border-rose-200 bg-rose-50 text-rose-900";
     case "blue":
       return "border-blue-200 bg-blue-50 text-blue-900";
     case "amber":
-    case "yellow":
       return "border-amber-200 bg-amber-50 text-amber-900";
+    case "orange":
+      return "border-orange-200 bg-orange-50 text-orange-900";
+    case "yellow":
+      return "border-yellow-200 bg-yellow-50 text-yellow-900";
     case "purple":
       return "border-purple-200 bg-purple-50 text-purple-900";
     default:

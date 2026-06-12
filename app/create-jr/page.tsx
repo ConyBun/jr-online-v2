@@ -183,8 +183,8 @@ export default async function CreateJrPage({
               alt="SCG Decor"
               width={180}
               height={64}
-              className="h-16 w-auto object-contain"
-              style={{ width: "auto" }}
+              className="object-contain"
+              style={{ width: "180px", height: "auto" }}
             />
           </div>
         </div>
@@ -347,7 +347,7 @@ export default async function CreateJrPage({
                   message="ต้องการ Save ข้อมูลที่แก้ไขไว้ก่อน โดยยังไม่ Submit ใช่หรือไม่?"
                   confirmLabel="Save"
                   icon={null}
-                  className="flex h-9 w-24 items-center justify-center rounded-md bg-[#111827] text-xs font-semibold text-white shadow-md hover:bg-black"
+                  className="flex h-9 w-24 items-center justify-center rounded-md bg-[#7f1d1d] text-xs font-semibold text-white shadow-md hover:bg-[#991b1b]"
                 >
                   SAVE
                 </SubmitConfirmButton>
@@ -357,6 +357,8 @@ export default async function CreateJrPage({
                   title="ยืนยันการ Submit"
                   message="ต้องการ Submit JR และส่งเมลไปหาผู้อนุมัติเลยหรือไม่?"
                   confirmLabel="Submit"
+                  className="flex h-9 w-28 items-center justify-center gap-2 rounded-md bg-[#16a34a] text-xs font-semibold text-white shadow-md hover:bg-[#15803d]"
+                  validateJrBeforeConfirm
                 />
               ) : (
                 <SubmitConfirmButton

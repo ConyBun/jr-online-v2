@@ -158,6 +158,8 @@ export default async function PreviewJrPage({ searchParams }: PreviewJrPageProps
         cmmsBudget: "",
         status: "DRAFT",
         statusName: "Draft",
+        creatorId: user.id,
+        updaterId: user.id,
         preparedBy: `${user.id} / ${user.name}`,
         preparedAt: "",
         attachments: [],
@@ -184,7 +186,12 @@ export default async function PreviewJrPage({ searchParams }: PreviewJrPageProps
   const canRequesterManageApproval =
     Boolean(jrId) &&
     submitted?.data.status === "WAIT_APPROVE" &&
-    (submitted.data.requesterId === user.id || isAdmin);
+    (canCurrentUserManageSubmittedJr(
+      user,
+      submitted.data.requesterId,
+      submitted.data.creatorId,
+      submitted.data.updaterId,
+    ) || isAdmin);
 
   return (
     <main className="min-h-screen bg-[#0f1115] px-10 py-8 text-[#111827] print:bg-white print:px-0 print:py-0">
@@ -232,8 +239,8 @@ export default async function PreviewJrPage({ searchParams }: PreviewJrPageProps
               alt="SCG Decor"
               width={170}
               height={60}
-              className="h-18 w-auto object-contain print:h-10"
-              style={{ width: "auto" }}
+              className="object-contain print:w-[120px]"
+              style={{ width: "170px", height: "auto" }}
               priority
             />
           </div>
@@ -560,6 +567,8 @@ async function getSubmittedJr(jrId: string, user: SessionUser, isAdmin: boolean)
       cmmsBudget: jr.jrb_cmms_budget || "",
       status: jr.jr_req_status || "",
       statusName: jr.jr_status_name || jr.jr_req_status || "",
+      creatorId: jr.jr_req_cr_by || "",
+      updaterId: jr.jr_req_upd_by || "",
       preparedBy: `${jr.jr_req_emp_display || jr.jr_req_emp_no || "-"} ${jr.jr_req_emp_name || ""}`.trim(),
       preparedAt: jr.jr_req_cr_dt || "",
       approverRows: approvers,
@@ -1258,6 +1267,22 @@ function getValue(value: string | string[] | undefined) {
   }
 
   return value ?? "";
+}
+
+function canCurrentUserManageSubmittedJr(
+  user: SessionUser,
+  requesterId: string,
+  creatorId: string,
+  updaterId: string,
+) {
+  const userValues = [user.id, user.username]
+    .map((value) => value?.trim().toLowerCase())
+    .filter((value): value is string => Boolean(value));
+  const allowedValues = [requesterId, creatorId, updaterId]
+    .map((value) => value?.trim().toLowerCase())
+    .filter((value): value is string => Boolean(value));
+
+  return userValues.some((value) => allowedValues.includes(value));
 }
 
 function getPreviewNextPath(params: Record<string, string | string[] | undefined>) {

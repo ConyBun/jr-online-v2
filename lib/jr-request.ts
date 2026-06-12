@@ -10,6 +10,7 @@ import {
   getDefaultStatusSeqSup,
   JR_STATUS,
 } from "@/lib/jr-status";
+import { addJrWhoCanReadUsers, ensureJrWhoCanReadColumn } from "@/lib/jr-who-can-read";
 
 export type JrRequestInput = {
   requesterId: string;
@@ -77,6 +78,7 @@ type AttachmentNameRow = {
 export async function ensureJrRequestColumns() {
   await ensureJrStatusInfrastructure();
   await ensureJrReferenceColumns();
+  await ensureJrWhoCanReadColumn();
 
   await prisma.$executeRaw`
     IF COL_LENGTH('dbo.jr_req', 'jr_req_pbm_code') IS NULL
@@ -190,6 +192,15 @@ export async function createJrRequest(input: JrRequestInput, user: SessionUser) 
     const jrReqId = insertedRows[0]?.jr_req_id;
 
     if (jrReqId) {
+      await addJrWhoCanReadUsers(tx, jrReqId, [
+        input.requesterId,
+        input.requesterName,
+        user.username,
+        user.id,
+        user.name,
+        user.email,
+      ]);
+
       const approvers = parseApprovers(input.approvers);
 
       for (const approver of approvers) {
@@ -368,6 +379,15 @@ export async function submitDraftJrRequest(
           jr_req_upd_dt = SYSDATETIME()
       WHERE jr_req_id = ${draft.jr_req_id}
     `;
+
+    await addJrWhoCanReadUsers(tx, draft.jr_req_id, [
+      input.requesterId,
+      input.requesterName,
+      user.username,
+      user.id,
+      user.name,
+      user.email,
+    ]);
 
     const approvers = parseApprovers(input.approvers);
 
@@ -623,6 +643,15 @@ export async function resubmitRevisedJrRequest(
           jr_req_upd_dt = SYSDATETIME()
       WHERE jr_req_id = ${jrId}
     `;
+
+    await addJrWhoCanReadUsers(tx, jrId, [
+      input.requesterId,
+      input.requesterName,
+      user.username,
+      user.id,
+      user.name,
+      user.email,
+    ]);
 
     await tx.$executeRaw`
       DELETE FROM dbo.jr_appr_token

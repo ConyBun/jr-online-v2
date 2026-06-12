@@ -50,6 +50,10 @@ type JrListRow = {
   jr_req_work_type: string | null;
   jr_req_mc_code: string | null;
   jr_req_emp_name: string | null;
+  is_requester: number;
+  is_approver: number;
+  is_technician: number;
+  is_team: number;
 };
 
 export default async function MyJrPage({ searchParams }: MyJrPageProps) {
@@ -97,6 +101,7 @@ export default async function MyJrPage({ searchParams }: MyJrPageProps) {
       workType: jr.jr_req_work_type,
       machineCode: jr.jr_req_mc_code,
       requesterName: jr.jr_req_emp_name,
+      relationLabels: getRelationLabels(jr, isAdmin),
     }));
   const saved = getValue(params.saved) === "1";
   const deleted = getValue(params.deleted) === "1";
@@ -232,22 +237,45 @@ async function getJrRows(
   startDate: string,
   endDate: string,
 ) {
+  const normalizedIdentityValues = getNormalizedIdentityValues(identityValues);
+
   return await prisma.$queryRaw<JrListRow[]>`
     SELECT
       CONVERT(varchar(30), r.jr_req_id) AS jr_req_id,
       r.jr_req_no,
-      CONVERT(varchar(16), r.jr_req_cr_dt, 120) AS jr_req_date,
+      CONVERT(varchar(16), r.jr_req_upd_dt, 120) AS jr_req_date,
       r.jr_req_status,
       COALESCE(s.jr_status_name, r.jr_req_status) AS jr_status_name,
       s.jr_status_color,
       r.jr_req_work_type,
       r.jr_req_mc_code,
-      r.jr_req_emp_name
+      r.jr_req_emp_name,
+      CASE WHEN r.jr_req_emp_no IN (${Prisma.join(identityValues)}) THEN 1 ELSE 0 END AS is_requester,
+      CASE WHEN EXISTS (
+        SELECT 1
+        FROM dbo.jr_appr ap_role
+        WHERE ap_role.jr_appr_req_id = r.jr_req_id
+          AND ap_role.jr_appr_emp_no IN (${Prisma.join(identityValues)})
+      ) THEN 1 ELSE 0 END AS is_approver,
+      CASE WHEN EXISTS (
+        SELECT 1
+        FROM dbo.jr_assign a_role
+        WHERE a_role.jr_asg_req_id = r.jr_req_id
+          AND a_role.jr_asg_emp_no IN (${Prisma.join(identityValues)})
+          AND a_role.jr_asg_status IN (${"ASSIGNED"}, ${"ACCEPTED"})
+      ) THEN 1 ELSE 0 END AS is_technician,
+      CASE WHEN EXISTS (
+        SELECT 1
+        FROM dbo.jr_assign_team t_role
+        WHERE t_role.jr_team_req_id = r.jr_req_id
+          AND t_role.jr_team_emp_no IN (${Prisma.join(identityValues)})
+          AND t_role.jr_team_status = ${"ACTIVE"}
+      ) THEN 1 ELSE 0 END AS is_team
     FROM dbo.jr_req r
     LEFT JOIN dbo.jr_status s
       ON s.jr_status_code = r.jr_req_status
-    WHERE r.jr_req_cr_dt >= ${startDate}
-      AND r.jr_req_cr_dt < ${endDate}
+    WHERE r.jr_req_upd_dt >= ${startDate}
+      AND r.jr_req_upd_dt < ${endDate}
       AND r.jr_req_status <> ${"DRAFT"}
       AND (
         ${isAdmin ? 1 : 0} = 1
@@ -258,9 +286,40 @@ async function getJrRows(
           WHERE ap.jr_appr_req_id = r.jr_req_id
             AND ap.jr_appr_emp_no IN (${Prisma.join(identityValues)})
         )
+        OR EXISTS (
+          SELECT 1
+          FROM dbo.jr_assign a
+          WHERE a.jr_asg_req_id = r.jr_req_id
+            AND a.jr_asg_emp_no IN (${Prisma.join(identityValues)})
+            AND a.jr_asg_status IN (${"ASSIGNED"}, ${"ACCEPTED"})
+        )
+        OR EXISTS (
+          SELECT 1
+          FROM dbo.jr_assign_team t
+          WHERE t.jr_team_req_id = r.jr_req_id
+            AND t.jr_team_emp_no IN (${Prisma.join(identityValues)})
+            AND t.jr_team_status = ${"ACTIVE"}
+        )
+        OR EXISTS (
+          SELECT 1
+          FROM STRING_SPLIT(COALESCE(r.jr_req_whoCanRead, ''), ',') reader
+          WHERE UPPER(LTRIM(RTRIM(reader.value))) IN (${Prisma.join(normalizedIdentityValues)})
+        )
       )
-    ORDER BY r.jr_req_cr_dt DESC, r.jr_req_id DESC
+    ORDER BY r.jr_req_upd_dt DESC, r.jr_req_id DESC
   `;
+}
+
+function getRelationLabels(row: JrListRow, isAdmin: boolean) {
+  const labels: string[] = [];
+
+  if (row.is_requester === 1) labels.push("ผู้สร้าง");
+  if (row.is_approver === 1) labels.push("ผู้อนุมัติ");
+  if (row.is_technician === 1) labels.push("ช่างรับงาน");
+  if (row.is_team === 1) labels.push("ทีมช่าง");
+  if (isAdmin && labels.length === 0) labels.push("Admin");
+
+  return labels;
 }
 
 async function getUserIdentityValues(user: SessionUser) {
@@ -316,6 +375,18 @@ async function getUserIdentityValues(user: SessionUser) {
         .map((value) => value.trim()),
     ),
   );
+}
+
+function getNormalizedIdentityValues(values: string[]) {
+  const normalizedValues = values
+    .filter(isNonEmptyString)
+    .flatMap((value) => {
+      const trimmed = value.trim();
+
+      return [trimmed, trimmed.toUpperCase(), trimmed.toLowerCase()];
+    });
+
+  return Array.from(new Set(normalizedValues)).filter(isNonEmptyString);
 }
 
 function isNonEmptyString(value: unknown): value is string {

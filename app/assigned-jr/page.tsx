@@ -8,6 +8,7 @@ import {
   Download,
   Eye,
   FileText,
+  XCircle,
 } from "lucide-react";
 import AppSidebar from "@/components/app-sidebar";
 import AssignmentDetailEditor from "@/components/assignment-detail-editor";
@@ -38,6 +39,8 @@ type JrAssignListRow = {
   jr_req_mc_code: string | null;
   jr_req_emp_name: string | null;
   jr_req_cr_dt: string;
+  rejected_units: string | null;
+  rejected_remark: string | null;
 };
 
 type JrAssignDetailRow = JrAssignListRow & {
@@ -322,6 +325,7 @@ function JrQueueItem({
   showAll: boolean;
 }) {
   const statusView = getAssignmentStatusView(row.jr_req_status, row.jr_status_name);
+  const hasRejectedTechnician = Boolean(row.rejected_units);
 
   return (
     <Link
@@ -329,10 +333,27 @@ function JrQueueItem({
       className={[
         "block rounded-lg border p-3 text-sm transition",
         row.jr_req_id === activeJrId
-          ? "border-[#7f1d1d] bg-red-50"
+          ? hasRejectedTechnician
+            ? "border-red-400 bg-red-50"
+            : "border-[#7f1d1d] bg-red-50"
+          : hasRejectedTechnician
+          ? "border-red-200 bg-red-50/80 hover:border-red-400 hover:bg-red-50"
           : "border-slate-200 bg-slate-50 hover:border-[#7f1d1d]/50 hover:bg-white",
       ].join(" ")}
     >
+      {hasRejectedTechnician ? (
+        <div className="mb-2 flex items-start gap-2 rounded-md border border-red-200 bg-white/80 px-2 py-1.5 text-[11px] font-bold text-[#7f1d1d]">
+          <XCircle size={14} className="mt-0.5 shrink-0" />
+          <span className="min-w-0">
+            ช่างไม่รับงาน {row.rejected_units}
+            {row.rejected_remark ? (
+              <span className="block truncate text-red-800">
+                เหตุผล: {row.rejected_remark}
+              </span>
+            ) : null}
+          </span>
+        </div>
+      ) : null}
       <div className="font-bold text-[#111827]">{row.jr_req_no}</div>
       <div className="mt-1 truncate text-xs text-slate-500">
         {row.jr_req_work_type || "-"}
@@ -742,10 +763,26 @@ async function getAssignableJrRows(
       r.jr_req_work_type,
       r.jr_req_mc_code,
       r.jr_req_emp_name,
-      CONVERT(varchar(16), r.jr_req_cr_dt, 120) AS jr_req_cr_dt
+      CONVERT(varchar(16), r.jr_req_cr_dt, 120) AS jr_req_cr_dt,
+      reject_info.rejected_units,
+      reject_info.rejected_remark
     FROM dbo.jr_req r
     LEFT JOIN dbo.jr_status s
       ON s.jr_status_code = r.jr_req_status
+    OUTER APPLY (
+      SELECT
+        STRING_AGG(a.jr_asg_unit, ', ') AS rejected_units,
+        (
+          SELECT TOP (1) recent.jr_asg_remark
+          FROM dbo.jr_assign recent
+          WHERE recent.jr_asg_req_id = r.jr_req_id
+            AND recent.jr_asg_status = ${"REJECTED"}
+          ORDER BY recent.jr_asg_upd_dt DESC, recent.jr_asg_id DESC
+        ) AS rejected_remark
+      FROM dbo.jr_assign a
+      WHERE a.jr_asg_req_id = r.jr_req_id
+        AND a.jr_asg_status = ${"REJECTED"}
+    ) reject_info
     WHERE (
       (
         ${queueMode === "open" ? 1 : 0} = 1

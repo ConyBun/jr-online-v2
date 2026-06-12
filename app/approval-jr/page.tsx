@@ -7,11 +7,13 @@ import SubmitConfirmButton from "@/components/submit-confirm-button";
 import UserAvatar from "@/components/user-avatar";
 import {
   canAlwaysViewApprovalQueue,
+  type CompletedApprovalRow,
   getCompletedApprovalsForViewer,
   getPendingApprovalsForViewer,
+  type PendingApprovalRow,
 } from "@/lib/jr-approval";
 import { verifySessionToken } from "@/lib/session";
-import { CheckCircle2, Eye, RotateCcw, Stamp, XCircle } from "lucide-react";
+import { CheckCircle2, Eye, RotateCcw, Search, Stamp, XCircle } from "lucide-react";
 
 type ApprovalJrPageProps = {
   searchParams?: Promise<Record<string, string | string[] | undefined>>;
@@ -32,6 +34,7 @@ export default async function ApprovalJrPage({ searchParams }: ApprovalJrPagePro
   const activeView: ApprovalView = getValue(params.view) === "done" ? "done" : "pending";
   const page = getPositiveInt(getValue(params.page), 1);
   const month = normalizeMonth(getValue(params.month));
+  const query = getValue(params.q).trim();
   const monthRange = getMonthRange(month);
   const [approvals, completedApprovals] = await Promise.all([
     getPendingApprovalsForViewer(user, monthRange),
@@ -42,10 +45,17 @@ export default async function ApprovalJrPage({ searchParams }: ApprovalJrPagePro
   if (approvals.length === 0 && completedApprovals.length === 0 && !canViewApproval) {
     redirect("/main");
   }
-  const visibleCount = activeView === "pending" ? approvals.length : completedApprovals.length;
-  const pendingPageInfo = paginate(approvals, activeView === "pending" ? page : 1, PAGE_SIZE);
+  const filteredApprovals = filterApprovalRows(approvals, query);
+  const filteredCompletedApprovals = filterApprovalRows(completedApprovals, query);
+  const visibleCount =
+    activeView === "pending" ? filteredApprovals.length : filteredCompletedApprovals.length;
+  const pendingPageInfo = paginate(
+    filteredApprovals,
+    activeView === "pending" ? page : 1,
+    PAGE_SIZE,
+  );
   const donePageInfo = paginate(
-    completedApprovals,
+    filteredCompletedApprovals,
     activeView === "done" ? page : 1,
     PAGE_SIZE,
   );
@@ -106,27 +116,58 @@ export default async function ApprovalJrPage({ searchParams }: ApprovalJrPagePro
               <RouteMonthPicker
                 basePath="/approval-jr"
                 month={month}
-                preserve={{ view: activeView === "done" ? "done" : undefined }}
+                preserve={{ view: activeView === "done" ? "done" : undefined, q: query || undefined }}
               />
               <div className="flex rounded-full border border-slate-200 bg-slate-50 p-1">
                 <ApprovalTab
-                  href={getApprovalPageHref("pending", 1, month)}
+                  href={getApprovalPageHref("pending", 1, month, query)}
                   active={activeView === "pending"}
                   label="รออนุมัติ"
-                  count={approvals.length}
+                  count={filteredApprovals.length}
                 />
                 <ApprovalTab
-                  href={getApprovalPageHref("done", 1, month)}
+                  href={getApprovalPageHref("done", 1, month, query)}
                   active={activeView === "done"}
                   label="ดำเนินการแล้ว"
-                  count={completedApprovals.length}
+                  count={filteredCompletedApprovals.length}
                 />
               </div>
             </div>
           </div>
 
+          <form action="/approval-jr" className="mb-5 grid gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3 md:grid-cols-[1fr_auto]">
+            <input type="hidden" name="month" value={month} />
+            {activeView === "done" ? <input type="hidden" name="view" value="done" /> : null}
+            <label className="block">
+              <span className="mb-1 block text-xs font-bold text-slate-500">ค้นหาเอกสาร</span>
+              <div className="flex h-10">
+                <input
+                  name="q"
+                  defaultValue={query}
+                  placeholder="ค้นหา JR No., ชื่อผู้แจ้ง, แผนก, ประเภทงาน, รหัสเครื่องจักร..."
+                  className="min-w-0 flex-1 rounded-l-md border border-r-0 border-slate-300 bg-white px-3 text-sm font-semibold text-[#111827] outline-none focus:border-[#7f1d1d]"
+                />
+                <button
+                  type="submit"
+                  className="flex w-12 items-center justify-center rounded-r-md bg-[#7f1d1d] text-white hover:bg-[#991b1b]"
+                  aria-label="ค้นหา"
+                >
+                  <Search size={18} />
+                </button>
+              </div>
+            </label>
+            {query ? (
+              <Link
+                href={getApprovalPageHref(activeView, 1, month)}
+                className="flex h-10 items-center justify-center self-end rounded-md border border-slate-300 bg-white px-4 text-sm font-bold text-slate-700 hover:bg-slate-100"
+              >
+                ล้างคำค้น
+              </Link>
+            ) : null}
+          </form>
+
           <div className="overflow-hidden rounded-xl border border-slate-200">
-            <div className="grid grid-cols-[150px_150px_1fr_130px_90px_190px] bg-[#181b22] px-4 py-3 text-xs font-bold text-white">
+            <div className="grid grid-cols-[150px_145px_1fr_130px_90px_270px] bg-[#181b22] px-4 py-3 text-xs font-bold text-white">
               <div>JR No.</div>
               <div>วันที่สร้าง</div>
               <div>ผู้แจ้งงาน</div>
@@ -135,11 +176,11 @@ export default async function ApprovalJrPage({ searchParams }: ApprovalJrPagePro
               <div className="text-center">Action</div>
             </div>
 
-            {activeView === "pending" && approvals.length > 0 ? (
+            {activeView === "pending" && filteredApprovals.length > 0 ? (
               pendingPageInfo.items.map((approval) => (
                 <article
                   key={`${approval.jr_req_id}-${approval.jr_appr_seq}`}
-                  className="grid grid-cols-[150px_150px_1fr_130px_90px_190px] items-center border-t border-slate-200 px-4 py-3 text-sm"
+                  className="grid grid-cols-[150px_145px_1fr_130px_90px_270px] items-center border-t border-slate-200 px-4 py-3 text-sm"
                 >
                   <div className="font-bold text-[#7f1d1d]">{approval.jr_req_no}</div>
                   <div className="font-semibold text-slate-600">{approval.jr_req_date}</div>
@@ -159,53 +200,56 @@ export default async function ApprovalJrPage({ searchParams }: ApprovalJrPagePro
                       Step {approval.jr_appr_seq}
                     </span>
                   </div>
-                  <div className="flex justify-center gap-1.5">
+                  <div className="flex flex-col gap-2">
                     <Link
                       href={`/preview-jr?jrId=${encodeURIComponent(approval.jr_req_id)}`}
-                      className="flex h-9 w-9 items-center justify-center rounded-md bg-[#7f1d1d] text-white shadow-sm hover:bg-[#991b1b]"
+                      className="flex h-8 w-full items-center justify-center gap-1 rounded-md border border-slate-300 bg-slate-50 px-2.5 text-xs font-bold text-[#111827] shadow-sm hover:bg-white"
                       title="ดูเอกสาร"
                       aria-label="ดูเอกสาร"
                     >
                       <Eye size={14} />
+                      View
                     </Link>
-                    <ApprovalTokenButton
-                      jrId={approval.jr_req_id}
-                      action="APPROVED"
-                      label="Approve"
-                      title="ยืนยันการอนุมัติ"
-                      buttonTitle="อนุมัติ"
-                      message="ต้องการเปิดหน้า Approve เพื่อกรอกความคิดเห็นก่อนยืนยันอนุมัติใช่หรือไม่?"
-                      icon={<CheckCircle2 size={14} />}
-                      className="flex h-9 w-9 items-center justify-center rounded-md bg-green-600 text-white shadow-sm hover:bg-green-700"
-                    />
-                    <ApprovalTokenButton
-                      jrId={approval.jr_req_id}
-                      action="REVISE"
-                      label="Revise"
-                      title="ยืนยันการส่งกลับแก้ไข"
-                      buttonTitle="ส่งกลับแก้ไข"
-                      message="ต้องการเปิดหน้า Revise เพื่อกรอกเหตุผลส่งกลับแก้ไขใช่หรือไม่?"
-                      icon={<RotateCcw size={14} />}
-                      className="flex h-9 w-9 items-center justify-center rounded-md bg-amber-500 text-white shadow-sm hover:bg-amber-600"
-                    />
-                    <ApprovalTokenButton
-                      jrId={approval.jr_req_id}
-                      action="REJECTED"
-                      label="Reject"
-                      title="ยืนยันการไม่อนุมัติ"
-                      buttonTitle="ไม่อนุมัติ"
-                      message="ต้องการเปิดหน้า Reject เพื่อกรอกเหตุผลไม่อนุมัติใช่หรือไม่?"
-                      icon={<XCircle size={14} />}
-                      className="flex h-9 w-9 items-center justify-center rounded-md bg-[#111827] text-white shadow-sm hover:bg-black"
-                    />
+                    <div className="grid grid-cols-3 gap-1.5">
+                      <ApprovalTokenButton
+                        jrId={approval.jr_req_id}
+                        action="APPROVED"
+                        label="Approve"
+                        title="ยืนยันการอนุมัติ"
+                        buttonTitle="อนุมัติ"
+                        message="ต้องการเปิดหน้า Approve เพื่อกรอกความคิดเห็นก่อนยืนยันอนุมัติใช่หรือไม่?"
+                        icon={<CheckCircle2 size={14} />}
+                        className="flex h-8 w-full min-w-0 items-center justify-center gap-1 rounded-md bg-green-600 px-1.5 text-[11px] font-bold text-white shadow-sm hover:bg-green-700"
+                      />
+                      <ApprovalTokenButton
+                        jrId={approval.jr_req_id}
+                        action="REVISE"
+                        label="Revise"
+                        title="ยืนยันการส่งกลับแก้ไข"
+                        buttonTitle="ส่งกลับแก้ไข"
+                        message="ต้องการเปิดหน้า Revise เพื่อกรอกเหตุผลส่งกลับแก้ไขใช่หรือไม่?"
+                        icon={<RotateCcw size={14} />}
+                        className="flex h-8 w-full min-w-0 items-center justify-center gap-1 rounded-md bg-amber-500 px-1.5 text-[11px] font-bold text-white shadow-sm hover:bg-amber-600"
+                      />
+                      <ApprovalTokenButton
+                        jrId={approval.jr_req_id}
+                        action="REJECTED"
+                        label="Reject"
+                        title="ยืนยันการไม่อนุมัติ"
+                        buttonTitle="ไม่อนุมัติ"
+                        message="ต้องการเปิดหน้า Reject เพื่อกรอกเหตุผลไม่อนุมัติใช่หรือไม่?"
+                        icon={<XCircle size={14} />}
+                        className="flex h-8 w-full min-w-0 items-center justify-center gap-1 rounded-md bg-[#111827] px-1.5 text-[11px] font-bold text-white shadow-sm hover:bg-black"
+                      />
+                    </div>
                   </div>
                 </article>
               ))
-            ) : activeView === "done" && completedApprovals.length > 0 ? (
+            ) : activeView === "done" && filteredCompletedApprovals.length > 0 ? (
               donePageInfo.items.map((approval) => (
                 <article
                   key={`${approval.jr_req_id}-${approval.jr_appr_seq}-${approval.jr_appr_status}`}
-                  className="grid grid-cols-[150px_150px_1fr_130px_90px_190px] items-center border-t border-slate-200 px-4 py-3 text-sm"
+                  className="grid grid-cols-[150px_145px_1fr_130px_90px_270px] items-center border-t border-slate-200 px-4 py-3 text-sm"
                 >
                   <div className="font-bold text-[#7f1d1d]">{approval.jr_req_no}</div>
                   <div className="font-semibold text-slate-600">
@@ -249,6 +293,7 @@ export default async function ApprovalJrPage({ searchParams }: ApprovalJrPagePro
           <ApprovalPager
             activeView={activeView}
             month={month}
+            query={query}
             page={activeView === "pending" ? pendingPageInfo.page : donePageInfo.page}
             totalPages={
               activeView === "pending" ? pendingPageInfo.totalPages : donePageInfo.totalPages
@@ -296,12 +341,14 @@ function ApprovalTab({
 function ApprovalPager({
   activeView,
   month,
+  query,
   page,
   totalPages,
   total,
 }: {
   activeView: ApprovalView;
   month: string;
+  query: string;
   page: number;
   totalPages: number;
   total: number;
@@ -318,13 +365,13 @@ function ApprovalPager({
       </span>
       <div className="flex shrink-0 flex-nowrap items-center gap-1 whitespace-nowrap">
         <ApprovalPageLink
-          href={getApprovalPageHref(activeView, 1, month)}
+          href={getApprovalPageHref(activeView, 1, month, query)}
           disabled={page <= 1}
         >
           {"<<"}
         </ApprovalPageLink>
         <ApprovalPageLink
-          href={getApprovalPageHref(activeView, page - 1, month)}
+          href={getApprovalPageHref(activeView, page - 1, month, query)}
           disabled={page <= 1}
         >
           {"<"}
@@ -337,7 +384,7 @@ function ApprovalPager({
           ) : (
             <ApprovalPageLink
               key={item}
-              href={getApprovalPageHref(activeView, item, month)}
+              href={getApprovalPageHref(activeView, item, month, query)}
               active={item === page}
             >
               {item}
@@ -345,13 +392,13 @@ function ApprovalPager({
           ),
         )}
         <ApprovalPageLink
-          href={getApprovalPageHref(activeView, page + 1, month)}
+          href={getApprovalPageHref(activeView, page + 1, month, query)}
           disabled={page >= safeTotalPages}
         >
           {">"}
         </ApprovalPageLink>
         <ApprovalPageLink
-          href={getApprovalPageHref(activeView, safeTotalPages, month)}
+          href={getApprovalPageHref(activeView, safeTotalPages, month, query)}
           disabled={page >= safeTotalPages}
         >
           {">>"}
@@ -426,7 +473,7 @@ function ApprovalTokenButton({
         className={className}
         buttonTitle={buttonTitle}
       >
-        <span className="sr-only">{label}</span>
+        <span>{label}</span>
       </SubmitConfirmButton>
     </form>
   );
@@ -523,7 +570,7 @@ function paginate<T>(items: T[], requestedPage: number, pageSize: number) {
   };
 }
 
-function getApprovalPageHref(activeView: ApprovalView, page: number, month: string) {
+function getApprovalPageHref(activeView: ApprovalView, page: number, month: string, query = "") {
   const params = new URLSearchParams();
 
   if (activeView === "done") {
@@ -532,8 +579,42 @@ function getApprovalPageHref(activeView: ApprovalView, page: number, month: stri
 
   params.set("month", month);
   params.set("page", page.toString());
+  if (query.trim()) {
+    params.set("q", query.trim());
+  }
 
   return `/approval-jr?${params.toString()}`;
+}
+
+function filterApprovalRows<T extends PendingApprovalRow | CompletedApprovalRow>(
+  rows: T[],
+  query: string,
+) {
+  const keyword = normalizeSearch(query);
+
+  if (!keyword) return rows;
+
+  return rows.filter((row) =>
+    [
+      row.jr_req_no,
+      row.jr_req_date,
+      row.jr_req_emp_no,
+      row.jr_req_emp_name,
+      row.jr_req_dept,
+      row.jr_req_work_type,
+      row.jr_req_mc_code,
+      row.jr_status_name,
+      "jr_appr_status" in row ? row.jr_appr_status : "",
+      "jr_appr_remark" in row ? row.jr_appr_remark : "",
+      "jr_appr_dt" in row ? row.jr_appr_dt : "",
+      `step ${row.jr_appr_seq}`,
+      `ขั้น ${row.jr_appr_seq}`,
+    ].some((value) => normalizeSearch(value ?? "").includes(keyword)),
+  );
+}
+
+function normalizeSearch(value: string) {
+  return value.trim().toLocaleLowerCase("th-TH");
 }
 
 function getVisiblePages(page: number, totalPages: number) {
