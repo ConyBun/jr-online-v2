@@ -148,7 +148,7 @@ export default async function CreateJrPage({
     <main className="flex min-h-screen bg-[#0f1115] text-[13px] text-[#111827]">
       <SuccessNoticeModal
         open={saved || recalled}
-        title={recalled ? "ดึง JR กลับมาแก้ไขแล้ว" : "Save เรียบร้อยแล้ว"}
+        title={recalled ? "ดึง JR กลับมาแก้ไขแล้ว" : "บันทึกเรียบร้อยแล้ว"}
         message={
           recalled
             ? "ระบบดึง JR กลับมาเป็นสถานะ Revise แล้ว และแจ้งเมลผู้เกี่ยวข้องเรียบร้อย กรุณาแก้ไขเอกสารแล้ว Submit ใหม่อีกครั้ง"
@@ -320,15 +320,15 @@ export default async function CreateJrPage({
             {saved ? (
               <div className="flex items-center gap-2 rounded-md border border-green-200 bg-green-50 px-4 py-2 text-xs font-semibold text-green-800">
                 <CheckCircle2 size={16} />
-                Save การแก้ไข JR เรียบร้อยแล้ว
+                บันทึกการแก้ไข JR เรียบร้อยแล้ว
               </div>
             ) : null}
 
             {saveError ? (
               <div className="rounded-md border border-red-200 bg-red-50 px-4 py-2 text-xs font-semibold text-red-800">
                 {saveError === "invalid_draft"
-                  ? "Save failed: draft data is invalid or too large."
-                  : "Save failed: please try again."}
+                  ? "บันทึกไม่สำเร็จ: ข้อมูล Draft ไม่ถูกต้องหรือมีขนาดใหญ่เกินไป"
+                  : "บันทึกไม่สำเร็จ: กรุณาลองใหม่อีกครั้ง"}
               </div>
             ) : null}
 
@@ -343,13 +343,13 @@ export default async function CreateJrPage({
                       : "/api/jr-drafts/save-edit"
                   }
                   formNoValidate
-                  title="ยืนยันการ Save"
-                  message="ต้องการ Save ข้อมูลที่แก้ไขไว้ก่อน โดยยังไม่ Submit ใช่หรือไม่?"
-                  confirmLabel="Save"
+                  title="ยืนยันการบันทึก"
+                  message="ต้องการบันทึกข้อมูลที่แก้ไขไว้ก่อน โดยยังไม่ Submit ใช่หรือไม่?"
+                  confirmLabel="บันทึก"
                   icon={null}
                   className="flex h-9 w-24 items-center justify-center rounded-md bg-[#7f1d1d] text-xs font-semibold text-white shadow-md hover:bg-[#991b1b]"
                 >
-                  SAVE
+                  บันทึก
                 </SubmitConfirmButton>
               ) : null}
               {isSubmitMode ? (
@@ -363,13 +363,13 @@ export default async function CreateJrPage({
               ) : (
                 <SubmitConfirmButton
                   formNoValidate
-                  title="ยืนยันการ Save"
-                  message="ต้องการ Save เป็น Draft เพื่อบันทึกไว้ก่อนใช่หรือไม่?"
-                  confirmLabel="Save"
+                  title="ยืนยันการบันทึก"
+                  message="ต้องการบันทึกเป็น Draft เพื่อเก็บไว้ก่อนใช่หรือไม่?"
+                  confirmLabel="บันทึก"
                   icon={<Download size={18} className="text-black" />}
                   className="flex h-9 w-24 items-center justify-center gap-3 rounded-md bg-[#7f1d1d] text-xs font-semibold text-white shadow-md hover:bg-[#991b1b]"
                 >
-                  SAVE
+                  บันทึก
                 </SubmitConfirmButton>
               )}
               <Link

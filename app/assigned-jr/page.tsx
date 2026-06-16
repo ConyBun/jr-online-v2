@@ -18,7 +18,7 @@ import RouteMonthPicker from "@/components/route-month-picker";
 import UserAvatar from "@/components/user-avatar";
 import { prisma } from "@/lib/db";
 import { ensureJrAssignTable, getJrAssignments } from "@/lib/jr-assignment";
-import { isAdminUser } from "@/lib/roles";
+import { getActiveRoleCodesForUser, getCenterTeamCodeFromRoles, isAdminUser } from "@/lib/roles";
 import { verifySessionToken, type SessionUser } from "@/lib/session";
 
 type AssignedJrPageProps = {
@@ -79,6 +79,8 @@ export default async function AssignedJrPage({
 
   const user = await verifySessionToken(token);
   const isAdmin = await isAdminUser(user);
+  const userRoleCodes = await getActiveRoleCodesForUser(user);
+  const defaultAssignmentTeam = getCenterTeamCodeFromRoles(userRoleCodes, user.plantCode);
   const params = (await searchParams) ?? {};
   const selectedJrId = getValue(params.jrId);
   const assigned = getValue(params.assigned) === "1";
@@ -109,6 +111,14 @@ export default async function AssignedJrPage({
   const approvers = detailData?.[1] ?? [];
   const attachments = detailData?.[2] ?? [];
   const assignments = detailData?.[3] ?? [];
+  const waitAssignCount = jrRows.filter((row) =>
+    ["WAIT_ASSIGN", "APPROVED", "TEC_REJECT"].includes(row.jr_req_status || ""),
+  ).length;
+  const assignedCount = jrRows.filter((row) =>
+    ["WAIT_ACCEPT", "ASSIGNED", "ACCEPTED", "IN_PROGRESS", "CLOSED"].includes(
+      row.jr_req_status || "",
+    ),
+  ).length;
 
   return (
     <main className="flex min-h-screen bg-[#0f1115] text-[#111827]">
@@ -176,6 +186,12 @@ export default async function AssignedJrPage({
           </div>
         ) : null}
 
+        <div className="mb-5 grid gap-3 sm:grid-cols-3">
+          <SummaryCard label="Wait Assign" value={waitAssignCount} />
+          <SummaryCard label="Assigned" value={assignedCount} />
+          <SummaryCard label="Total" value={jrRows.length} dark />
+        </div>
+
         {jrRows.length === 0 ? (
           <div className="space-y-4">
             <div className="flex flex-wrap items-center gap-3">
@@ -211,6 +227,7 @@ export default async function AssignedJrPage({
                   />
                   <AssignmentPanel
                     jrId={detail.jr_req_id}
+                    defaultTeamCode={defaultAssignmentTeam}
                     initialAssignments={assignments.map((assignment) => ({
                       unit: assignment.jr_asg_unit,
                       empNo: assignment.jr_asg_emp_no,
@@ -535,6 +552,34 @@ function ApprovalTimeline({ stamps }: { stamps: JrApproverStampRow[] }) {
         ))}
       </div>
     </section>
+  );
+}
+
+function SummaryCard({
+  label,
+  value,
+  dark = false,
+}: {
+  label: string;
+  value: number;
+  dark?: boolean;
+}) {
+  return (
+    <div
+      className={[
+        "rounded-xl border px-4 py-3 shadow-sm",
+        dark
+          ? "border-[#181b22] bg-[#181b22] text-white"
+          : "border-slate-200 bg-white text-[#111827]",
+      ].join(" ")}
+    >
+      <div
+        className={dark ? "text-xs text-slate-400" : "text-xs text-slate-500"}
+      >
+        {label}
+      </div>
+      <div className="mt-1 text-2xl font-bold">{value}</div>
+    </div>
   );
 }
 

@@ -22,6 +22,29 @@ const emptyEmployee: Employee = {
   email: "",
 };
 
+const roleOptions = [
+  { value: "C_ADMIN", label: "C_ADMIN - Center Admin" },
+  { value: "C_NE1", label: "C_NE1 - Center NE1" },
+  { value: "C_HK1", label: "C_HK1 - Center HK1" },
+  { value: "C_NK1", label: "C_NK1 - Center NK1" },
+  { value: "C_NK2", label: "C_NK2 - Center NK2" },
+  { value: "MTN_NE1", label: "MTN_NE1 - Maintenance NE1" },
+  { value: "MTN_HK1", label: "MTN_HK1 - Maintenance HK1" },
+  { value: "MTN_NK1", label: "MTN_NK1 - Maintenance NK1" },
+  { value: "MTN_NK2", label: "MTN_NK2 - Maintenance NK2" },
+  { value: "UT_NE1", label: "UT_NE1 - Utility NE1" },
+  { value: "UT_HK1", label: "UT_HK1 - Utility HK1" },
+  { value: "UT_NK1", label: "UT_NK1 - Utility NK1" },
+  { value: "UT_NK2", label: "UT_NK2 - Utility NK2" },
+  { value: "ENG_NE1", label: "ENG_NE1 - Engineering NE1" },
+  { value: "ENG_HK1", label: "ENG_HK1 - Engineering HK1" },
+  { value: "ENG_NK1", label: "ENG_NK1 - Engineering NK1" },
+  { value: "ENG_NK2", label: "ENG_NK2 - Engineering NK2" },
+  { value: "ADMIN", label: "ADMIN - Legacy admin" },
+  { value: "DISPATCHER", label: "DISPATCHER - Legacy dispatcher" },
+  { value: "TECHNICIAN", label: "TECHNICIAN - Legacy technician" },
+];
+
 export default function AdminRoleUserForm() {
   const [selectedEmployee, setSelectedEmployee] = useState<Employee>(emptyEmployee);
   const [isOpen, setIsOpen] = useState(false);
@@ -136,12 +159,14 @@ export default function AdminRoleUserForm() {
           <span className="mb-1 block text-sm font-semibold text-slate-600">Role</span>
           <select
             name="role"
-            defaultValue="ADMIN"
+            defaultValue="C_ADMIN"
             className="h-11 w-full rounded-md border border-slate-300 bg-white px-3 text-sm font-semibold text-[#111827] outline-none focus:border-[#7f1d1d]"
           >
-            <option value="ADMIN">ADMIN</option>
-            <option value="DISPATCHER">DISPATCHER</option>
-            <option value="TECHNICIAN">TECHNICIAN</option>
+            {roleOptions.map((role) => (
+              <option key={role.value} value={role.value}>
+                {role.label}
+              </option>
+            ))}
           </select>
         </label>
 

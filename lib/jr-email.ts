@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db";
+import { Prisma } from "@/generated/prisma/client";
 import { createApprovalTokens } from "@/lib/jr-approval-token";
 import { createAssignmentToken } from "@/lib/jr-assignment-token";
 import { getAppBaseUrl, sendMail } from "@/lib/mail";
@@ -84,6 +85,16 @@ type JrAssignmentMailTokenRow = {
 type JrRoleEmailRow = {
   jr_role_email: string | null;
 };
+
+const ASSIGNMENT_NOTIFICATION_ROLES = [
+  "ADMIN",
+  "DISPATCHER",
+  "C_ADMIN",
+  "C_NE1",
+  "C_HK1",
+  "C_NK1",
+  "C_NK2",
+] as const;
 
 type SendJrSubmittedEmailInput = {
   jrReqId: string;
@@ -907,7 +918,7 @@ async function getAssignmentRejectRoleRecipients() {
     SELECT jr_role_email
     FROM dbo.jr_role_user
     WHERE jr_role_status = ${"ACTIVE"}
-      AND jr_role_role IN (${ "ADMIN" }, ${ "DISPATCHER" })
+      AND jr_role_role IN (${Prisma.join(ASSIGNMENT_NOTIFICATION_ROLES)})
       AND jr_role_email IS NOT NULL
       AND LTRIM(RTRIM(jr_role_email)) <> ''
   `;

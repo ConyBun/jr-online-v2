@@ -60,6 +60,8 @@ type DailyTaskItem =
   | ({ kind: "jr" } & JrCalendarItem);
 
 const dayNames = ["อา.", "จ.", "อ.", "พ.", "พฤ.", "ศ.", "ส."];
+const AGENDA_PAGE_SIZE = 5;
+
 const monthNames = [
   "มกราคม",
   "กุมภาพันธ์",
@@ -93,6 +95,7 @@ export default async function MainPage({ searchParams }: MainPageProps) {
     calendarMonth,
     currentDate,
   );
+  const agendaPage = getPositiveInt(getValue(params.agendaPage), 1);
   const monthInfo = getMonthInfo(calendarMonth);
   const [calendarItems, draftTasks, createdAttachments] = await Promise.all([
     getCalendarItems(
@@ -123,6 +126,7 @@ export default async function MainPage({ searchParams }: MainPageProps) {
     }),
     ...selectedItems.map((item) => ({ kind: "jr" as const, ...item })),
   ];
+  const agendaPageInfo = paginate(selectedTasks, agendaPage, AGENDA_PAGE_SIZE);
   const previousMonth = shiftMonth(calendarMonth, -1);
   const nextMonth = shiftMonth(calendarMonth, 1);
 
@@ -240,7 +244,7 @@ export default async function MainPage({ searchParams }: MainPageProps) {
                     <ChevronLeft size={18} />
                   </Link>
                   <Link
-                    href={`/main?month=${getBangkokMonthKey()}&selectedDate=${currentDate}`}
+                    href={`/main?month=${getBangkokMonthKey()}&selectedDate=${currentDate}&agendaPage=1`}
                     className="rounded-full bg-white px-5 py-2 text-sm font-semibold text-[#111827] shadow-sm hover:bg-[#111827] hover:text-white"
                   >
                     วันนี้
@@ -278,7 +282,7 @@ export default async function MainPage({ searchParams }: MainPageProps) {
                 return cell.dateKey ? (
                   <Link
                     key={cell.key}
-                    href={`/main?month=${calendarMonth}&selectedDate=${cell.dateKey}`}
+                    href={`/main?month=${calendarMonth}&selectedDate=${cell.dateKey}&agendaPage=1`}
                     className={[
                       "group min-h-[148px] rounded-2xl border p-3 text-left transition",
                       "border-slate-200 bg-[#fbfbfc] hover:-translate-y-0.5 hover:border-[#7f1d1d]/40 hover:bg-white hover:shadow-md",
@@ -357,9 +361,9 @@ export default async function MainPage({ searchParams }: MainPageProps) {
 
             {selectedTasks.length > 0 ? (
               <div className="space-y-3">
-                {selectedTasks.map((item) => (
+                {agendaPageInfo.items.map((item) => (
                   <article
-                    key={item.jr_req_id}
+                    key={`${item.kind}-${item.jr_req_id}`}
                     className="rounded-xl border border-white/10 bg-white/[0.06] p-4"
                   >
                     <div className="mb-3 flex items-start justify-between gap-3">
@@ -439,6 +443,13 @@ export default async function MainPage({ searchParams }: MainPageProps) {
                     </div>
                   </article>
                 ))}
+                <DailyAgendaPager
+                  month={calendarMonth}
+                  selectedDate={selectedDate}
+                  page={agendaPageInfo.page}
+                  totalPages={agendaPageInfo.totalPages}
+                  total={selectedTasks.length}
+                />
               </div>
             ) : (
               <div className="rounded-xl border border-dashed border-white/15 bg-white/[0.04] px-4 py-8 text-center">
@@ -468,6 +479,123 @@ function getTaskHref(item: DailyTaskItem, selectedDate: string) {
   }
 
   return `/preview-jr?jrId=${encodeURIComponent(item.jr_req_id)}`;
+}
+
+function DailyAgendaPager({
+  month,
+  selectedDate,
+  page,
+  totalPages,
+  total,
+}: {
+  month: string;
+  selectedDate: string;
+  page: number;
+  totalPages: number;
+  total: number;
+}) {
+  const safeTotalPages = Math.max(1, totalPages);
+  const pages = getVisiblePages(page, safeTotalPages);
+
+  if (total <= AGENDA_PAGE_SIZE) return null;
+
+  return (
+    <div className="border-t border-white/10 pt-3 text-xs font-semibold text-slate-300">
+      <div className="mb-2 flex items-center justify-between gap-3">
+        <span className="whitespace-nowrap">
+          Page {page} / {safeTotalPages}
+        </span>
+        <span className="whitespace-nowrap text-[11px] text-slate-500">
+          {total} items
+        </span>
+      </div>
+      <div className="flex max-w-full items-center gap-1 overflow-x-auto pb-1">
+        <DailyAgendaPageLink
+          href={getDailyAgendaPageHref(month, selectedDate, 1)}
+          disabled={page <= 1}
+        >
+          {"<<"}
+        </DailyAgendaPageLink>
+        <DailyAgendaPageLink
+          href={getDailyAgendaPageHref(month, selectedDate, page - 1)}
+          disabled={page <= 1}
+        >
+          {"<"}
+        </DailyAgendaPageLink>
+        {pages.map((item, index) =>
+          item === "dots" ? (
+            <span key={`dots-${index}`} className="px-1 text-slate-500">
+              ...
+            </span>
+          ) : (
+            <DailyAgendaPageLink
+              key={item}
+              href={getDailyAgendaPageHref(month, selectedDate, item)}
+              active={item === page}
+            >
+              {item}
+            </DailyAgendaPageLink>
+          ),
+        )}
+        <DailyAgendaPageLink
+          href={getDailyAgendaPageHref(month, selectedDate, page + 1)}
+          disabled={page >= safeTotalPages}
+        >
+          {">"}
+        </DailyAgendaPageLink>
+        <DailyAgendaPageLink
+          href={getDailyAgendaPageHref(month, selectedDate, safeTotalPages)}
+          disabled={page >= safeTotalPages}
+        >
+          {">>"}
+        </DailyAgendaPageLink>
+      </div>
+    </div>
+  );
+}
+
+function DailyAgendaPageLink({
+  href,
+  active = false,
+  disabled = false,
+  children,
+}: {
+  href: string;
+  active?: boolean;
+  disabled?: boolean;
+  children: React.ReactNode;
+}) {
+  if (disabled) {
+    return (
+      <span className="flex h-8 min-w-8 shrink-0 cursor-not-allowed items-center justify-center rounded-md border border-white/10 bg-white/5 px-2 text-xs font-bold text-slate-500 opacity-50">
+        {children}
+      </span>
+    );
+  }
+
+  return (
+    <Link
+      href={href}
+      className={[
+        "flex h-8 min-w-8 shrink-0 items-center justify-center rounded-md border px-2 text-xs font-bold transition",
+        active
+          ? "border-[#7f1d1d] bg-[#7f1d1d] text-white"
+          : "border-white/10 bg-white/10 text-white hover:bg-white/20",
+      ].join(" ")}
+    >
+      {children}
+    </Link>
+  );
+}
+
+function getDailyAgendaPageHref(month: string, selectedDate: string, page: number) {
+  const params = new URLSearchParams({
+    month,
+    selectedDate,
+    agendaPage: Math.max(1, page).toString(),
+  });
+
+  return `/main?${params.toString()}`;
 }
 
 async function getCalendarItems(
@@ -759,6 +887,53 @@ function formatFileSize(size: bigint) {
   }
 
   return `${(value / 1024 / 1024).toFixed(1)} MB`;
+}
+
+function paginate<T>(items: T[], requestedPage: number, pageSize: number) {
+  const totalPages = Math.max(1, Math.ceil(items.length / pageSize));
+  const page = Math.min(Math.max(requestedPage, 1), totalPages);
+  const start = (page - 1) * pageSize;
+
+  return {
+    page,
+    totalPages,
+    items: items.slice(start, start + pageSize),
+  };
+}
+
+function getVisiblePages(page: number, totalPages: number) {
+  if (totalPages <= 5) {
+    return Array.from({ length: totalPages }, (_, index) => index + 1);
+  }
+
+  const pages = new Set<number>([1, totalPages]);
+  const start = Math.max(2, page - 1);
+  const end = Math.min(totalPages - 1, page + 1);
+
+  for (let item = start; item <= end; item += 1) {
+    pages.add(item);
+  }
+
+  const sortedPages = Array.from(pages).sort((a, b) => a - b);
+  const result: Array<number | "dots"> = [];
+
+  for (const item of sortedPages) {
+    const previous = result[result.length - 1];
+
+    if (typeof previous === "number" && item - previous > 1) {
+      result.push("dots");
+    }
+
+    result.push(item);
+  }
+
+  return result;
+}
+
+function getPositiveInt(value: string, fallback: number) {
+  const parsed = Number(value);
+
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback;
 }
 
 function getValue(value: string | string[] | undefined) {

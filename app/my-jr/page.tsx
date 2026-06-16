@@ -66,11 +66,12 @@ export default async function MyJrPage({ searchParams }: MyJrPageProps) {
   const isAdmin = await isAdminUser(user);
   const params = (await searchParams) ?? {};
   const month = normalizeMonth(getValue(params.month));
-  const monthRange = getMonthRange(month);
+  const showAllMonths = getValue(params.all) === "1";
+  const monthRange = showAllMonths ? null : getMonthRange(month);
   const identityValues = await getUserIdentityValues(user);
   const [draftRows, jrRows] = await Promise.all([
-    getDraftRows(identityValues, isAdmin, monthRange.startDate, monthRange.endDate),
-    getJrRows(identityValues, isAdmin, monthRange.startDate, monthRange.endDate),
+    getDraftRows(identityValues, isAdmin, monthRange),
+    getJrRows(identityValues, isAdmin, monthRange),
   ]);
   const drafts = draftRows.map((row) => ({
     ...row,
@@ -146,7 +147,7 @@ export default async function MyJrPage({ searchParams }: MyJrPageProps) {
                   {user.department || "No department"}
                 </span>
                 <span className="rounded-full border border-red-400/20 bg-[#7f1d1d]/35 px-2 py-0.5 text-[11px] font-bold uppercase tracking-[0.08em] text-red-100">
-                  Plant: {user.plantCode || "-"}
+                  Plant : {user.plantCode || "-"}
                 </span>
               </div>
             </div>
@@ -164,7 +165,7 @@ export default async function MyJrPage({ searchParams }: MyJrPageProps) {
             href="/create-jr"
             className="rounded-md bg-[#7f1d1d] px-5 py-2.5 text-sm font-bold text-white shadow-md hover:bg-[#991b1b]"
           >
-            Create Request
+            สร้างเอกสาร JR ใหม่
           </Link>
         </div>
 
@@ -181,6 +182,7 @@ export default async function MyJrPage({ searchParams }: MyJrPageProps) {
           submitted={submittedItems}
           fallbackUserName={(user.name as string) || (user.username as string)}
           month={month}
+          showAllMonths={showAllMonths}
         />
       </section>
     </main>
@@ -190,9 +192,11 @@ export default async function MyJrPage({ searchParams }: MyJrPageProps) {
 async function getDraftRows(
   identityValues: string[],
   isAdmin: boolean,
-  startDate: string,
-  endDate: string,
+  monthRange: { startDate: string; endDate: string } | null,
 ) {
+  const startDate = monthRange?.startDate ?? "1900-01-01";
+  const endDate = monthRange?.endDate ?? "9999-12-31";
+
   return await prisma.$queryRaw<DraftListRow[]>`
     SELECT
       CONVERT(varchar(30), jr_req_id) AS jr_req_id,
@@ -220,8 +224,13 @@ async function getDraftRows(
     LEFT JOIN dbo.jr_status s
       ON s.jr_status_code = r.jr_req_status
     WHERE jr_req_status IN (${"DRAFT"}, ${"REVISE"})
-      AND jr_req_upd_dt >= ${startDate}
-      AND jr_req_upd_dt < ${endDate}
+      AND (
+        ${monthRange ? 1 : 0} = 0
+        OR (
+          jr_req_upd_dt >= ${startDate}
+          AND jr_req_upd_dt < ${endDate}
+        )
+      )
       AND (
         jr_req_emp_no IN (${Prisma.join(identityValues)})
         OR jr_req_cr_by IN (${Prisma.join(identityValues)})
@@ -234,10 +243,11 @@ async function getDraftRows(
 async function getJrRows(
   identityValues: string[],
   isAdmin: boolean,
-  startDate: string,
-  endDate: string,
+  monthRange: { startDate: string; endDate: string } | null,
 ) {
   const normalizedIdentityValues = getNormalizedIdentityValues(identityValues);
+  const startDate = monthRange?.startDate ?? "1900-01-01";
+  const endDate = monthRange?.endDate ?? "9999-12-31";
 
   return await prisma.$queryRaw<JrListRow[]>`
     SELECT
@@ -274,8 +284,13 @@ async function getJrRows(
     FROM dbo.jr_req r
     LEFT JOIN dbo.jr_status s
       ON s.jr_status_code = r.jr_req_status
-    WHERE r.jr_req_upd_dt >= ${startDate}
-      AND r.jr_req_upd_dt < ${endDate}
+    WHERE (
+        ${monthRange ? 1 : 0} = 0
+        OR (
+          r.jr_req_upd_dt >= ${startDate}
+          AND r.jr_req_upd_dt < ${endDate}
+        )
+      )
       AND r.jr_req_status <> ${"DRAFT"}
       AND (
         ${isAdmin ? 1 : 0} = 1

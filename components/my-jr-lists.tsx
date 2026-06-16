@@ -51,6 +51,7 @@ type MyJrListsProps = {
   submitted: MyJrSubmittedItem[];
   fallbackUserName: string;
   month: string;
+  showAllMonths: boolean;
 };
 
 const PAGE_SIZE = 8;
@@ -60,6 +61,7 @@ export default function MyJrLists({
   submitted,
   fallbackUserName,
   month,
+  showAllMonths,
 }: MyJrListsProps) {
   const router = useRouter();
   const [keyword, setKeyword] = useState("");
@@ -127,6 +129,18 @@ export default function MyJrLists({
     router.push(`/my-jr?${params.toString()}`);
   };
 
+  const toggleAllMonths = () => {
+    const params = new URLSearchParams();
+
+    if (!showAllMonths) {
+      params.set("all", "1");
+    } else {
+      params.set("month", month);
+    }
+
+    router.push(`/my-jr?${params.toString()}`);
+  };
+
   const openMonthPicker = () => {
     const input = monthInputRef.current;
 
@@ -148,7 +162,7 @@ export default function MyJrLists({
           <SlidersHorizontal size={16} />
           ตัวกรองเอกสาร
         </div>
-        <div className="grid gap-4 md:grid-cols-[220px_1fr]">
+        <div className="grid gap-4 md:grid-cols-[220px_auto_1fr]">
           <label className="block">
             <span className="mb-1 block text-xs font-semibold text-slate-500">
               เดือน
@@ -178,6 +192,19 @@ export default function MyJrLists({
               />
             </div>
           </label>
+
+          <button
+            type="button"
+            onClick={toggleAllMonths}
+            className={[
+              "mt-5 h-10 rounded-md border px-4 text-sm font-bold transition",
+              showAllMonths
+                ? "border-[#7f1d1d] bg-[#7f1d1d] text-white hover:bg-[#991b1b]"
+                : "border-slate-300 bg-white text-slate-700 hover:bg-slate-100",
+            ].join(" ")}
+          >
+            {showAllMonths ? "กลับมาเลือกเดือน" : "เอกสารทั้งหมด"}
+          </button>
 
           <label className="block">
             <span className="mb-1 block text-xs font-semibold text-slate-500">

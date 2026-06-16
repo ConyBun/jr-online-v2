@@ -34,8 +34,9 @@ export default async function ApprovalJrPage({ searchParams }: ApprovalJrPagePro
   const activeView: ApprovalView = getValue(params.view) === "done" ? "done" : "pending";
   const page = getPositiveInt(getValue(params.page), 1);
   const month = normalizeMonth(getValue(params.month));
+  const showAllMonths = getValue(params.all) === "1";
   const query = getValue(params.q).trim();
-  const monthRange = getMonthRange(month);
+  const monthRange = showAllMonths ? undefined : getMonthRange(month);
   const [approvals, completedApprovals] = await Promise.all([
     getPendingApprovalsForViewer(user, monthRange),
     getCompletedApprovalsForViewer(user, monthRange),
@@ -118,15 +119,26 @@ export default async function ApprovalJrPage({ searchParams }: ApprovalJrPagePro
                 month={month}
                 preserve={{ view: activeView === "done" ? "done" : undefined, q: query || undefined }}
               />
+              <Link
+                href={getApprovalPageHref(activeView, 1, month, query, !showAllMonths)}
+                className={[
+                  "flex h-11 items-center rounded-full border px-4 text-xs font-bold transition",
+                  showAllMonths
+                    ? "border-[#7f1d1d] bg-[#7f1d1d] text-white hover:bg-[#991b1b]"
+                    : "border-slate-200 bg-white text-slate-600 hover:bg-slate-100",
+                ].join(" ")}
+              >
+                {showAllMonths ? "กลับมาเลือกเดือน" : "เอกสารทั้งหมด"}
+              </Link>
               <div className="flex rounded-full border border-slate-200 bg-slate-50 p-1">
                 <ApprovalTab
-                  href={getApprovalPageHref("pending", 1, month, query)}
+                  href={getApprovalPageHref("pending", 1, month, query, showAllMonths)}
                   active={activeView === "pending"}
                   label="รออนุมัติ"
                   count={filteredApprovals.length}
                 />
                 <ApprovalTab
-                  href={getApprovalPageHref("done", 1, month, query)}
+                  href={getApprovalPageHref("done", 1, month, query, showAllMonths)}
                   active={activeView === "done"}
                   label="ดำเนินการแล้ว"
                   count={filteredCompletedApprovals.length}
@@ -137,6 +149,7 @@ export default async function ApprovalJrPage({ searchParams }: ApprovalJrPagePro
 
           <form action="/approval-jr" className="mb-5 grid gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3 md:grid-cols-[1fr_auto]">
             <input type="hidden" name="month" value={month} />
+            {showAllMonths ? <input type="hidden" name="all" value="1" /> : null}
             {activeView === "done" ? <input type="hidden" name="view" value="done" /> : null}
             <label className="block">
               <span className="mb-1 block text-xs font-bold text-slate-500">ค้นหาเอกสาร</span>
@@ -158,7 +171,7 @@ export default async function ApprovalJrPage({ searchParams }: ApprovalJrPagePro
             </label>
             {query ? (
               <Link
-                href={getApprovalPageHref(activeView, 1, month)}
+                href={getApprovalPageHref(activeView, 1, month, "", showAllMonths)}
                 className="flex h-10 items-center justify-center self-end rounded-md border border-slate-300 bg-white px-4 text-sm font-bold text-slate-700 hover:bg-slate-100"
               >
                 ล้างคำค้น
@@ -294,6 +307,7 @@ export default async function ApprovalJrPage({ searchParams }: ApprovalJrPagePro
             activeView={activeView}
             month={month}
             query={query}
+            showAllMonths={showAllMonths}
             page={activeView === "pending" ? pendingPageInfo.page : donePageInfo.page}
             totalPages={
               activeView === "pending" ? pendingPageInfo.totalPages : donePageInfo.totalPages
@@ -342,6 +356,7 @@ function ApprovalPager({
   activeView,
   month,
   query,
+  showAllMonths,
   page,
   totalPages,
   total,
@@ -349,6 +364,7 @@ function ApprovalPager({
   activeView: ApprovalView;
   month: string;
   query: string;
+  showAllMonths: boolean;
   page: number;
   totalPages: number;
   total: number;
@@ -365,13 +381,13 @@ function ApprovalPager({
       </span>
       <div className="flex shrink-0 flex-nowrap items-center gap-1 whitespace-nowrap">
         <ApprovalPageLink
-          href={getApprovalPageHref(activeView, 1, month, query)}
+          href={getApprovalPageHref(activeView, 1, month, query, showAllMonths)}
           disabled={page <= 1}
         >
           {"<<"}
         </ApprovalPageLink>
         <ApprovalPageLink
-          href={getApprovalPageHref(activeView, page - 1, month, query)}
+          href={getApprovalPageHref(activeView, page - 1, month, query, showAllMonths)}
           disabled={page <= 1}
         >
           {"<"}
@@ -384,7 +400,7 @@ function ApprovalPager({
           ) : (
             <ApprovalPageLink
               key={item}
-              href={getApprovalPageHref(activeView, item, month, query)}
+              href={getApprovalPageHref(activeView, item, month, query, showAllMonths)}
               active={item === page}
             >
               {item}
@@ -392,13 +408,13 @@ function ApprovalPager({
           ),
         )}
         <ApprovalPageLink
-          href={getApprovalPageHref(activeView, page + 1, month, query)}
+          href={getApprovalPageHref(activeView, page + 1, month, query, showAllMonths)}
           disabled={page >= safeTotalPages}
         >
           {">"}
         </ApprovalPageLink>
         <ApprovalPageLink
-          href={getApprovalPageHref(activeView, safeTotalPages, month, query)}
+          href={getApprovalPageHref(activeView, safeTotalPages, month, query, showAllMonths)}
           disabled={page >= safeTotalPages}
         >
           {">>"}
@@ -570,7 +586,13 @@ function paginate<T>(items: T[], requestedPage: number, pageSize: number) {
   };
 }
 
-function getApprovalPageHref(activeView: ApprovalView, page: number, month: string, query = "") {
+function getApprovalPageHref(
+  activeView: ApprovalView,
+  page: number,
+  month: string,
+  query = "",
+  showAllMonths = false,
+) {
   const params = new URLSearchParams();
 
   if (activeView === "done") {
@@ -579,6 +601,9 @@ function getApprovalPageHref(activeView: ApprovalView, page: number, month: stri
 
   params.set("month", month);
   params.set("page", page.toString());
+  if (showAllMonths) {
+    params.set("all", "1");
+  }
   if (query.trim()) {
     params.set("q", query.trim());
   }

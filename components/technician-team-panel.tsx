@@ -30,6 +30,7 @@ type Pagination = {
 type TechnicianTeamPanelProps = {
   assignmentId: string;
   initialMembers: TeamMember[];
+  technicianRoleCode?: string;
   readOnly?: boolean;
   acceptOnSubmit?: boolean;
   footerActions?: ReactNode;
@@ -38,6 +39,7 @@ type TechnicianTeamPanelProps = {
 export default function TechnicianTeamPanel({
   assignmentId,
   initialMembers,
+  technicianRoleCode = "",
   readOnly = false,
   acceptOnSubmit = false,
   footerActions,
@@ -103,12 +105,12 @@ export default function TechnicianTeamPanel({
     try {
       const params = new URLSearchParams({
         q: searchText,
+        role: technicianRoleCode,
         page: page.toString(),
         pageSize: "10",
-        fast: "1",
       });
       const response = await fetch(
-        `/api/employees/search?${params.toString()}`,
+        `/api/technicians/search?${params.toString()}`,
       );
 
       if (!response.ok) {
@@ -116,9 +118,13 @@ export default function TechnicianTeamPanel({
       }
 
       const data = (await response.json()) as {
+        success?: boolean;
         employees: Employee[];
         pagination?: Pagination;
       };
+      if (data.success === false) {
+        throw new Error("search failed");
+      }
       if (requestId !== searchRequestId.current) {
         return;
       }
@@ -140,7 +146,7 @@ export default function TechnicianTeamPanel({
         setIsLoading(false);
       }
     }
-  }, []);
+  }, [technicianRoleCode]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -184,7 +190,8 @@ export default function TechnicianTeamPanel({
           <button
             type="button"
             onClick={openLookup}
-            className="flex h-8 items-center gap-2 rounded-md bg-[#111827] px-3 text-xs font-bold text-white hover:bg-black"
+            disabled={!technicianRoleCode}
+            className="flex h-8 items-center gap-2 rounded-md bg-[#111827] px-3 text-xs font-bold text-white hover:bg-black disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-600"
           >
             <Plus size={14} />
             Add team
@@ -254,6 +261,7 @@ export default function TechnicianTeamPanel({
 
       {isOpen ? (
         <EmployeeLookupModal
+          technicianRoleCode={technicianRoleCode}
           query={query}
           setQuery={setQuery}
           employees={employees}
@@ -280,6 +288,7 @@ function getMemberKey(member: TeamMember, index: number) {
 }
 
 function EmployeeLookupModal({
+  technicianRoleCode,
   query,
   setQuery,
   employees,
@@ -291,6 +300,7 @@ function EmployeeLookupModal({
   onClose,
   onAdd,
 }: {
+  technicianRoleCode: string;
   query: string;
   setQuery: (value: string) => void;
   employees: Employee[];

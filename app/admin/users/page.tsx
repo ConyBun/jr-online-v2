@@ -1,12 +1,13 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import Link from "next/link";
+import AdminRoleUserList from "@/components/admin-role-user-list";
 import AdminRoleUserForm from "@/components/admin-role-user-form";
 import AppSidebar from "@/components/app-sidebar";
 import UserAvatar from "@/components/user-avatar";
-import { getRoleUsers, isAdminUser } from "@/lib/roles";
+import { getRoleLogs, getRoleUsers, isAdminUser } from "@/lib/roles";
 import { verifySessionToken } from "@/lib/session";
-import { MailCheck, UserCheck, UserPlus, UserX } from "lucide-react";
+import { MailCheck, UserPlus } from "lucide-react";
 
 type AdminUsersPageProps = {
   searchParams?: Promise<Record<string, string | string[] | undefined>>;
@@ -27,7 +28,12 @@ export default async function AdminUsersPage({ searchParams }: AdminUsersPagePro
   const saved = getValue(params.saved) === "1";
   const updated = getValue(params.updated) === "1";
   const error = getValue(params.error);
-  const roleUsers = await getRoleUsers();
+  const roleLogPage = parsePositiveInt(getValue(params.roleLogPage), 1);
+  const [roleUsers, roleLogPageInfo] = await Promise.all([
+    getRoleUsers(),
+    getRoleLogs(roleLogPage, 10),
+  ]);
+  const roleLogs = roleLogPageInfo.rows;
 
   return (
     <main className="flex min-h-screen bg-[#0f1115] text-[#111827]">
@@ -95,83 +101,78 @@ export default async function AdminUsersPage({ searchParams }: AdminUsersPagePro
             <div className="mb-5">
               <h2 className="text-xl font-bold text-[#111827]">Current Role Users</h2>
               <p className="mt-1 text-sm text-slate-500">
-                Active ADMIN users can access this page and admin tools.
+                Active role users control admin, dispatcher, and technician access.
               </p>
             </div>
 
-            <div className="overflow-hidden rounded-xl border border-slate-200">
-              <div className="grid grid-cols-[130px_1fr_110px_100px_128px] bg-[#181b22] px-4 py-3 text-xs font-bold text-white">
-                <div>Emp No.</div>
-                <div>User</div>
-                <div>Role</div>
-                <div>Status</div>
-                <div className="text-center">Action</div>
-              </div>
-              {roleUsers.length > 0 ? (
-                roleUsers.map((roleUser) => (
-                  <article
-                    key={roleUser.jr_role_id}
-                    className="grid grid-cols-[130px_1fr_110px_100px_128px] items-center border-t border-slate-200 px-4 py-3 text-sm"
-                  >
-                    <div className="font-bold text-[#111827]">{roleUser.jr_role_emp_no}</div>
-                    <div className="min-w-0">
-                      <div className="truncate font-semibold">
-                        {roleUser.jr_role_name || roleUser.jr_role_username || "-"}
-                      </div>
-                      <div className="truncate text-xs text-slate-500">
-                        {roleUser.jr_role_username || "-"} / {roleUser.jr_role_email || "-"}
-                      </div>
-                      {roleUser.jr_role_status !== "ACTIVE" ? (
-                        <div className="mt-1 truncate text-[11px] font-semibold text-slate-400">
-                          Disabled by {roleUser.jr_role_disabled_by || "-"}
-                          {roleUser.jr_role_disabled_dt ? ` at ${roleUser.jr_role_disabled_dt}` : ""}
-                        </div>
-                      ) : null}
-                    </div>
-                    <div className="font-bold text-[#7f1d1d]">{roleUser.jr_role_role}</div>
-                    <div>
-                      <span
-                        className={[
-                          "rounded-full px-2 py-1 text-xs font-bold",
-                          roleUser.jr_role_status === "ACTIVE"
-                            ? "bg-green-100 text-green-700"
-                            : "bg-slate-100 text-slate-500",
-                        ].join(" ")}
-                      >
-                        {roleUser.jr_role_status}
-                      </span>
-                    </div>
-                    <div className="flex justify-center">
-                      {roleUser.jr_role_status === "ACTIVE" ? (
-                        <form action="/api/admin/role-users" method="post">
-                          <input type="hidden" name="action" value="deactivate" />
-                          <input type="hidden" name="roleId" value={roleUser.jr_role_id} />
-                          <button className="flex h-9 items-center gap-1 rounded-md bg-[#3f3f46] px-3 text-xs font-bold text-white hover:bg-[#27272a]">
-                            <UserX size={14} />
-                            Disable
-                          </button>
-                        </form>
-                      ) : (
-                        <form action="/api/admin/role-users" method="post">
-                          <input type="hidden" name="action" value="activate" />
-                          <input type="hidden" name="roleId" value={roleUser.jr_role_id} />
-                          <button className="flex h-9 items-center gap-1 rounded-md bg-green-600 px-3 text-xs font-bold text-white hover:bg-green-700">
-                            <UserCheck size={14} />
-                            Enable
-                          </button>
-                        </form>
-                      )}
-                    </div>
-                  </article>
-                ))
-              ) : (
-                <div className="border-t border-slate-200 px-4 py-8 text-center text-sm font-semibold text-slate-500">
-                  No role users yet.
-                </div>
-              )}
-            </div>
+            <AdminRoleUserList roleUsers={roleUsers} />
           </section>
         </div>
+
+        <section className="mt-6 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+          <div className="mb-5">
+            <h2 className="text-xl font-bold text-[#111827]">Role History</h2>
+            <p className="mt-1 text-sm text-slate-500">
+              Latest admin-only role changes, 10 records per page.
+            </p>
+          </div>
+
+          <div className="overflow-hidden rounded-xl border border-slate-200">
+            <div className="grid grid-cols-[120px_130px_1fr_140px_140px_120px] bg-[#181b22] px-4 py-3 text-xs font-bold text-white">
+              <div>Time</div>
+              <div>Action</div>
+              <div>User</div>
+              <div>From</div>
+              <div>To</div>
+              <div>By</div>
+            </div>
+            {roleLogs.length > 0 ? (
+              roleLogs.map((log) => (
+                <article
+                  key={log.jr_role_log_id}
+                  className="grid grid-cols-[120px_130px_1fr_140px_140px_120px] items-center border-t border-slate-200 px-4 py-3 text-sm"
+                >
+                  <div className="text-xs font-semibold text-slate-500">
+                    {log.jr_role_log_dt}
+                  </div>
+                  <div>
+                    <span className="rounded-full bg-red-50 px-2 py-1 text-xs font-extrabold text-[#7f1d1d]">
+                      {log.jr_role_log_action}
+                    </span>
+                  </div>
+                  <div className="min-w-0">
+                    <div className="truncate font-bold text-[#111827]">
+                      {log.jr_role_log_emp_no || "-"} {log.jr_role_log_name || ""}
+                    </div>
+                    <div className="truncate text-xs font-semibold text-slate-500">
+                      {log.jr_role_log_username || "-"}
+                    </div>
+                  </div>
+                  <div className="font-bold text-slate-500">
+                    {log.jr_role_log_from_role || "-"}
+                  </div>
+                  <div className="font-bold text-[#7f1d1d]">
+                    {log.jr_role_log_to_role || "-"}
+                  </div>
+                  <div className="truncate text-xs font-bold text-slate-600">
+                    {log.jr_role_log_by || "-"}
+                  </div>
+                </article>
+              ))
+            ) : (
+              <div className="border-t border-slate-200 px-4 py-8 text-center text-sm font-semibold text-slate-500">
+                No role history yet.
+              </div>
+            )}
+          </div>
+
+          <RoleHistoryPagination
+            page={roleLogPageInfo.page}
+            totalPages={roleLogPageInfo.totalPages}
+            total={roleLogPageInfo.total}
+            params={params}
+          />
+        </section>
       </section>
     </main>
   );
@@ -196,4 +197,156 @@ function getValue(value: string | string[] | undefined) {
   }
 
   return value ?? "";
+}
+
+function parsePositiveInt(value: string, fallback: number) {
+  const parsed = Number(value);
+
+  if (!Number.isInteger(parsed) || parsed < 1) {
+    return fallback;
+  }
+
+  return parsed;
+}
+
+function RoleHistoryPagination({
+  page,
+  totalPages,
+  total,
+  params,
+}: {
+  page: number;
+  totalPages: number;
+  total: number;
+  params: Record<string, string | string[] | undefined>;
+}) {
+  const safeTotalPages = Math.max(1, totalPages);
+  const pages = getVisiblePages(page, safeTotalPages);
+
+  return (
+    <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm">
+      <div className="font-semibold text-slate-500">
+        Page {page} / {safeTotalPages} ({total} records)
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2">
+        <PaginationLink
+          params={params}
+          targetPage={1}
+          disabled={page <= 1}
+          label="<<"
+        />
+        <PaginationLink
+          params={params}
+          targetPage={page - 1}
+          disabled={page <= 1}
+          label="<"
+        />
+        {pages.map((item, index) =>
+          item === "gap" ? (
+            <span
+              key={`gap-${index}`}
+              className="flex h-9 min-w-9 items-center justify-center text-slate-400"
+            >
+              ...
+            </span>
+          ) : (
+            <PaginationLink
+              key={item}
+              params={params}
+              targetPage={item}
+              disabled={false}
+              label={String(item)}
+              active={item === page}
+            />
+          ),
+        )}
+        <PaginationLink
+          params={params}
+          targetPage={page + 1}
+          disabled={page >= safeTotalPages}
+          label=">"
+        />
+        <PaginationLink
+          params={params}
+          targetPage={safeTotalPages}
+          disabled={page >= safeTotalPages}
+          label=">>"
+        />
+      </div>
+    </div>
+  );
+}
+
+function PaginationLink({
+  params,
+  targetPage,
+  disabled,
+  label,
+  active = false,
+}: {
+  params: Record<string, string | string[] | undefined>;
+  targetPage: number;
+  disabled: boolean;
+  label: string;
+  active?: boolean;
+}) {
+  const href = buildAdminUsersHref(params, targetPage);
+  const className = [
+    "flex h-9 min-w-9 items-center justify-center rounded-md border px-3 text-sm font-bold transition",
+    active
+      ? "border-[#7f1d1d] bg-[#7f1d1d] text-white"
+      : "border-slate-200 bg-white text-[#111827] hover:border-[#7f1d1d] hover:text-[#7f1d1d]",
+    disabled ? "pointer-events-none opacity-40" : "",
+  ].join(" ");
+
+  return (
+    <Link href={href} className={className} aria-disabled={disabled}>
+      {label}
+    </Link>
+  );
+}
+
+function buildAdminUsersHref(
+  params: Record<string, string | string[] | undefined>,
+  page: number,
+) {
+  const search = new URLSearchParams();
+
+  for (const [key, value] of Object.entries(params)) {
+    if (key === "roleLogPage") continue;
+    const firstValue = Array.isArray(value) ? value[0] : value;
+    if (firstValue) search.set(key, firstValue);
+  }
+
+  search.set("roleLogPage", String(Math.max(1, page)));
+
+  return `/admin/users?${search.toString()}`;
+}
+
+function getVisiblePages(page: number, totalPages: number) {
+  if (totalPages <= 7) {
+    return Array.from({ length: totalPages }, (_, index) => index + 1);
+  }
+
+  const pages = new Set<number>([1, totalPages]);
+  const start = Math.max(2, page - 1);
+  const end = Math.min(totalPages - 1, page + 1);
+
+  for (let item = start; item <= end; item += 1) {
+    pages.add(item);
+  }
+
+  const sorted = Array.from(pages).sort((a, b) => a - b);
+  const visible: Array<number | "gap"> = [];
+
+  sorted.forEach((item, index) => {
+    const previous = sorted[index - 1];
+    if (previous && item - previous > 1) {
+      visible.push("gap");
+    }
+    visible.push(item);
+  });
+
+  return visible;
 }

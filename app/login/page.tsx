@@ -5,6 +5,22 @@ import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { LogIn, Mail } from "lucide-react";
 
+const testRoleUsers = [
+  "TEST_C_ADMIN",
+  "TEST_C_NE1",
+  "TEST_C_HK1",
+  "TEST_C_NK1",
+  "TEST_C_NK2",
+];
+
+const testRoleDefaultPlant: Record<string, string> = {
+  TEST_C_ADMIN: "NKIE",
+  TEST_C_NE1: "NKIE",
+  TEST_C_HK1: "HK",
+  TEST_C_NK1: "NK1",
+  TEST_C_NK2: "NK2",
+};
+
 export default function LoginPage() {
   const router = useRouter();
 
@@ -42,6 +58,13 @@ export default function LoginPage() {
 
   const handleSupportEmail = () => {
     window.open(buildSupportMailHref(username, lastLoginError), "_blank", "noopener,noreferrer");
+  };
+
+  const selectTestRoleUser = (testUsername: string) => {
+    setUsername(testUsername);
+    setPassword("test");
+    setPlantCode(testRoleDefaultPlant[testUsername] ?? "NKIE");
+    setLastLoginError("");
   };
 
   return (
@@ -148,6 +171,34 @@ export default function LoginPage() {
                 <LogIn size={19} />
                 Login
               </button>
+
+              {process.env.NODE_ENV !== "production" ? (
+                <div className="rounded-xl border border-white/10 bg-[#181b22]/80 p-4">
+                  <div className="mb-3 flex items-center justify-between gap-3">
+                    <div>
+                      <p className="text-sm font-bold text-white">Test Role Login</p>
+                      <p className="text-xs font-semibold text-slate-500">
+                        Password: test
+                      </p>
+                    </div>
+                    <span className="rounded-full bg-red-950/50 px-2 py-1 text-[11px] font-bold text-red-100">
+                      DEV
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    {testRoleUsers.map((testUsername) => (
+                      <button
+                        key={testUsername}
+                        type="button"
+                        onClick={() => selectTestRoleUser(testUsername)}
+                        className="h-9 rounded-md border border-white/10 bg-white/5 px-3 text-left text-xs font-bold text-slate-200 transition hover:border-red-800/80 hover:bg-[#7f1d1d]/35"
+                      >
+                        {testUsername}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
 
               <p className="pt-3 text-center text-sm text-slate-500">
                 * Version: 1.0 (JR Online) *

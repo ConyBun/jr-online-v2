@@ -3,12 +3,20 @@ import { cookies } from "next/headers";
 import { createSessionToken } from "@/lib/session";
 import { cacheUserPhoto, fetchLdapUserPhoto } from "@/lib/ldap-photo";
 import { prisma } from "@/lib/db";
+import { getCenterTeamCodeFromRoles, mapPlantCodeToTeamCode } from "@/lib/roles";
 
 export const runtime = "nodejs";
 
 const LDAP_CONNECT_TIMEOUT_MS = getNumberEnv("LDAP_CONNECT_TIMEOUT_MS", 10_000);
 const LDAP_OPERATION_TIMEOUT_MS = getNumberEnv("LDAP_OPERATION_TIMEOUT_MS", 10_000);
 const LDAP_FETCH_PHOTO_ON_LOGIN = process.env.LDAP_FETCH_PHOTO_ON_LOGIN !== "false";
+const TEST_ROLE_USERS = new Set([
+  "TEST_C_ADMIN",
+  "TEST_C_NE1",
+  "TEST_C_HK1",
+  "TEST_C_NK1",
+  "TEST_C_NK2",
+]);
 
 export async function POST(req: Request) {
   const startedAt = Date.now();
@@ -23,6 +31,13 @@ export async function POST(req: Request) {
       { success: false, message: "กรุณาระบุ Username และ Password" },
       { status: 400 }
     );
+  }
+
+  const testRoleResult = await tryTestRoleLogin(loginName, rawPassword, selectedPlantCode);
+
+  if (testRoleResult) {
+    console.log(`[login] test role completed in ${Date.now() - startedAt}ms`);
+    return testRoleResult;
   }
 
   const localAdminResult = await tryLocalAdminLogin(loginName, rawPassword, selectedPlantCode);
@@ -231,6 +246,93 @@ async function tryLocalAdminLogin(username: string, password: string, plantCode:
     department: "System Admin",
     costCenter: null,
     companyCode: null,
+    plantCode,
+  };
+
+  const token = await createSessionToken(sessionUser);
+  const cookieStore = await cookies();
+
+  cookieStore.set("session", token, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "lax",
+    path: "/",
+    maxAge: 60 * 60 * 8,
+  });
+
+  return Response.json({
+    success: true,
+    user: sessionUser,
+  });
+}
+
+async function tryTestRoleLogin(username: string, password: string, plantCode: string) {
+  const normalizedUsername = username.trim().toUpperCase();
+  const enabled =
+    process.env.TEST_ROLE_LOGIN_ENABLED === "true" ||
+    (process.env.TEST_ROLE_LOGIN_ENABLED !== "false" && process.env.NODE_ENV !== "production");
+  const testPassword = process.env.TEST_ROLE_PASSWORD ?? "test";
+
+  if (!enabled || !TEST_ROLE_USERS.has(normalizedUsername)) return null;
+
+  if (password !== testPassword) {
+    return Response.json(
+      { success: false, message: "Test Role Login ไม่สำเร็จ Password ไม่ถูกต้อง" },
+      { status: 401 },
+    );
+  }
+
+  const rows = await prisma.$queryRaw<Array<{
+    jr_role_emp_no: string;
+    jr_role_username: string | null;
+    jr_role_name: string | null;
+    jr_role_email: string | null;
+    jr_role_role: string;
+  }>>`
+    SELECT TOP (1)
+      jr_role_emp_no,
+      jr_role_username,
+      jr_role_name,
+      jr_role_email,
+      jr_role_role
+    FROM dbo.jr_role_user
+    WHERE jr_role_status = ${"ACTIVE"}
+      AND (
+        jr_role_emp_no = ${normalizedUsername}
+        OR jr_role_username = ${normalizedUsername}
+      )
+    ORDER BY jr_role_role ASC
+  `;
+  const roleUser = rows[0];
+
+  if (!roleUser) {
+    return Response.json(
+      { success: false, message: "ไม่พบ Test Role User ที่ ACTIVE ใน jr_role_user" },
+      { status: 401 },
+    );
+  }
+
+  const selectedTeamCode = mapPlantCodeToTeamCode(plantCode);
+  const allowedTeamCode = getCenterTeamCodeFromRoles([roleUser.jr_role_role], plantCode);
+
+  if (selectedTeamCode && !allowedTeamCode) {
+    return Response.json(
+      {
+        success: false,
+        message: `Test Role นี้ไม่มีสิทธิ์ Plant ${plantCode}`,
+      },
+      { status: 403 },
+    );
+  }
+
+  const sessionUser = {
+    id: roleUser.jr_role_emp_no,
+    username: roleUser.jr_role_username || roleUser.jr_role_emp_no,
+    name: roleUser.jr_role_name || roleUser.jr_role_emp_no,
+    email: roleUser.jr_role_email,
+    department: roleUser.jr_role_role,
+    costCenter: null,
+    companyCode: "0650",
     plantCode,
   };
 

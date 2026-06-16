@@ -21,7 +21,7 @@ import {
   getJrAssignmentTeamMembers,
   type JrAssignmentTeamMember,
 } from "@/lib/jr-assignment";
-import { isAdminUser } from "@/lib/roles";
+import { isAdminUser, mapPlantCodeToTeamCode } from "@/lib/roles";
 import { verifySessionToken, type SessionUser } from "@/lib/session";
 
 type TechnicianJrPageProps = {
@@ -72,6 +72,7 @@ export default async function TechnicianJrPage({
 
   const user = await verifySessionToken(token);
   const isAdmin = await isAdminUser(user);
+  const technicianTeamCode = mapPlantCodeToTeamCode(user.plantCode);
   const params = (await searchParams) ?? {};
   const accepted = getValue(params.accepted) === "1";
   const teamSaved = getValue(params.teamSaved) === "1";
@@ -206,6 +207,7 @@ export default async function TechnicianJrPage({
               {activeTask ? (
                 <TaskCard
                   task={activeTask}
+                  technicianTeamCode={technicianTeamCode}
                   teamMembers={teamMembers.filter(
                     (member) => member.jr_team_asg_id === activeTask.jr_asg_id,
                   )}
@@ -345,9 +347,11 @@ function TechnicianTaskQueue({
 
 function TaskCard({
   task,
+  technicianTeamCode,
   teamMembers,
 }: {
   task: TechnicianTaskRow;
+  technicianTeamCode: string;
   teamMembers: JrAssignmentTeamMember[];
 }) {
   const isClosedByRequest =
@@ -424,6 +428,7 @@ function TaskCard({
 
       <TechnicianTeamPanel
         assignmentId={task.jr_asg_id}
+        technicianRoleCode={getTechnicianRoleCode(task.jr_asg_unit, technicianTeamCode)}
         readOnly={isAccepted}
         acceptOnSubmit={isAssigned}
         footerActions={
@@ -915,6 +920,13 @@ function getQueuePageHref(
   }
 
   return `${basePath}?${params.toString()}`;
+}
+
+function getTechnicianRoleCode(unitCode: string, teamCode: string) {
+  if (!teamCode) return "";
+  const prefix = unitCode === "M" ? "MTN" : unitCode;
+
+  return `${prefix}_${teamCode}`;
 }
 
 function getVisiblePages(page: number, totalPages: number) {
