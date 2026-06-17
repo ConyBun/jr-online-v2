@@ -228,8 +228,10 @@ export default async function AssignedJrPage({
                   <AssignmentPanel
                     jrId={detail.jr_req_id}
                     defaultTeamCode={defaultAssignmentTeam}
+                    allowAllTeams={isAdmin}
                     initialAssignments={assignments.map((assignment) => ({
                       unit: assignment.jr_asg_unit,
+                      teamCode: assignment.jr_asg_team_code,
                       empNo: assignment.jr_asg_emp_no,
                       empName: assignment.jr_asg_emp_name,
                       dept: assignment.jr_asg_dept,

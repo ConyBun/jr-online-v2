@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { cookies } from "next/headers";
+import { unstable_noStore as noStore } from "next/cache";
 import { verifySessionToken } from "@/lib/session";
 import {
   ClipboardList,
@@ -12,11 +13,8 @@ import {
   Users,
   Wrench,
 } from "lucide-react";
-import { isAdminUser } from "@/lib/roles";
-import {
-  canAlwaysViewApprovalQueue,
-  hasPendingApprovalForViewer,
-} from "@/lib/jr-approval";
+import { canAlwaysViewApprovalQueue, hasPendingApprovalForViewer } from "@/lib/jr-approval";
+import { getActiveRoleCodesForUser, isAdminUser } from "@/lib/roles";
 
 type ActiveMenu =
   | "home"
@@ -49,17 +47,40 @@ const menuItems = [
 }>;
 
 export default async function AppSidebar({ active }: AppSidebarProps) {
+  noStore();
   const cookieStore = await cookies();
   const token = cookieStore.get("session")?.value;
   const user = token ? await verifySessionToken(token).catch(() => null) : null;
-  const isAdmin = await isAdminUser(user);
-  const hasPendingApproval = user ? await hasPendingApprovalForViewer(user) : false;
-  const canViewApproval = Boolean(user && canAlwaysViewApprovalQueue(user));
-  const visibleMenuItems = menuItems.filter(
-    (item) =>
-      (item.key !== "admin" || isAdmin) &&
-      (item.key !== "approval" || hasPendingApproval || canViewApproval),
+  const [isAdmin, roleCodes, hasPendingApproval] = await Promise.all([
+    isAdminUser(user),
+    getActiveRoleCodesForUser(user),
+    user ? hasPendingApprovalForViewer(user) : false,
+  ]);
+  const canViewApproval = Boolean(
+    user && (isAdmin || hasPendingApproval || canAlwaysViewApprovalQueue(user)),
   );
+  const canViewAssigned = isAdmin || hasAnyRole(roleCodes, [
+    "DISPATCHER",
+    "C_ADMIN",
+    "C_NE1",
+    "C_HK1",
+    "C_NK1",
+    "C_NK2",
+  ]);
+  const canViewTechnician = isAdmin || roleCodes.some((role) =>
+    role === "TECHNICIAN" ||
+    role.startsWith("MTN_") ||
+    role.startsWith("UT_") ||
+    role.startsWith("ENG_"),
+  );
+  const visibleMenuItems = menuItems.filter((item) => {
+    if (item.key === "admin") return isAdmin;
+    if (item.key === "approval") return canViewApproval;
+    if (item.key === "assigned") return canViewAssigned;
+    if (item.key === "technician") return canViewTechnician;
+
+    return true;
+  });
 
   return (
     <aside className="w-40 min-h-screen flex justify-center bg-[#0f1115] py-8">
@@ -87,6 +108,10 @@ export default async function AppSidebar({ active }: AppSidebarProps) {
       </nav>
     </aside>
   );
+}
+
+function hasAnyRole(roles: readonly string[], allowedRoles: readonly string[]) {
+  return roles.some((role) => allowedRoles.includes(role));
 }
 
 function SidebarItem({

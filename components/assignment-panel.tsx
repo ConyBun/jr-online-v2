@@ -13,6 +13,8 @@ type Employee = {
   department: string | null;
   costCenter: string | null;
   email: string | null;
+  roleCode?: string | null;
+  teamCode?: string | null;
 };
 
 type AssignmentUnit = {
@@ -36,8 +38,10 @@ type Pagination = {
 type AssignmentPanelProps = {
   jrId: string;
   defaultTeamCode?: string;
+  allowAllTeams?: boolean;
   initialAssignments?: Array<{
     unit: string;
+    teamCode?: string | null;
     empNo: string | null;
     empName: string | null;
     dept: string | null;
@@ -64,6 +68,7 @@ const assignmentTeams: AssignmentTeam[] = [
 export default function AssignmentPanel({
   jrId,
   defaultTeamCode = "",
+  allowAllTeams = false,
   initialAssignments = [],
 }: AssignmentPanelProps) {
   const initialResponsible = Object.fromEntries(
@@ -86,7 +91,10 @@ export default function AssignmentPanel({
     useState<Record<string, Employee | null>>(initialResponsible);
   const [teamByUnit, setTeamByUnit] = useState<Record<string, string>>(() =>
     Object.fromEntries(
-      initialAssignments.map((assignment) => [assignment.unit, defaultTeamCode]),
+      initialAssignments.map((assignment) => [
+        assignment.unit,
+        assignment.teamCode || defaultTeamCode,
+      ]),
     ),
   );
   const [activeUnit, setActiveUnit] = useState<string | null>(null);
@@ -146,7 +154,7 @@ export default function AssignmentPanel({
     const searchText = searchValue.trim();
     const requestId = searchRequestId.current + 1;
     searchRequestId.current = requestId;
-    const role = getTechnicianRole(activeUnit, teamByUnit[activeUnit]);
+    const role = getTechnicianRole(activeUnit, teamByUnit[activeUnit], allowAllTeams);
 
     setIsLoading(true);
     setError("");
@@ -191,7 +199,7 @@ export default function AssignmentPanel({
         setIsLoading(false);
       }
     }
-  }, [activeUnit, teamByUnit]);
+  }, [activeUnit, teamByUnit, allowAllTeams]);
 
   useEffect(() => {
     if (!activeUnit) return;
@@ -204,7 +212,7 @@ export default function AssignmentPanel({
   }, [activeUnit, query, searchEmployees]);
 
   const openEmployeeLookup = (unitCode: string) => {
-    if (!teamByUnit[unitCode]) return;
+    if (!allowAllTeams && !teamByUnit[unitCode]) return;
 
     setActiveUnit(unitCode);
     setQuery("");
@@ -233,6 +241,13 @@ export default function AssignmentPanel({
 
   const selectEmployee = (employee: Employee) => {
     if (!activeUnit) return;
+
+    if (employee.teamCode) {
+      setTeamByUnit((current) => ({
+        ...current,
+        [activeUnit]: employee.teamCode || current[activeUnit] || "",
+      }));
+    }
 
     setResponsibleByUnit((current) => ({
       ...current,
@@ -371,6 +386,7 @@ export default function AssignmentPanel({
                   className="grid gap-2 rounded-md border border-slate-200 bg-slate-50 p-2.5 sm:grid-cols-[52px_1fr_140px] sm:items-center"
                 >
                   <div className="text-sm font-bold text-[#7f1d1d]">{unitCode}</div>
+                  <input type="hidden" name={`${unitCode}_teamCode`} value={teamByUnit[unitCode] ?? ""} />
                   <input type="hidden" name={`${unitCode}_empNo`} value={employee?.id ?? ""} />
                   <input type="hidden" name={`${unitCode}_empName`} value={employee?.name ?? ""} />
                   <input type="hidden" name={`${unitCode}_dept`} value={employee?.department ?? ""} />
@@ -418,14 +434,14 @@ export default function AssignmentPanel({
                   <button
                     type="button"
                     onClick={() => openEmployeeLookup(unitCode)}
-                    disabled={isLocked || !teamByUnit[unitCode]}
+                    disabled={isLocked || (!allowAllTeams && !teamByUnit[unitCode])}
                     className="flex h-8 items-center justify-center gap-2 rounded-md bg-[#111827] px-3 text-xs font-semibold text-white hover:bg-black disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-600"
                   >
                     {isLocked ? <Clock3 size={15} /> : <UserRound size={15} />}
                     {isLocked ? (
                       lockedStatus === "ACCEPTED" ? "Accepted" : "Waiting"
-                    ) : teamByUnit[unitCode] ? null : "Select team"}
-                    {teamByUnit[unitCode] || isLocked ? "Search" : ""}
+                    ) : teamByUnit[unitCode] || allowAllTeams ? null : "Select team"}
+                    {teamByUnit[unitCode] || isLocked || allowAllTeams ? "Search" : ""}
                   </button>
                 </div>
               );
@@ -444,7 +460,10 @@ export default function AssignmentPanel({
           selectedUnits.filter((unitCode) => !lockedAssignments[unitCode]).length === 0 ||
           selectedUnits
             .filter((unitCode) => !lockedAssignments[unitCode])
-            .some((unitCode) => !teamByUnit[unitCode] || !responsibleByUnit[unitCode]?.id)
+            .some(
+              (unitCode) =>
+                (!allowAllTeams && !teamByUnit[unitCode]) || !responsibleByUnit[unitCode]?.id,
+            )
         }
       >
         มอบหมายงานให้หน่วยงานที่เลือก
@@ -618,9 +637,16 @@ function EmployeeLookupModal({
   );
 }
 
-function getTechnicianRole(unitCode: string, teamCode: string | undefined) {
-  if (!teamCode) return "";
+function getTechnicianRole(
+  unitCode: string,
+  teamCode: string | undefined,
+  allowAllTeams: boolean,
+) {
   const prefix = unitCode === "M" ? "MTN" : unitCode;
+
+  if (!teamCode) {
+    return allowAllTeams ? `${prefix}_ALL` : "";
+  }
 
   return `${prefix}_${teamCode}`;
 }

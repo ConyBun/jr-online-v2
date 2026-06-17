@@ -1,12 +1,14 @@
 import Link from "next/link";
 import { cookies } from "next/headers";
+import { unstable_noStore as noStore } from "next/cache";
 import { redirect } from "next/navigation";
+import { Prisma } from "@/generated/prisma/client";
 import AppSidebar from "@/components/app-sidebar";
 import RouteMonthPicker from "@/components/route-month-picker";
 import SubmitConfirmButton from "@/components/submit-confirm-button";
 import UserAvatar from "@/components/user-avatar";
+import { withFreshDb } from "@/lib/db-fresh";
 import {
-  canAlwaysViewApprovalQueue,
   type CompletedApprovalRow,
   getCompletedApprovalsForViewer,
   getPendingApprovalsForViewer,
@@ -23,7 +25,10 @@ type ApprovalView = "pending" | "done";
 
 const PAGE_SIZE = 10;
 
+export const dynamic = "force-dynamic";
+
 export default async function ApprovalJrPage({ searchParams }: ApprovalJrPageProps) {
+  noStore();
   const cookieStore = await cookies();
   const token = cookieStore.get("session")?.value;
 
@@ -34,18 +39,25 @@ export default async function ApprovalJrPage({ searchParams }: ApprovalJrPagePro
   const activeView: ApprovalView = getValue(params.view) === "done" ? "done" : "pending";
   const page = getPositiveInt(getValue(params.page), 1);
   const month = normalizeMonth(getValue(params.month));
-  const showAllMonths = getValue(params.all) === "1";
+  const requestedShowAllMonths = getValue(params.all) !== "0";
   const query = getValue(params.q).trim();
-  const monthRange = showAllMonths ? undefined : getMonthRange(month);
-  const [approvals, completedApprovals] = await Promise.all([
+  const monthRange = requestedShowAllMonths ? undefined : getMonthRange(month);
+  const [monthApprovals, monthCompletedApprovals] = await Promise.all([
     getPendingApprovalsForViewer(user, monthRange),
     getCompletedApprovalsForViewer(user, monthRange),
   ]);
-  const canViewApproval = canAlwaysViewApprovalQueue(user);
+  let approvals = monthApprovals;
+  let completedApprovals = monthCompletedApprovals;
+  let showAllMonths = requestedShowAllMonths;
 
-  if (approvals.length === 0 && completedApprovals.length === 0 && !canViewApproval) {
-    redirect("/main");
+  if (!requestedShowAllMonths && approvals.length === 0 && completedApprovals.length === 0) {
+    [approvals, completedApprovals] = await Promise.all([
+      getPendingApprovalsForViewer(user),
+      getCompletedApprovalsForViewer(user),
+    ]);
+    showAllMonths = true;
   }
+
   const filteredApprovals = filterApprovalRows(approvals, query);
   const filteredCompletedApprovals = filterApprovalRows(completedApprovals, query);
   const visibleCount =
@@ -117,7 +129,11 @@ export default async function ApprovalJrPage({ searchParams }: ApprovalJrPagePro
               <RouteMonthPicker
                 basePath="/approval-jr"
                 month={month}
-                preserve={{ view: activeView === "done" ? "done" : undefined, q: query || undefined }}
+                preserve={{
+                  view: activeView === "done" ? "done" : undefined,
+                  q: query || undefined,
+                  all: "0",
+                }}
               />
               <Link
                 href={getApprovalPageHref(activeView, 1, month, query, !showAllMonths)}
@@ -640,6 +656,137 @@ function filterApprovalRows<T extends PendingApprovalRow | CompletedApprovalRow>
 
 function normalizeSearch(value: string) {
   return value.trim().toLocaleLowerCase("th-TH");
+}
+
+async function getApprovalDebugInfo(
+  user: { id?: string | null; username?: string | null; email?: string | null },
+  dateRange?: { startDate: string; endDate: string },
+) {
+  const lookupValues = Array.from(
+    new Set(
+      [user.id, user.username, user.email]
+        .filter((value): value is string => typeof value === "string" && value.trim().length > 0)
+        .flatMap((value) => {
+          const trimmed = value.trim();
+          return [trimmed, trimmed.toUpperCase(), trimmed.toLowerCase()];
+        }),
+    ),
+  );
+
+  const identityRows = lookupValues.length
+    ? await withFreshDb((db) =>
+        db.$queryRaw<
+          Array<{
+            emp_person_num: string | null;
+            emp_scg_emp_id: string | null;
+            emp_user_id: string | null;
+            emp_email_bus: string | null;
+          }>
+        >`
+          SELECT TOP (1)
+            emp_person_num,
+            emp_scg_emp_id,
+            emp_user_id,
+            emp_email_bus
+          FROM dbo.emp_mstr
+          WHERE emp_user_id IN (${Prisma.join(lookupValues)})
+             OR emp_email_bus IN (${Prisma.join(lookupValues)})
+             OR emp_person_num IN (${Prisma.join(lookupValues)})
+             OR emp_scg_emp_id IN (${Prisma.join(lookupValues)})
+        `,
+      )
+    : [];
+
+  const identities = Array.from(
+    new Set(
+      [
+        user.id,
+        user.username,
+        user.email,
+        identityRows[0]?.emp_person_num,
+        identityRows[0]?.emp_scg_emp_id,
+        identityRows[0]?.emp_user_id,
+        identityRows[0]?.emp_email_bus,
+      ]
+        .filter((value): value is string => typeof value === "string" && value.trim().length > 0)
+        .map((value) => value.trim()),
+    ),
+  );
+
+  const lookupIds = identities.length > 0 ? identities : ["__approval_no_match__"];
+  const [pendingRows, doneRows, dbRows, pendingSampleRows, doneSampleRows] = await withFreshDb(
+    (db) =>
+      Promise.all([
+        db.$queryRaw<Array<{ total: number }>>`
+          SELECT COUNT(*) AS total
+          FROM dbo.jr_req r
+          JOIN dbo.jr_appr ap
+            ON ap.jr_appr_req_id = r.jr_req_id
+          WHERE r.jr_req_status = ${"WAIT_APPROVE"}
+            AND (${dateRange?.startDate ?? null} IS NULL OR r.jr_req_cr_dt >= ${dateRange?.startDate ?? null})
+            AND (${dateRange?.endDate ?? null} IS NULL OR r.jr_req_cr_dt < ${dateRange?.endDate ?? null})
+            AND ap.jr_appr_status = ${"WAIT"}
+            AND ap.jr_appr_emp_no IN (${Prisma.join(lookupIds)})
+            AND ap.jr_appr_seq = (
+              SELECT MIN(next_ap.jr_appr_seq)
+              FROM dbo.jr_appr next_ap
+              WHERE next_ap.jr_appr_req_id = r.jr_req_id
+                AND next_ap.jr_appr_status = ${"WAIT"}
+            )
+        `,
+        db.$queryRaw<Array<{ total: number }>>`
+          SELECT COUNT(*) AS total
+          FROM dbo.jr_req r
+          JOIN dbo.jr_appr ap
+            ON ap.jr_appr_req_id = r.jr_req_id
+          WHERE (${dateRange?.startDate ?? null} IS NULL OR r.jr_req_cr_dt >= ${dateRange?.startDate ?? null})
+            AND (${dateRange?.endDate ?? null} IS NULL OR r.jr_req_cr_dt < ${dateRange?.endDate ?? null})
+            AND ap.jr_appr_status IN (${"APPROVED"}, ${"REVISE"}, ${"REJECTED"})
+            AND ap.jr_appr_emp_no IN (${Prisma.join(lookupIds)})
+        `,
+        db.$queryRaw<Array<{ db_name: string | null }>>`
+          SELECT DB_NAME() AS db_name
+        `,
+        db.$queryRaw<Array<{ jr_req_no: string | null }>>`
+          SELECT TOP (5) r.jr_req_no
+          FROM dbo.jr_req r
+          JOIN dbo.jr_appr ap
+            ON ap.jr_appr_req_id = r.jr_req_id
+          WHERE r.jr_req_status = ${"WAIT_APPROVE"}
+            AND (${dateRange?.startDate ?? null} IS NULL OR r.jr_req_cr_dt >= ${dateRange?.startDate ?? null})
+            AND (${dateRange?.endDate ?? null} IS NULL OR r.jr_req_cr_dt < ${dateRange?.endDate ?? null})
+            AND ap.jr_appr_status = ${"WAIT"}
+            AND ap.jr_appr_emp_no IN (${Prisma.join(lookupIds)})
+            AND ap.jr_appr_seq = (
+              SELECT MIN(next_ap.jr_appr_seq)
+              FROM dbo.jr_appr next_ap
+              WHERE next_ap.jr_appr_req_id = r.jr_req_id
+                AND next_ap.jr_appr_status = ${"WAIT"}
+            )
+          ORDER BY r.jr_req_cr_dt ASC, r.jr_req_id ASC
+        `,
+        db.$queryRaw<Array<{ jr_req_no: string | null }>>`
+          SELECT TOP (5) r.jr_req_no
+          FROM dbo.jr_req r
+          JOIN dbo.jr_appr ap
+            ON ap.jr_appr_req_id = r.jr_req_id
+          WHERE (${dateRange?.startDate ?? null} IS NULL OR r.jr_req_cr_dt >= ${dateRange?.startDate ?? null})
+            AND (${dateRange?.endDate ?? null} IS NULL OR r.jr_req_cr_dt < ${dateRange?.endDate ?? null})
+            AND ap.jr_appr_status IN (${"APPROVED"}, ${"REVISE"}, ${"REJECTED"})
+            AND ap.jr_appr_emp_no IN (${Prisma.join(lookupIds)})
+          ORDER BY ap.jr_appr_dt DESC, r.jr_req_id DESC
+        `,
+      ]),
+  );
+
+  return {
+    identities,
+    dbName: dbRows[0]?.db_name ?? null,
+    pendingCount: Number(pendingRows[0]?.total ?? 0),
+    doneCount: Number(doneRows[0]?.total ?? 0),
+    pendingRows: pendingSampleRows.map((row) => row.jr_req_no || "-"),
+    doneRows: doneSampleRows.map((row) => row.jr_req_no || "-"),
+  };
 }
 
 function getVisiblePages(page: number, totalPages: number) {

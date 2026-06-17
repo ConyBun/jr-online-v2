@@ -3,7 +3,7 @@ import { ensureJrAssignTable } from "@/lib/jr-assignment";
 import { sendJrRequesterDecisionEmailFromRequest } from "@/lib/jr-email";
 import { getDefaultStatusSeq, getDefaultStatusSeqSup, JR_STATUS } from "@/lib/jr-status";
 import { hasRoleUser } from "@/lib/roles";
-import type { SessionUser } from "@/lib/session";
+import { getAuditUserId, type SessionUser } from "@/lib/session";
 
 export type AssignmentDecisionAction = "REVISE" | "REJECTED";
 
@@ -48,6 +48,7 @@ export async function decideJrFromAssignment({
   }
 
   const canDecide = await hasRoleUser(user, ["ADMIN", "DISPATCHER"]);
+  const auditUserId = getAuditUserId(user);
 
   if (!canDecide) {
     throw new JrAssignmentDecisionError("คุณไม่มีสิทธิ์ดำเนินการกับ JR นี้", "FORBIDDEN");
@@ -84,7 +85,7 @@ export async function decideJrFromAssignment({
       SET jr_req_status = ${action},
           jr_req_status_seq = ${getDefaultStatusSeq(action)},
           jr_req_status_seq_sup = ${getDefaultStatusSeqSup(action)},
-          jr_req_upd_by = ${user.id},
+          jr_req_upd_by = ${auditUserId},
           jr_req_upd_dt = SYSDATETIME()
       WHERE jr_req_id = ${jrId}
     `;

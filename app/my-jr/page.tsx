@@ -6,7 +6,7 @@ import AppSidebar from "@/components/app-sidebar";
 import MyJrLists, { type MyJrDraftItem, type MyJrSubmittedItem } from "@/components/my-jr-lists";
 import SuccessNoticeModal from "@/components/success-notice-modal";
 import UserAvatar from "@/components/user-avatar";
-import { prisma } from "@/lib/db";
+import { withFreshDb } from "@/lib/db-fresh";
 import { emptyJrDraftData, type JrDraftData } from "@/lib/jr-draft";
 import { validateJrRequestInput } from "@/lib/jr-request";
 import { isAdminUser } from "@/lib/roles";
@@ -50,6 +50,7 @@ type JrListRow = {
   jr_req_work_type: string | null;
   jr_req_mc_code: string | null;
   jr_req_emp_name: string | null;
+  is_creator: number;
   is_requester: number;
   is_approver: number;
   is_technician: number;
@@ -111,6 +112,7 @@ export default async function MyJrPage({ searchParams }: MyJrPageProps) {
   return (
     <main className="flex min-h-screen bg-[#0f1115] text-[#111827]">
       <SuccessNoticeModal
+        key={saved ? "my-jr-saved-open" : "my-jr-closed"}
         open={saved}
         title="บันทึก Draft เรียบร้อยแล้ว"
         message="บันทึกข้อมูลเอกสารเรียบร้อย โปรดช่วยเช็คเอกสารที่หน้า Draft อีกครั้ง แล้วค่อยกด Submit เอกสารครับ"
@@ -197,47 +199,49 @@ async function getDraftRows(
   const startDate = monthRange?.startDate ?? "1900-01-01";
   const endDate = monthRange?.endDate ?? "9999-12-31";
 
-  return await prisma.$queryRaw<DraftListRow[]>`
-    SELECT
-      CONVERT(varchar(30), jr_req_id) AS jr_req_id,
-      jr_req_draft_data,
-      jr_req_no,
-      jr_req_status,
-      COALESCE(s.jr_status_name, jr_req_status) AS jr_status_name,
-      s.jr_status_color,
-      CONVERT(varchar(10), jr_req_need_dt, 23) AS jr_req_need_dt,
-      jr_req_emp_no,
-      jr_req_emp_name,
-      jr_req_dept,
-      jr_req_cc,
-      jr_req_mc_code,
-      jr_req_cost_type,
-      jr_req_work_type,
-      jr_req_rank,
-      jr_req_budget_no,
-      jr_req_ac_code,
-      jr_req_ac_name,
-      jr_req_detail,
-      jr_req_op_status,
-      CONVERT(varchar(16), jr_req_upd_dt, 120) AS jr_req_upd_dt
-    FROM dbo.jr_req r
-    LEFT JOIN dbo.jr_status s
-      ON s.jr_status_code = r.jr_req_status
-    WHERE jr_req_status IN (${"DRAFT"}, ${"REVISE"})
-      AND (
-        ${monthRange ? 1 : 0} = 0
-        OR (
-          jr_req_upd_dt >= ${startDate}
-          AND jr_req_upd_dt < ${endDate}
+  return await withFreshDb((db) =>
+    db.$queryRaw<DraftListRow[]>`
+      SELECT
+        CONVERT(varchar(30), jr_req_id) AS jr_req_id,
+        jr_req_draft_data,
+        jr_req_no,
+        jr_req_status,
+        COALESCE(s.jr_status_name, jr_req_status) AS jr_status_name,
+        s.jr_status_color,
+        CONVERT(varchar(10), jr_req_need_dt, 23) AS jr_req_need_dt,
+        jr_req_emp_no,
+        jr_req_emp_name,
+        jr_req_dept,
+        jr_req_cc,
+        jr_req_mc_code,
+        jr_req_cost_type,
+        jr_req_work_type,
+        jr_req_rank,
+        jr_req_budget_no,
+        jr_req_ac_code,
+        jr_req_ac_name,
+        jr_req_detail,
+        jr_req_op_status,
+        CONVERT(varchar(16), jr_req_upd_dt, 120) AS jr_req_upd_dt
+      FROM dbo.jr_req r
+      LEFT JOIN dbo.jr_status s
+        ON s.jr_status_code = r.jr_req_status
+      WHERE jr_req_status IN (${"DRAFT"}, ${"REVISE"})
+        AND (
+          ${monthRange ? 1 : 0} = 0
+          OR (
+            jr_req_upd_dt >= ${startDate}
+            AND jr_req_upd_dt < ${endDate}
+          )
         )
-      )
-      AND (
-        jr_req_emp_no IN (${Prisma.join(identityValues)})
-        OR jr_req_cr_by IN (${Prisma.join(identityValues)})
-        OR ${isAdmin ? 1 : 0} = 1
-      )
-    ORDER BY jr_req_upd_dt DESC
-  `;
+        AND (
+          jr_req_emp_no IN (${Prisma.join(identityValues)})
+          OR jr_req_cr_by IN (${Prisma.join(identityValues)})
+          OR ${isAdmin ? 1 : 0} = 1
+        )
+      ORDER BY jr_req_upd_dt DESC
+    `,
+  );
 }
 
 async function getJrRows(
@@ -249,80 +253,84 @@ async function getJrRows(
   const startDate = monthRange?.startDate ?? "1900-01-01";
   const endDate = monthRange?.endDate ?? "9999-12-31";
 
-  return await prisma.$queryRaw<JrListRow[]>`
-    SELECT
-      CONVERT(varchar(30), r.jr_req_id) AS jr_req_id,
-      r.jr_req_no,
-      CONVERT(varchar(16), r.jr_req_upd_dt, 120) AS jr_req_date,
-      r.jr_req_status,
-      COALESCE(s.jr_status_name, r.jr_req_status) AS jr_status_name,
-      s.jr_status_color,
-      r.jr_req_work_type,
-      r.jr_req_mc_code,
-      r.jr_req_emp_name,
-      CASE WHEN r.jr_req_emp_no IN (${Prisma.join(identityValues)}) THEN 1 ELSE 0 END AS is_requester,
-      CASE WHEN EXISTS (
-        SELECT 1
-        FROM dbo.jr_appr ap_role
-        WHERE ap_role.jr_appr_req_id = r.jr_req_id
-          AND ap_role.jr_appr_emp_no IN (${Prisma.join(identityValues)})
-      ) THEN 1 ELSE 0 END AS is_approver,
-      CASE WHEN EXISTS (
-        SELECT 1
-        FROM dbo.jr_assign a_role
-        WHERE a_role.jr_asg_req_id = r.jr_req_id
-          AND a_role.jr_asg_emp_no IN (${Prisma.join(identityValues)})
-          AND a_role.jr_asg_status IN (${"ASSIGNED"}, ${"ACCEPTED"})
-      ) THEN 1 ELSE 0 END AS is_technician,
-      CASE WHEN EXISTS (
-        SELECT 1
-        FROM dbo.jr_assign_team t_role
-        WHERE t_role.jr_team_req_id = r.jr_req_id
-          AND t_role.jr_team_emp_no IN (${Prisma.join(identityValues)})
-          AND t_role.jr_team_status = ${"ACTIVE"}
-      ) THEN 1 ELSE 0 END AS is_team
-    FROM dbo.jr_req r
-    LEFT JOIN dbo.jr_status s
-      ON s.jr_status_code = r.jr_req_status
-    WHERE (
-        ${monthRange ? 1 : 0} = 0
-        OR (
-          r.jr_req_upd_dt >= ${startDate}
-          AND r.jr_req_upd_dt < ${endDate}
-        )
-      )
-      AND r.jr_req_status <> ${"DRAFT"}
-      AND (
-        ${isAdmin ? 1 : 0} = 1
-        OR r.jr_req_emp_no IN (${Prisma.join(identityValues)})
-        OR EXISTS (
+  return await withFreshDb((db) =>
+    db.$queryRaw<JrListRow[]>`
+      SELECT
+        CONVERT(varchar(30), r.jr_req_id) AS jr_req_id,
+        r.jr_req_no,
+        CONVERT(varchar(16), r.jr_req_upd_dt, 120) AS jr_req_date,
+        r.jr_req_status,
+        COALESCE(s.jr_status_name, r.jr_req_status) AS jr_status_name,
+        s.jr_status_color,
+        r.jr_req_work_type,
+        r.jr_req_mc_code,
+        r.jr_req_emp_name,
+        CASE WHEN r.jr_req_cr_by IN (${Prisma.join(identityValues)}) THEN 1 ELSE 0 END AS is_creator,
+        CASE WHEN r.jr_req_emp_no IN (${Prisma.join(identityValues)}) THEN 1 ELSE 0 END AS is_requester,
+        CASE WHEN EXISTS (
           SELECT 1
-          FROM dbo.jr_appr ap
-          WHERE ap.jr_appr_req_id = r.jr_req_id
-            AND ap.jr_appr_emp_no IN (${Prisma.join(identityValues)})
-        )
-        OR EXISTS (
+          FROM dbo.jr_appr ap_role
+          WHERE ap_role.jr_appr_req_id = r.jr_req_id
+            AND ap_role.jr_appr_emp_no IN (${Prisma.join(identityValues)})
+        ) THEN 1 ELSE 0 END AS is_approver,
+        CASE WHEN EXISTS (
           SELECT 1
-          FROM dbo.jr_assign a
-          WHERE a.jr_asg_req_id = r.jr_req_id
-            AND a.jr_asg_emp_no IN (${Prisma.join(identityValues)})
-            AND a.jr_asg_status IN (${"ASSIGNED"}, ${"ACCEPTED"})
-        )
-        OR EXISTS (
+          FROM dbo.jr_assign a_role
+          WHERE a_role.jr_asg_req_id = r.jr_req_id
+            AND a_role.jr_asg_emp_no IN (${Prisma.join(identityValues)})
+            AND a_role.jr_asg_status IN (${"ASSIGNED"}, ${"ACCEPTED"})
+        ) THEN 1 ELSE 0 END AS is_technician,
+        CASE WHEN EXISTS (
           SELECT 1
-          FROM dbo.jr_assign_team t
-          WHERE t.jr_team_req_id = r.jr_req_id
-            AND t.jr_team_emp_no IN (${Prisma.join(identityValues)})
-            AND t.jr_team_status = ${"ACTIVE"}
+          FROM dbo.jr_assign_team t_role
+          WHERE t_role.jr_team_req_id = r.jr_req_id
+            AND t_role.jr_team_emp_no IN (${Prisma.join(identityValues)})
+            AND t_role.jr_team_status = ${"ACTIVE"}
+        ) THEN 1 ELSE 0 END AS is_team
+      FROM dbo.jr_req r
+      LEFT JOIN dbo.jr_status s
+        ON s.jr_status_code = r.jr_req_status
+      WHERE (
+          ${monthRange ? 1 : 0} = 0
+          OR (
+            r.jr_req_upd_dt >= ${startDate}
+            AND r.jr_req_upd_dt < ${endDate}
+          )
         )
-        OR EXISTS (
-          SELECT 1
-          FROM STRING_SPLIT(COALESCE(r.jr_req_whoCanRead, ''), ',') reader
-          WHERE UPPER(LTRIM(RTRIM(reader.value))) IN (${Prisma.join(normalizedIdentityValues)})
+        AND r.jr_req_status <> ${"DRAFT"}
+        AND (
+          ${isAdmin ? 1 : 0} = 1
+          OR r.jr_req_cr_by IN (${Prisma.join(identityValues)})
+          OR r.jr_req_emp_no IN (${Prisma.join(identityValues)})
+          OR EXISTS (
+            SELECT 1
+            FROM dbo.jr_appr ap
+            WHERE ap.jr_appr_req_id = r.jr_req_id
+              AND ap.jr_appr_emp_no IN (${Prisma.join(identityValues)})
+          )
+          OR EXISTS (
+            SELECT 1
+            FROM dbo.jr_assign a
+            WHERE a.jr_asg_req_id = r.jr_req_id
+              AND a.jr_asg_emp_no IN (${Prisma.join(identityValues)})
+              AND a.jr_asg_status IN (${"ASSIGNED"}, ${"ACCEPTED"})
+          )
+          OR EXISTS (
+            SELECT 1
+            FROM dbo.jr_assign_team t
+            WHERE t.jr_team_req_id = r.jr_req_id
+              AND t.jr_team_emp_no IN (${Prisma.join(identityValues)})
+              AND t.jr_team_status = ${"ACTIVE"}
+          )
+          OR EXISTS (
+            SELECT 1
+            FROM STRING_SPLIT(COALESCE(r.jr_req_whoCanRead, ''), ',') reader
+            WHERE UPPER(LTRIM(RTRIM(reader.value))) IN (${Prisma.join(normalizedIdentityValues)})
+          )
         )
-      )
-    ORDER BY r.jr_req_upd_dt DESC, r.jr_req_id DESC
-  `;
+      ORDER BY r.jr_req_upd_dt DESC, r.jr_req_id DESC
+    `,
+  );
 }
 
 function getRelationLabels(row: JrListRow, isAdmin: boolean) {
@@ -352,25 +360,27 @@ async function getUserIdentityValues(user: SessionUser) {
   }> = [];
 
   try {
-    employeeRows = await prisma.$queryRaw<
-      Array<{
-        emp_person_num: string | null;
-        emp_scg_emp_id: string | null;
-        emp_user_id: string | null;
-        emp_email_bus: string | null;
-      }>
-    >`
-      SELECT TOP (1)
-        emp_person_num,
-        emp_scg_emp_id,
-        emp_user_id,
-        emp_email_bus
-      FROM dbo.emp_mstr
-      WHERE emp_person_num IN (${Prisma.join(baseValues)})
-        OR emp_scg_emp_id IN (${Prisma.join(baseValues)})
-        OR emp_user_id IN (${Prisma.join(baseValues)})
-        OR emp_email_bus IN (${Prisma.join(baseValues)})
-    `;
+    employeeRows = await withFreshDb((db) =>
+      db.$queryRaw<
+        Array<{
+          emp_person_num: string | null;
+          emp_scg_emp_id: string | null;
+          emp_user_id: string | null;
+          emp_email_bus: string | null;
+        }>
+      >`
+        SELECT TOP (1)
+          emp_person_num,
+          emp_scg_emp_id,
+          emp_user_id,
+          emp_email_bus
+        FROM dbo.emp_mstr
+        WHERE emp_person_num IN (${Prisma.join(baseValues)})
+          OR emp_scg_emp_id IN (${Prisma.join(baseValues)})
+          OR emp_user_id IN (${Prisma.join(baseValues)})
+          OR emp_email_bus IN (${Prisma.join(baseValues)})
+      `,
+    );
   } catch (error) {
     console.warn("[my-jr] identity lookup failed, using session identity fallback", error);
   }

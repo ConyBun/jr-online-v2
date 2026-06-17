@@ -1,9 +1,9 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { prisma } from "@/lib/db";
+import { Prisma } from "@/generated/prisma/client";
+import { withFreshDb } from "@/lib/db-fresh";
 import {
   getApprovalAction,
-  getPendingApprovalsForViewer,
   type ApprovalAction,
 } from "@/lib/jr-approval";
 import { createApprovalTokens } from "@/lib/jr-approval-token";
@@ -33,16 +33,15 @@ export async function POST(request: Request) {
     redirect("/approval-jr");
   }
 
-  const pendingApprovals = await getPendingApprovalsForViewer(user);
-  const canUseApprovalLink = pendingApprovals.some((approval) => approval.jr_req_id === jrId);
-
-  if (!canUseApprovalLink) {
-    redirect("/approval-jr");
-  }
-
   const currentApproval = await getCurrentApprovalForToken(jrId);
 
   if (!currentApproval?.jr_appr_emp_no) {
+    redirect("/approval-jr");
+  }
+
+  const viewerIds = await getApprovalViewerIds(user);
+
+  if (!viewerIds.includes(currentApproval.jr_appr_emp_no.trim().toUpperCase())) {
     redirect("/approval-jr");
   }
 
@@ -60,18 +59,20 @@ export async function POST(request: Request) {
 }
 
 async function getCurrentApprovalForToken(jrId: string) {
-  const rows = await prisma.$queryRaw<CurrentApprovalRow[]>`
-    SELECT TOP (1)
-      CONVERT(varchar(30), ap.jr_appr_id) AS jr_appr_id,
-      ap.jr_appr_emp_no
-    FROM dbo.jr_req r
-    JOIN dbo.jr_appr ap
-      ON ap.jr_appr_req_id = r.jr_req_id
-    WHERE r.jr_req_id = ${jrId}
-      AND r.jr_req_status = ${"WAIT_APPROVE"}
-      AND ap.jr_appr_status = ${"WAIT"}
-    ORDER BY ap.jr_appr_seq ASC
-  `;
+  const rows = await withFreshDb((db) =>
+    db.$queryRaw<CurrentApprovalRow[]>`
+      SELECT TOP (1)
+        CONVERT(varchar(30), ap.jr_appr_id) AS jr_appr_id,
+        ap.jr_appr_emp_no
+      FROM dbo.jr_req r
+      JOIN dbo.jr_appr ap
+        ON ap.jr_appr_req_id = r.jr_req_id
+      WHERE r.jr_req_id = ${jrId}
+        AND r.jr_req_status = ${"WAIT_APPROVE"}
+        AND ap.jr_appr_status = ${"WAIT"}
+      ORDER BY ap.jr_appr_seq ASC
+    `,
+  );
 
   return rows[0] ?? null;
 }
@@ -79,4 +80,63 @@ async function getCurrentApprovalForToken(jrId: string) {
 function getString(formData: FormData, name: string) {
   const value = formData.get(name);
   return typeof value === "string" ? value.trim() : "";
+}
+
+async function getApprovalViewerIds(user: {
+  id?: string | null;
+  username?: string | null;
+  email?: string | null;
+}) {
+  const lookupValues = Array.from(
+    new Set(
+      [user.id, user.username, user.email]
+        .filter((value): value is string => typeof value === "string" && value.trim().length > 0)
+        .flatMap((value) => {
+          const trimmed = value.trim();
+          return [trimmed, trimmed.toUpperCase(), trimmed.toLowerCase()];
+        }),
+    ),
+  );
+
+  if (lookupValues.length === 0) {
+    return [];
+  }
+
+  const rows = await withFreshDb((db) =>
+    db.$queryRaw<
+      Array<{
+        emp_person_num: string | null;
+        emp_scg_emp_id: string | null;
+        emp_user_id: string | null;
+        emp_email_bus: string | null;
+      }>
+    >`
+      SELECT TOP (1)
+        emp_person_num,
+        emp_scg_emp_id,
+        emp_user_id,
+        emp_email_bus
+      FROM dbo.emp_mstr
+      WHERE emp_user_id IN (${Prisma.join(lookupValues)})
+         OR emp_email_bus IN (${Prisma.join(lookupValues)})
+         OR emp_person_num IN (${Prisma.join(lookupValues)})
+         OR emp_scg_emp_id IN (${Prisma.join(lookupValues)})
+    `,
+  );
+
+  return Array.from(
+    new Set(
+      [
+        user.id,
+        user.username,
+        user.email,
+        rows[0]?.emp_person_num,
+        rows[0]?.emp_scg_emp_id,
+        rows[0]?.emp_user_id,
+        rows[0]?.emp_email_bus,
+      ]
+        .filter((value): value is string => typeof value === "string" && value.trim().length > 0)
+        .map((value) => value.trim().toUpperCase()),
+    ),
+  );
 }

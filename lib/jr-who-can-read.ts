@@ -190,7 +190,10 @@ async function resolveEmpUserIds(
   const normalizedValues = Array.from(
     new Set(rawValues.map((value) => normalizeEmployeeKey(value)).filter(Boolean)),
   );
-  const values = [...rawValues, ...normalizedValues];
+  const emailUserIds = Array.from(
+    new Set(rawValues.map((value) => getEmailUserId(value)).filter(Boolean)),
+  );
+  const values = Array.from(new Set([...rawValues, ...normalizedValues, ...emailUserIds]));
 
   if (values.length === 0) return [];
 
@@ -200,8 +203,11 @@ async function resolveEmpUserIds(
     WHERE emp_user_id IN (${Prisma.join(values)})
       OR emp_person_num IN (${Prisma.join(values)})
       OR emp_scg_emp_id IN (${Prisma.join(values)})
+      OR emp_email_bus IN (${Prisma.join(values)})
       OR REPLACE(emp_person_num, '-', '') IN (${Prisma.join(values)})
       OR REPLACE(emp_scg_emp_id, '-', '') IN (${Prisma.join(values)})
+      OR LTRIM(RTRIM(CONCAT(emp_th_firstname, N' ', emp_th_lastname))) IN (${Prisma.join(values)})
+      OR LTRIM(RTRIM(CONCAT(emp_en_firstname, N' ', emp_en_lastname))) IN (${Prisma.join(values)})
   `;
   const mappedUserIds = rows
     .map((row) => row.emp_user_id?.trim().toUpperCase())
@@ -276,4 +282,12 @@ function normalizeCandidate(value: string) {
 
 function normalizeEmployeeKey(value: string) {
   return value.replace(/-/g, "").trim();
+}
+
+function getEmailUserId(value: string) {
+  const [userId, domain] = value.split("@");
+
+  if (!userId || !domain) return "";
+
+  return userId.trim();
 }

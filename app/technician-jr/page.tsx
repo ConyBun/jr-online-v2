@@ -106,16 +106,19 @@ export default async function TechnicianJrPage({
   return (
     <main className="flex min-h-screen bg-[#0f1115] text-[#111827]">
       <SuccessNoticeModal
+        key={accepted ? "technician-accepted-open" : "technician-accepted-closed"}
         open={accepted}
         title="รับงานเรียบร้อยแล้ว"
         message="สามารถดูข้อมูลเพิ่มเติมได้ที่ CMMS"
       />
       <SuccessNoticeModal
+        key={rejected ? "technician-rejected-open" : "technician-rejected-closed"}
         open={rejected}
         title="Reject ใบงานเรียบร้อยแล้ว"
         message="ระบบได้ทำการแจ้งเตือนผู้แจ้งงานและบันทึกประวัติการ Reject ใบงานเรียบร้อยแล้ว"
       />
       <SuccessNoticeModal
+        key={teamSaved ? "technician-team-open" : "technician-team-closed"}
         open={teamSaved}
         title="บันทึกทีมงานเรียบร้อยแล้ว"
         message="ระบบบันทึกข้อมูลทีมงานหรือยืนยันว่าไม่มีทีมงานเพิ่มเติมเรียบร้อยแล้ว"

@@ -1,6 +1,7 @@
 import { formatJrNo, getBangkokDateKey } from "@/lib/jr-number";
+import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/db";
-import type { SessionUser } from "@/lib/session";
+import { getAuditUserId, type SessionUser } from "@/lib/session";
 import { moveTempAttachmentToJr } from "@/lib/attachments";
 import { isAdminUser } from "@/lib/roles";
 import { ensureJrReferenceColumns } from "@/lib/jr-reference-columns";
@@ -10,7 +11,10 @@ import {
   getDefaultStatusSeqSup,
   JR_STATUS,
 } from "@/lib/jr-status";
-import { addJrWhoCanReadUsers, ensureJrWhoCanReadColumn } from "@/lib/jr-who-can-read";
+import {
+  ensureJrWhoCanReadColumn,
+  syncJrWhoCanReadUsers,
+} from "@/lib/jr-who-can-read";
 
 export type JrRequestInput = {
   requesterId: string;
@@ -75,6 +79,13 @@ type AttachmentNameRow = {
   jr_attach_org_name: string | null;
 };
 
+type RequesterIdentityRow = {
+  emp_person_num: string | null;
+  emp_scg_emp_id: string | null;
+  emp_user_id: string | null;
+  emp_email_bus: string | null;
+};
+
 export async function ensureJrRequestColumns() {
   await ensureJrStatusInfrastructure();
   await ensureJrReferenceColumns();
@@ -106,6 +117,7 @@ export async function createJrRequest(input: JrRequestInput, user: SessionUser) 
   const jrNoPrefix = user.plantCode ? `${user.plantCode.trim().toUpperCase()}-` : "";
   const waitApproveSeq = getDefaultStatusSeq(JR_STATUS.WAIT_APPROVE);
   const waitApproveSeqSup = getDefaultStatusSeqSup(JR_STATUS.WAIT_APPROVE);
+  const auditUserId = getAuditUserId(user);
 
   await ensureJrRequestColumns();
 
@@ -181,9 +193,9 @@ export async function createJrRequest(input: JrRequestInput, user: SessionUser) 
         ${waitApproveSeq},
         ${waitApproveSeqSup},
         ${null},
-        ${user.id},
+        ${auditUserId},
         SYSDATETIME(),
-        ${user.id},
+        ${auditUserId},
         SYSDATETIME()
       );
 
@@ -192,13 +204,9 @@ export async function createJrRequest(input: JrRequestInput, user: SessionUser) 
     const jrReqId = insertedRows[0]?.jr_req_id;
 
     if (jrReqId) {
-      await addJrWhoCanReadUsers(tx, jrReqId, [
-        input.requesterId,
-        input.requesterName,
-        user.username,
-        user.id,
-        user.name,
-        user.email,
+      const whoCanReadCandidates = await getWhoCanReadCandidates(tx, input, user);
+      await syncJrWhoCanReadUsers(tx, jrReqId, [
+        ...whoCanReadCandidates,
       ]);
 
       const approvers = parseApprovers(input.approvers);
@@ -316,6 +324,7 @@ export async function submitDraftJrRequest(
   const jrNoPrefix = user.plantCode ? `${user.plantCode.trim().toUpperCase()}-` : "";
   const waitApproveSeq = getDefaultStatusSeq(JR_STATUS.WAIT_APPROVE);
   const waitApproveSeqSup = getDefaultStatusSeqSup(JR_STATUS.WAIT_APPROVE);
+  const auditUserId = getAuditUserId(user);
 
   if (!/^\d+$/.test(draftId)) {
     return await createJrRequest(input, user);
@@ -333,6 +342,7 @@ export async function submitDraftJrRequest(
         AND (
           jr_req_emp_no = ${user.id}
           OR jr_req_cr_by = ${user.id}
+          OR jr_req_cr_by = ${user.username}
           OR ${isAdmin ? 1 : 0} = 1
         )
     `;
@@ -375,19 +385,13 @@ export async function submitDraftJrRequest(
           jr_req_status_seq = ${waitApproveSeq},
           jr_req_status_seq_sup = ${waitApproveSeqSup},
           jr_req_draft_data = NULL,
-          jr_req_upd_by = ${user.id},
+          jr_req_upd_by = ${auditUserId},
           jr_req_upd_dt = SYSDATETIME()
       WHERE jr_req_id = ${draft.jr_req_id}
     `;
 
-    await addJrWhoCanReadUsers(tx, draft.jr_req_id, [
-      input.requesterId,
-      input.requesterName,
-      user.username,
-      user.id,
-      user.name,
-      user.email,
-    ]);
+    const whoCanReadCandidates = await getWhoCanReadCandidates(tx, input, user);
+    await syncJrWhoCanReadUsers(tx, draft.jr_req_id, [...whoCanReadCandidates]);
 
     const approvers = parseApprovers(input.approvers);
 
@@ -517,6 +521,8 @@ export async function getRevisableJrRequest(jrId: string, user: SessionUser) {
       AND jr_req_status = ${"REVISE"}
       AND (
         jr_req_emp_no = ${user.id}
+        OR jr_req_cr_by = ${user.id}
+        OR jr_req_cr_by = ${user.username}
         OR ${isAdmin ? 1 : 0} = 1
       )
   `;
@@ -591,6 +597,7 @@ export async function resubmitRevisedJrRequest(
   const missingFields = validateJrRequestInput(input);
   const waitApproveSeq = getDefaultStatusSeq(JR_STATUS.WAIT_APPROVE);
   const waitApproveSeqSup = getDefaultStatusSeqSup(JR_STATUS.WAIT_APPROVE);
+  const auditUserId = getAuditUserId(user);
   await ensureJrRequestColumns();
 
   if (missingFields.length > 0) {
@@ -607,6 +614,8 @@ export async function resubmitRevisedJrRequest(
         AND jr_req_status = ${"REVISE"}
         AND (
           jr_req_emp_no = ${user.id}
+          OR jr_req_cr_by = ${user.id}
+          OR jr_req_cr_by = ${user.username}
           OR ${isAdmin ? 1 : 0} = 1
         )
     `;
@@ -639,19 +648,13 @@ export async function resubmitRevisedJrRequest(
           jr_req_status = ${JR_STATUS.WAIT_APPROVE},
           jr_req_status_seq = ${waitApproveSeq},
           jr_req_status_seq_sup = ${waitApproveSeqSup},
-          jr_req_upd_by = ${user.id},
+          jr_req_upd_by = ${auditUserId},
           jr_req_upd_dt = SYSDATETIME()
       WHERE jr_req_id = ${jrId}
     `;
 
-    await addJrWhoCanReadUsers(tx, jrId, [
-      input.requesterId,
-      input.requesterName,
-      user.username,
-      user.id,
-      user.name,
-      user.email,
-    ]);
+    const whoCanReadCandidates = await getWhoCanReadCandidates(tx, input, user);
+    await syncJrWhoCanReadUsers(tx, jrId, [...whoCanReadCandidates]);
 
     await tx.$executeRaw`
       DELETE FROM dbo.jr_appr_token
@@ -767,6 +770,7 @@ export async function saveRevisedJrRequest(
   user: SessionUser,
 ) {
   const isAdmin = await isAdminUser(user);
+  const auditUserId = getAuditUserId(user);
   await ensureJrRequestColumns();
 
   const result = await prisma.$executeRaw`
@@ -788,12 +792,14 @@ export async function saveRevisedJrRequest(
         jr_req_ac_name = ${input.costElementName || null},
         jr_req_detail = ${input.workDetail || null},
         jr_req_op_status = ${input.operationStatus || null},
-        jr_req_upd_by = ${user.id},
+        jr_req_upd_by = ${auditUserId},
         jr_req_upd_dt = SYSDATETIME()
     WHERE jr_req_id = ${jrId}
       AND jr_req_status = ${"REVISE"}
       AND (
         jr_req_emp_no = ${user.id}
+        OR jr_req_cr_by = ${user.id}
+        OR jr_req_cr_by = ${user.username}
         OR ${isAdmin ? 1 : 0} = 1
       )
   `;
@@ -801,6 +807,11 @@ export async function saveRevisedJrRequest(
   if (result === 0) {
     throw new JrRequestValidationError(["JR ไม่อยู่ในสถานะ Revise หรือไม่มีสิทธิ์แก้ไข"]);
   }
+
+  await prisma.$transaction(async (tx) => {
+    const whoCanReadCandidates = await getWhoCanReadCandidates(tx, input, user);
+    await syncJrWhoCanReadUsers(tx, jrId, [...whoCanReadCandidates]);
+  });
 
   const jrRows = await prisma.$queryRaw<Array<{ jr_req_no: string | null }>>`
     SELECT TOP (1) jr_req_no
@@ -833,6 +844,62 @@ export async function saveRevisedJrRequest(
   `;
 
   return { id: jrId };
+}
+
+async function getWhoCanReadCandidates(
+  tx: Prisma.TransactionClient,
+  input: JrRequestInput,
+  user: SessionUser,
+) {
+  const baseCandidates = [
+    input.requesterId,
+    input.requesterName,
+    user.username,
+    user.id,
+    user.name,
+    user.email,
+  ];
+  const requesterLookupValues = Array.from(
+    new Set(
+      [input.requesterId, input.requesterName]
+        .filter((value): value is string => typeof value === "string" && value.trim().length > 0)
+        .flatMap((value) => {
+          const trimmed = value.trim();
+          return [trimmed, trimmed.replace(/-/g, "")];
+        }),
+    ),
+  );
+
+  if (requesterLookupValues.length === 0) {
+    return baseCandidates;
+  }
+
+  const requesterRows = await tx.$queryRaw<RequesterIdentityRow[]>`
+    SELECT TOP (1)
+      emp_person_num,
+      emp_scg_emp_id,
+      emp_user_id,
+      emp_email_bus
+    FROM dbo.emp_mstr
+    WHERE emp_person_num IN (${Prisma.join(requesterLookupValues)})
+      OR emp_scg_emp_id IN (${Prisma.join(requesterLookupValues)})
+      OR REPLACE(emp_person_num, '-', '') IN (${Prisma.join(requesterLookupValues)})
+      OR REPLACE(emp_scg_emp_id, '-', '') IN (${Prisma.join(requesterLookupValues)})
+      OR emp_user_id IN (${Prisma.join(requesterLookupValues)})
+      OR emp_email_bus IN (${Prisma.join(requesterLookupValues)})
+      OR LTRIM(RTRIM(CONCAT(emp_th_firstname, N' ', emp_th_lastname))) IN (${Prisma.join(requesterLookupValues)})
+      OR LTRIM(RTRIM(CONCAT(emp_en_firstname, N' ', emp_en_lastname))) IN (${Prisma.join(requesterLookupValues)})
+    ORDER BY emp_person_num ASC
+  `;
+  const requester = requesterRows[0];
+
+  return [
+    ...baseCandidates,
+    requester?.emp_person_num,
+    requester?.emp_scg_emp_id,
+    requester?.emp_user_id,
+    requester?.emp_email_bus,
+  ];
 }
 
 export class JrRequestValidationError extends Error {

@@ -80,6 +80,13 @@ const TECHNICIAN_ROLES: JrRole[] = [
   "ENG_NK2",
 ];
 
+type RoleIdentityRow = {
+  emp_person_num: string | null;
+  emp_scg_emp_id: string | null;
+  emp_user_id: string | null;
+  emp_email_bus: string | null;
+};
+
 export async function ensureJrRoleTable() {
   await prisma.$executeRaw`
     IF OBJECT_ID(N'dbo.jr_role_user', N'U') IS NULL
@@ -149,6 +156,9 @@ export async function isAdminUser(user: Pick<SessionUser, "id" | "username"> | n
   if (isConfiguredAdmin(user)) return true;
 
   await ensureJrRoleTable();
+  const { exactValues, upperValues } = await getRoleIdentityValues(user);
+  const safeExactValues = exactValues.length > 0 ? exactValues : ["__NO_ID__"];
+  const safeUpperValues = upperValues.length > 0 ? upperValues : ["__NO_ID__"];
 
   const rows = await prisma.$queryRaw<Array<{ has_role: number }>>`
     SELECT TOP (1) 1 AS has_role
@@ -156,8 +166,9 @@ export async function isAdminUser(user: Pick<SessionUser, "id" | "username"> | n
     WHERE jr_role_status = ${"ACTIVE"}
       AND jr_role_role IN (${Prisma.join(ADMIN_ROLES)})
       AND (
-        jr_role_emp_no = ${user.id}
-        OR jr_role_username = ${user.username}
+        LTRIM(RTRIM(jr_role_emp_no)) IN (${Prisma.join(safeExactValues)})
+        OR UPPER(LTRIM(RTRIM(COALESCE(jr_role_username, '')))) IN (${Prisma.join(safeUpperValues)})
+        OR UPPER(LTRIM(RTRIM(COALESCE(jr_role_email, '')))) IN (${Prisma.join(safeUpperValues)})
       )
   `;
 
@@ -174,6 +185,9 @@ export async function hasRoleUser(
   const roleValues = expandedRoles.length > 0 ? expandedRoles : ["__NO_ROLE__"];
 
   await ensureJrRoleTable();
+  const { exactValues, upperValues } = await getRoleIdentityValues(user);
+  const safeExactValues = exactValues.length > 0 ? exactValues : ["__NO_ID__"];
+  const safeUpperValues = upperValues.length > 0 ? upperValues : ["__NO_ID__"];
 
   const rows = await prisma.$queryRaw<Array<{ has_role: number }>>`
     SELECT TOP (1) 1 AS has_role
@@ -181,8 +195,9 @@ export async function hasRoleUser(
     WHERE jr_role_status = ${"ACTIVE"}
       AND jr_role_role IN (${Prisma.join(roleValues)})
       AND (
-        jr_role_emp_no = ${user.id}
-        OR jr_role_username = ${user.username}
+        LTRIM(RTRIM(jr_role_emp_no)) IN (${Prisma.join(safeExactValues)})
+        OR UPPER(LTRIM(RTRIM(COALESCE(jr_role_username, '')))) IN (${Prisma.join(safeUpperValues)})
+        OR UPPER(LTRIM(RTRIM(COALESCE(jr_role_email, '')))) IN (${Prisma.join(safeUpperValues)})
       )
   `;
 
@@ -195,19 +210,49 @@ export async function getActiveRoleCodesForUser(
   if (!user) return [];
 
   await ensureJrRoleTable();
+  const { exactValues, upperValues } = await getRoleIdentityValues(user);
+  const safeExactValues = exactValues.length > 0 ? exactValues : ["__NO_ID__"];
+  const safeUpperValues = upperValues.length > 0 ? upperValues : ["__NO_ID__"];
 
   const rows = await prisma.$queryRaw<Array<{ jr_role_role: JrRole }>>`
     SELECT jr_role_role
     FROM dbo.jr_role_user
     WHERE jr_role_status = ${"ACTIVE"}
       AND (
-        jr_role_emp_no = ${user.id}
-        OR jr_role_username = ${user.username}
+        LTRIM(RTRIM(jr_role_emp_no)) IN (${Prisma.join(safeExactValues)})
+        OR UPPER(LTRIM(RTRIM(COALESCE(jr_role_username, '')))) IN (${Prisma.join(safeUpperValues)})
+        OR UPPER(LTRIM(RTRIM(COALESCE(jr_role_email, '')))) IN (${Prisma.join(safeUpperValues)})
       )
     ORDER BY jr_role_role ASC
   `;
 
   return rows.map((row) => row.jr_role_role);
+}
+
+export async function getRoleDebugInfo(
+  user: Pick<SessionUser, "id" | "username"> | null | undefined,
+) {
+  if (!user) {
+    return {
+      userId: null,
+      username: null,
+      identities: [],
+      roles: [],
+      configuredAdmin: false,
+      localAdmin: false,
+    };
+  }
+
+  const { exactValues } = await getRoleIdentityValues(user);
+
+  return {
+    userId: user.id,
+    username: user.username,
+    identities: exactValues,
+    roles: await getActiveRoleCodesForUser(user),
+    configuredAdmin: isConfiguredAdmin(user),
+    localAdmin: isLocalAdmin(user.id),
+  };
 }
 
 export function getCenterTeamCodeFromRoles(
@@ -240,6 +285,19 @@ export function mapPlantCodeToTeamCode(plantCode?: string | null) {
   };
 
   return normalizedPlant ? plantMap[normalizedPlant] || "" : "";
+}
+
+export function mapPlantCodeToCompanyCode(plantCode?: string | null) {
+  const normalizedPlant = plantCode?.trim().toUpperCase();
+  const companyMap: Record<string, string> = {
+    SCG: "0650",
+    NKIE: "0650",
+    HK: "0650",
+    NK1: "0650",
+    NK2: "0650",
+  };
+
+  return normalizedPlant ? companyMap[normalizedPlant] || null : null;
 }
 
 export async function getRoleUsers() {
@@ -480,12 +538,83 @@ function isLocalAdmin(userId: string) {
 function isConfiguredAdmin(user: Pick<SessionUser, "id" | "username">) {
   const values = (process.env.JR_ADMIN_USERS ?? "")
     .split(",")
-    .map((value) => value.trim().toLowerCase())
+    .flatMap((value) => getIdentityVariants(value))
+    .map((value) => value.toLowerCase())
     .filter(Boolean);
 
   if (values.length === 0) return false;
 
-  return values.includes(user.id.toLowerCase()) || values.includes(user.username.toLowerCase());
+  const userValues = [user.id, user.username]
+    .flatMap((value) => getIdentityVariants(value))
+    .map((value) => value.toLowerCase());
+
+  return userValues.some((value) => values.includes(value));
+}
+
+async function getRoleIdentityValues(user: Pick<SessionUser, "id" | "username">) {
+  const values = new Set<string>();
+  const addValue = (value: string | null | undefined) => {
+    for (const variant of getIdentityVariants(value)) {
+      values.add(variant);
+    }
+  };
+
+  addValue(user.id);
+  addValue(user.username);
+
+  const baseValues = Array.from(values);
+  const safeSearchValues = baseValues.length > 0 ? baseValues : ["__NO_ID__"];
+  const rows = await prisma.$queryRaw<RoleIdentityRow[]>`
+    SELECT TOP (10)
+      emp_person_num,
+      emp_scg_emp_id,
+      emp_user_id,
+      emp_email_bus
+    FROM dbo.emp_mstr
+    WHERE LTRIM(RTRIM(COALESCE(emp_person_num, ''))) IN (${Prisma.join(safeSearchValues)})
+      OR LTRIM(RTRIM(COALESCE(emp_scg_emp_id, ''))) IN (${Prisma.join(safeSearchValues)})
+      OR UPPER(LTRIM(RTRIM(COALESCE(emp_user_id, '')))) IN (${Prisma.join(
+        safeSearchValues.map((value) => value.toUpperCase()),
+      )})
+      OR UPPER(LTRIM(RTRIM(COALESCE(emp_email_bus, '')))) IN (${Prisma.join(
+        safeSearchValues.map((value) => value.toUpperCase()),
+      )})
+  `;
+
+  for (const row of rows) {
+    addValue(row.emp_person_num);
+    addValue(row.emp_scg_emp_id);
+    addValue(row.emp_user_id);
+    addValue(row.emp_email_bus);
+  }
+
+  const exactValues = Array.from(values);
+  const upperValues = exactValues.map((value) => value.toUpperCase());
+
+  return {
+    exactValues,
+    upperValues,
+  };
+}
+
+function getIdentityVariants(value: string | null | undefined) {
+  const trimmed = value?.trim();
+  if (!trimmed) return [];
+
+  const variants = new Set<string>([trimmed]);
+  const slashParts = trimmed.split("\\").filter(Boolean);
+  const slashName = slashParts[slashParts.length - 1];
+
+  if (slashName) {
+    variants.add(slashName);
+  }
+
+  const [mailName] = trimmed.split("@");
+  if (mailName) {
+    variants.add(mailName);
+  }
+
+  return Array.from(variants).filter(Boolean);
 }
 
 async function findEmployee(value: string) {
@@ -506,6 +635,7 @@ async function findEmployee(value: string) {
       ))) AS emp_name
     FROM dbo.emp_mstr
     WHERE emp_person_num = ${value}
+      OR emp_scg_emp_id = ${value}
       OR emp_user_id = ${value}
       OR emp_email_bus = ${value}
   `;

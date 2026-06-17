@@ -15,7 +15,6 @@ type AttachmentRow = {
   jr_attach_type: string | null;
   jr_req_emp_no: string | null;
   jr_req_cr_by: string | null;
-  jr_req_com_code: string | null;
   jr_appr_emp_no: string | null;
 };
 
@@ -59,13 +58,15 @@ export async function GET(
       a.jr_attach_type,
       r.jr_req_emp_no,
       r.jr_req_cr_by,
-      r.jr_req_com_code,
       ap.jr_appr_emp_no
     FROM dbo.jr_attach a
     JOIN dbo.jr_req r ON r.jr_req_id = a.jr_attach_req_id
     LEFT JOIN dbo.jr_appr ap
       ON ap.jr_appr_req_id = r.jr_req_id
-      AND ap.jr_appr_emp_no = ${user.id}
+      AND (
+        ap.jr_appr_emp_no = ${user.id}
+        OR UPPER(ap.jr_appr_emp_no) = ${user.username.toUpperCase()}
+      )
     WHERE a.jr_attach_id = ${attachmentId}
   `;
   const attachment = rows[0];
@@ -76,7 +77,7 @@ export async function GET(
 
   const canAccess =
     canAccessAttachment(user, attachment, isAdmin) ||
-    (await canAccessAssignedAttachment(user.id, attachment.jr_req_id));
+    (await canAccessAssignedAttachment(user.id, user.username, attachment.jr_req_id));
 
   if (!canAccess) {
     return new Response("Forbidden", { status: 403 });
@@ -111,26 +112,32 @@ export async function GET(
 }
 
 function canAccessAttachment(
-  user: { id: string; companyCode: string | null },
+  user: { id: string; username: string },
   attachment: AttachmentRow,
   isAdmin: boolean,
 ) {
   if (isAdmin) return true;
-  if (attachment.jr_req_emp_no === user.id) return true;
-  if (attachment.jr_req_cr_by === user.id) return true;
-  if (attachment.jr_appr_emp_no === user.id) return true;
   if (
-    user.companyCode &&
-    attachment.jr_req_com_code &&
-    attachment.jr_req_com_code === user.companyCode
-  ) {
-    return true;
-  }
+    attachment.jr_req_emp_no === user.id ||
+    attachment.jr_req_emp_no?.toUpperCase() === user.username.toUpperCase()
+  ) return true;
+  if (
+    attachment.jr_req_cr_by === user.id ||
+    attachment.jr_req_cr_by?.toUpperCase() === user.username.toUpperCase()
+  ) return true;
+  if (
+    attachment.jr_appr_emp_no === user.id ||
+    attachment.jr_appr_emp_no?.toUpperCase() === user.username.toUpperCase()
+  ) return true;
 
   return false;
 }
 
-async function canAccessAssignedAttachment(userId: string, jrReqId: string) {
+async function canAccessAssignedAttachment(
+  userId: string,
+  username: string,
+  jrReqId: string,
+) {
   const tableRows = await prisma.$queryRaw<AssignmentTableRow[]>`
     SELECT
       OBJECT_ID(N'dbo.jr_assign', N'U') AS assign_table_id,
@@ -149,13 +156,19 @@ async function canAccessAssignedAttachment(userId: string, jrReqId: string) {
         SELECT 1
         FROM dbo.jr_assign
         WHERE jr_asg_req_id = ${jrReqId}
-          AND jr_asg_emp_no = ${userId}
+          AND (
+            jr_asg_emp_no = ${userId}
+            OR UPPER(jr_asg_emp_no) = ${username.toUpperCase()}
+          )
       )
       OR EXISTS (
         SELECT 1
         FROM dbo.jr_assign_team
         WHERE jr_team_req_id = ${jrReqId}
-          AND jr_team_emp_no = ${userId}
+          AND (
+            jr_team_emp_no = ${userId}
+            OR UPPER(jr_team_emp_no) = ${username.toUpperCase()}
+          )
           AND jr_team_status = ${"ACTIVE"}
       )
     `;
@@ -169,7 +182,10 @@ async function canAccessAssignedAttachment(userId: string, jrReqId: string) {
       SELECT 1
       FROM dbo.jr_assign
       WHERE jr_asg_req_id = ${jrReqId}
-        AND jr_asg_emp_no = ${userId}
+        AND (
+          jr_asg_emp_no = ${userId}
+          OR UPPER(jr_asg_emp_no) = ${username.toUpperCase()}
+        )
     )
   `;
 

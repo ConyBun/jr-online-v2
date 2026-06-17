@@ -1,0 +1,535 @@
+{
+  "schema": "openai.presentation.layout/v4",
+  "unit": "px",
+  "slide": {
+    "aid": "sl/3lc7cy",
+    "id": "3lc7cy",
+    "slide": 3,
+    "layoutId": "368232d9-5d28-4b1e-8bc8-e481d973afab",
+    "layoutName": "Title Slide",
+    "layoutType": "title",
+    "masterLayoutId": "088450a9-0aec-4e14-880e-f148d84b269b",
+    "masterLayoutName": "Master",
+    "backgroundColor": "#F8FAFC",
+    "frame": {
+      "left": 0,
+      "top": 0,
+      "width": 1280,
+      "height": 720
+    }
+  },
+  "theme": {
+    "colorSchemeName": "ChatGPT",
+    "colors": {
+      "accent1": "#156082",
+      "accent2": "#E97132",
+      "accent3": "#196B24",
+      "accent4": "#0F9ED5",
+      "accent5": "#A02B93",
+      "accent6": "#4EA72E",
+      "bg1": "#FFFFFF",
+      "bg2": "#000000",
+      "tx1": "#1F1F1F",
+      "tx2": "#FFFFFF",
+      "dk1": "#000000",
+      "lt1": "#FFFFFF",
+      "dk2": "#0E2841",
+      "lt2": "#E8E8E8",
+      "hlink": "#467886",
+      "folHlink": "#96607D"
+    },
+    "typefaces": [
+      "Aptos"
+    ]
+  },
+  "inheritedLayers": [
+    {
+      "scope": "layout",
+      "id": "368232d9-5d28-4b1e-8bc8-e481d973afab",
+      "name": "Title Slide",
+      "type": "title",
+      "parentLayoutId": "088450a9-0aec-4e14-880e-f148d84b269b",
+      "elements": []
+    },
+    {
+      "scope": "master",
+      "id": "088450a9-0aec-4e14-880e-f148d84b269b",
+      "name": "Master",
+      "type": "master",
+      "elements": []
+    }
+  ],
+  "elements": [
+    {
+      "order": 1,
+      "kind": "shape",
+      "scope": "slide",
+      "aid": "sh/9s36hcrm",
+      "id": "1",
+      "name": "title",
+      "bbox": [
+        64,
+        44,
+        650,
+        44
+      ],
+      "geometry": "rect",
+      "text": "2. ตรวจสอบหน้าหลักหลัง Login",
+      "textPreview": "2. ตรวจสอบหน้าหลักหลัง Login",
+      "resolvedFontSize": 34,
+      "resolvedTextStyle": {
+        "fontSize": 34,
+        "typeface": "Aptos",
+        "color": "#0F172A",
+        "bold": true,
+        "alignment": "left",
+        "insets": {
+          "top": 4.8,
+          "right": 9.6,
+          "bottom": 4.8,
+          "left": 9.6
+        }
+      },
+      "textLayout": {
+        "lineCount": 1,
+        "lines": [
+          {
+            "index": 1,
+            "text": "2. ตรวจสอบหน้าหลักหลัง Login"
+          }
+        ]
+      },
+      "paragraphs": [
+        {
+          "index": 1,
+          "text": "2. ตรวจสอบหน้าหลักหลัง Login",
+          "resolvedTextStyle": {
+            "fontSize": 34,
+            "typeface": "Aptos",
+            "color": "#0F172A",
+            "bold": true
+          },
+          "runs": [
+            {
+              "index": 1,
+              "text": "2. ตรวจสอบหน้าหลักหลัง Login",
+              "fontSize": 34,
+              "typeface": "Aptos",
+              "color": "#0F172A",
+              "bold": true
+            }
+          ],
+          "marginLeft": 0
+        }
+      ],
+      "lineWidth": 0
+    },
+    {
+      "order": 2,
+      "kind": "shape",
+      "scope": "slide",
+      "aid": "sh/y1kre1w7",
+      "id": "2",
+      "name": "desc",
+      "bbox": [
+        66,
+        92,
+        860,
+        36
+      ],
+      "geometry": "rect",
+      "text": "หลัง Login สำเร็จ ระบบจะแสดงเมนูด้านซ้าย ปฏิทิน JR และข้อมูลผู้ใช้งานพร้อม Plant ปัจจุบัน",
+      "textPreview": "หลัง Login สำเร็จ ระบบจะแสดงเมนูด้านซ้าย ปฏิทิน JR และข้อมูลผู้ใช้งานพร้อม Plant ปัจจุบัน",
+      "resolvedFontSize": 17,
+      "resolvedTextStyle": {
+        "fontSize": 17,
+        "typeface": "Aptos",
+        "color": "#475569",
+        "alignment": "left",
+        "insets": {
+          "top": 4.8,
+          "right": 9.6,
+          "bottom": 4.8,
+          "left": 9.6
+        }
+      },
+      "textLayout": {
+        "lineCount": 1,
+        "lines": [
+          {
+            "index": 1,
+            "text": "หลัง Login สำเร็จ ระบบจะแสดงเมนูด้านซ้าย ปฏิทิน JR และข้อมูลผู้ใช้งานพร้อม Plant ปัจจุบัน"
+          }
+        ]
+      },
+      "paragraphs": [
+        {
+          "index": 1,
+          "text": "หลัง Login สำเร็จ ระบบจะแสดงเมนูด้านซ้าย ปฏิทิน JR และข้อมูลผู้ใช้งานพร้อม Plant ปัจจุบัน",
+          "resolvedTextStyle": {
+            "fontSize": 17,
+            "typeface": "Aptos",
+            "color": "#475569"
+          },
+          "runs": [
+            {
+              "index": 1,
+              "text": "หลัง Login สำเร็จ ระบบจะแสดงเมนูด้านซ้าย ปฏิทิน JR และข้อมูลผู้ใช้งานพร้อม Plant ปัจจุบัน",
+              "fontSize": 17,
+              "typeface": "Aptos",
+              "color": "#475569"
+            }
+          ],
+          "marginLeft": 0
+        }
+      ],
+      "lineWidth": 0
+    },
+    {
+      "order": 3,
+      "kind": "shape",
+      "scope": "slide",
+      "aid": "sh/rmhk3q5o",
+      "id": "3",
+      "name": "main-page-frame",
+      "bbox": [
+        56,
+        142,
+        876,
+        500
+      ],
+      "geometry": "roundRect",
+      "fillColor": "#FFFFFF",
+      "lineColor": "#DBE3EF",
+      "lineWidth": 1
+    },
+    {
+      "order": 4,
+      "kind": "image",
+      "scope": "slide",
+      "aid": "im/9gr2p8nq",
+      "id": "4",
+      "bbox": [
+        64,
+        150,
+        860,
+        484
+      ],
+      "geometry": "roundRect",
+      "alt": "main-page",
+      "contentType": "image/png",
+      "imageFit": "contain",
+      "imageMask": {
+        "geometry": "roundRect",
+        "adjustmentList": [
+          {
+            "name": "adj",
+            "formula": "val 1653"
+          }
+        ]
+      },
+      "asset": {
+        "assetId": "9fe11b3c-05cf-4277-96ee-7945f809522d",
+        "contentType": "image/png",
+        "byteLength": 153761
+      }
+    },
+    {
+      "order": 5,
+      "kind": "shape",
+      "scope": "slide",
+      "aid": "sh/90je9cvi",
+      "id": "5",
+      "name": "side-note",
+      "bbox": [
+        960,
+        176,
+        250,
+        300
+      ],
+      "geometry": "roundRect",
+      "fillColor": "#FFF7ED",
+      "lineColor": "#FED7AA",
+      "lineWidth": 1
+    },
+    {
+      "order": 6,
+      "kind": "shape",
+      "scope": "slide",
+      "aid": "sh/yd0z6103",
+      "id": "6",
+      "name": "note-title",
+      "bbox": [
+        992,
+        210,
+        190,
+        30
+      ],
+      "geometry": "rect",
+      "text": "เมนูสำคัญ",
+      "textPreview": "เมนูสำคัญ",
+      "resolvedFontSize": 24,
+      "resolvedTextStyle": {
+        "fontSize": 24,
+        "typeface": "Aptos",
+        "color": "#7F1D1D",
+        "bold": true,
+        "alignment": "left",
+        "insets": {
+          "top": 4.8,
+          "right": 9.6,
+          "bottom": 4.8,
+          "left": 9.6
+        }
+      },
+      "textLayout": {
+        "lineCount": 1,
+        "lines": [
+          {
+            "index": 1,
+            "text": "เมนูสำคัญ"
+          }
+        ]
+      },
+      "paragraphs": [
+        {
+          "index": 1,
+          "text": "เมนูสำคัญ",
+          "resolvedTextStyle": {
+            "fontSize": 24,
+            "typeface": "Aptos",
+            "color": "#7F1D1D",
+            "bold": true
+          },
+          "runs": [
+            {
+              "index": 1,
+              "text": "เมนูสำคัญ",
+              "fontSize": 24,
+              "typeface": "Aptos",
+              "color": "#7F1D1D",
+              "bold": true
+            }
+          ],
+          "marginLeft": 0
+        }
+      ],
+      "lineWidth": 0
+    },
+    {
+      "order": 7,
+      "kind": "shape",
+      "scope": "slide",
+      "aid": "sh/rytsvu9k",
+      "id": "7",
+      "name": "note-body",
+      "bbox": [
+        994,
+        262,
+        190,
+        150
+      ],
+      "geometry": "rect",
+      "text": "• Create Request\n• My JR\n• รออนุมัติ\n• มอบหมายงาน\n• งานช่าง",
+      "textPreview": "• Create Request | • My JR | • รออนุมัติ | • มอบหมายงาน | • งานช่าง",
+      "resolvedFontSize": 18,
+      "resolvedTextStyle": {
+        "fontSize": 18,
+        "typeface": "Aptos",
+        "color": "#334155",
+        "alignment": "left",
+        "insets": {
+          "top": 4.8,
+          "right": 9.6,
+          "bottom": 4.8,
+          "left": 9.6
+        }
+      },
+      "textLayout": {
+        "lineCount": 5,
+        "lines": [
+          {
+            "index": 1,
+            "text": "• Create Request"
+          },
+          {
+            "index": 2,
+            "text": "• My JR"
+          },
+          {
+            "index": 3,
+            "text": "• รออนุมัติ"
+          },
+          {
+            "index": 4,
+            "text": "• มอบหมายงาน"
+          },
+          {
+            "index": 5,
+            "text": "• งานช่าง"
+          }
+        ]
+      },
+      "paragraphs": [
+        {
+          "index": 1,
+          "text": "• Create Request",
+          "resolvedTextStyle": {
+            "fontSize": 18,
+            "typeface": "Aptos",
+            "color": "#334155"
+          },
+          "runs": [
+            {
+              "index": 1,
+              "text": "• Create Request",
+              "fontSize": 18,
+              "typeface": "Aptos",
+              "color": "#334155"
+            }
+          ],
+          "marginLeft": 0
+        },
+        {
+          "index": 2,
+          "text": "• My JR",
+          "resolvedTextStyle": {
+            "fontSize": 18,
+            "typeface": "Aptos",
+            "color": "#334155"
+          },
+          "runs": [
+            {
+              "index": 1,
+              "text": "• My JR",
+              "fontSize": 18,
+              "typeface": "Aptos",
+              "color": "#334155"
+            }
+          ],
+          "marginLeft": 0
+        },
+        {
+          "index": 3,
+          "text": "• รออนุมัติ",
+          "resolvedTextStyle": {
+            "fontSize": 18,
+            "typeface": "Aptos",
+            "color": "#334155"
+          },
+          "runs": [
+            {
+              "index": 1,
+              "text": "• รออนุมัติ",
+              "fontSize": 18,
+              "typeface": "Aptos",
+              "color": "#334155"
+            }
+          ],
+          "marginLeft": 0
+        },
+        {
+          "index": 4,
+          "text": "• มอบหมายงาน",
+          "resolvedTextStyle": {
+            "fontSize": 18,
+            "typeface": "Aptos",
+            "color": "#334155"
+          },
+          "runs": [
+            {
+              "index": 1,
+              "text": "• มอบหมายงาน",
+              "fontSize": 18,
+              "typeface": "Aptos",
+              "color": "#334155"
+            }
+          ],
+          "marginLeft": 0
+        },
+        {
+          "index": 5,
+          "text": "• งานช่าง",
+          "resolvedTextStyle": {
+            "fontSize": 18,
+            "typeface": "Aptos",
+            "color": "#334155"
+          },
+          "runs": [
+            {
+              "index": 1,
+              "text": "• งานช่าง",
+              "fontSize": 18,
+              "typeface": "Aptos",
+              "color": "#334155"
+            }
+          ],
+          "marginLeft": 0
+        }
+      ],
+      "lineWidth": 0
+    },
+    {
+      "order": 8,
+      "kind": "shape",
+      "scope": "slide",
+      "aid": "sh/gr2p8nqx",
+      "id": "8",
+      "name": "footer-3",
+      "bbox": [
+        64,
+        674,
+        300,
+        24
+      ],
+      "geometry": "rect",
+      "text": "JR Online User Guide | 3",
+      "textPreview": "JR Online User Guide | 3",
+      "resolvedFontSize": 12,
+      "resolvedTextStyle": {
+        "fontSize": 12,
+        "typeface": "Aptos",
+        "color": "#94A3B8",
+        "alignment": "left",
+        "insets": {
+          "top": 4.8,
+          "right": 9.6,
+          "bottom": 4.8,
+          "left": 9.6
+        }
+      },
+      "textLayout": {
+        "lineCount": 1,
+        "lines": [
+          {
+            "index": 1,
+            "text": "JR Online User Guide | 3"
+          }
+        ]
+      },
+      "paragraphs": [
+        {
+          "index": 1,
+          "text": "JR Online User Guide | 3",
+          "resolvedTextStyle": {
+            "fontSize": 12,
+            "typeface": "Aptos",
+            "color": "#94A3B8"
+          },
+          "runs": [
+            {
+              "index": 1,
+              "text": "JR Online User Guide | 3",
+              "fontSize": 12,
+              "typeface": "Aptos",
+              "color": "#94A3B8"
+            }
+          ],
+          "marginLeft": 0
+        }
+      ],
+      "lineWidth": 0
+    }
+  ],
+  "composeRuns": []
+}

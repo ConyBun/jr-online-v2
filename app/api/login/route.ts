@@ -3,7 +3,11 @@ import { cookies } from "next/headers";
 import { createSessionToken } from "@/lib/session";
 import { cacheUserPhoto, fetchLdapUserPhoto } from "@/lib/ldap-photo";
 import { prisma } from "@/lib/db";
-import { getCenterTeamCodeFromRoles, mapPlantCodeToTeamCode } from "@/lib/roles";
+import {
+  getCenterTeamCodeFromRoles,
+  mapPlantCodeToCompanyCode,
+  mapPlantCodeToTeamCode,
+} from "@/lib/roles";
 
 export const runtime = "nodejs";
 
@@ -157,7 +161,7 @@ export async function POST(req: Request) {
       email: user.emp_email_bus,
       department: getEmployeeDepartment(user),
       costCenter: user.emp_cc_code,
-      companyCode: user.emp_com_code,
+      companyCode: user.emp_com_code || mapPlantCodeToCompanyCode(selectedPlantCode),
       plantCode: selectedPlantCode,
     };
 
@@ -245,7 +249,7 @@ async function tryLocalAdminLogin(username: string, password: string, plantCode:
     email: null,
     department: "System Admin",
     costCenter: null,
-    companyCode: null,
+    companyCode: mapPlantCodeToCompanyCode(plantCode),
     plantCode,
   };
 
@@ -332,7 +336,7 @@ async function tryTestRoleLogin(username: string, password: string, plantCode: s
     email: roleUser.jr_role_email,
     department: roleUser.jr_role_role,
     costCenter: null,
-    companyCode: "0650",
+    companyCode: mapPlantCodeToCompanyCode(plantCode),
     plantCode,
   };
 

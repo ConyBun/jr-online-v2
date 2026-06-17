@@ -1,0 +1,166 @@
+JR Online - UAT Deployment Guide
+================================
+
+คู่มือเตรียมระบบ JR Online ขึ้น Server สำหรับ UAT
+
+
+1. สิ่งที่เครื่อง Server ต้องมี
+-------------------------------
+- Node.js เวอร์ชันใกล้กับเครื่อง Dev ปัจจุบัน
+- Git
+- สามารถเชื่อมต่อ SQL Server ได้
+- เปิด port สำหรับเว็บ เช่น 3000 หรือใช้ IIS/Reverse proxy ไปออก 80/443
+- โฟลเดอร์สำหรับวางโปรเจ็ค เช่น D:\JR_Online\jronline
+- โฟลเดอร์ uploads\ สำหรับเก็บไฟล์แนบ และ user ที่รันระบบต้องมีสิทธิ์เขียนไฟล์
+
+
+2. ไฟล์ที่ต้องเอาไปบน Server
+-----------------------------
+แนะนำให้ดึง source code จาก GitHub
+
+ตัวอย่าง:
+
+git clone https://github.com/ConyBun/jr-online.git
+cd jr-online
+npm install
+
+ไฟล์/โฟลเดอร์ที่ไม่จำเป็นต้องเอาไปเอง:
+- .next
+- node_modules
+- .next-dev.log
+- .next-dev.err.log
+- .next-dev.combined.log
+- ไฟล์ temp หรือ log ระหว่าง development
+
+
+3. ไฟล์ .env บน Server
+-----------------------
+ต้องสร้างไฟล์ .env บน Server เอง และไม่ควร push ขึ้น GitHub
+
+ค่าหลักที่ควรตรวจสอบ:
+
+DATABASE_URL=...
+LDAP_URL=...
+LDAP_BASE_DN=...
+LDAP_DOMAIN=...
+SMTP_HOST=...
+SMTP_PORT=...
+SMTP_SECURE=...
+SMTP_USER=...
+SMTP_PASS=...
+SMTP_FROM=...
+APP_BASE_URL=http://server-ip-or-name:3000
+JR_ADMIN_USERS=...
+
+หมายเหตุ:
+- APP_BASE_URL สำคัญมาก เพราะลิงก์ในอีเมล Approve/Open JR จะใช้ค่านี้
+- ถ้า UAT ใช้ LAN เช่น 10.28.111.60 ให้ตั้งเป็น:
+
+APP_BASE_URL=http://10.28.111.60:3000
+
+
+4. Database ที่ต้องเตรียม
+-------------------------
+ต้องมี Database JR_Online และตารางหลักที่ระบบใช้ เช่น:
+
+- jr_req
+- jr_appr
+- jr_assign
+- jr_assign_team
+- jr_attach
+- jr_log
+- jr_status
+- jr_role_user
+- jr_role_log
+- jr_appr_token
+
+Master data/table ที่ระบบใช้อ้างอิง:
+
+- emp_mstr
+- cc_mstr
+- ac_mstr
+- mc_mstr
+- pbm_mstr
+
+ถ้ามีการเชื่อม CMMS:
+- ตรวจสอบ table/trigger ที่รับค่าปิดงานจาก CMMS
+- ตรวจสอบเงื่อนไข jr_req_status_seq = 90 หรือ jr_req_status_seq_sup = 999
+- ถ้าได้รับค่า 90 หรือ 999 ระบบควรแสดงสถานะเป็น CLOSED/ปิดงาน
+
+สิทธิ์ Database user:
+- SELECT
+- INSERT
+- UPDATE
+- สิทธิ์อื่น ๆ ตามที่จำเป็นต่อ table ที่ระบบใช้งาน
+
+
+5. Build และ Run ระบบ
+----------------------
+บน Server ให้รัน:
+
+npm run build
+npm run start
+
+ถ้าต้องให้เครื่องอื่นในวง LAN เข้าได้ ให้ลองใช้:
+
+npm run start -- -H 0.0.0.0 -p 3000
+
+หรือถ้า next start ไม่รับ flag ให้ใช้ environment variable:
+
+$env:HOSTNAME="0.0.0.0"
+$env:PORT="3000"
+npm run start
+
+
+6. Checklist ก่อนเริ่ม UAT
+--------------------------
+ควรทดสอบรายการเหล่านี้ก่อนให้ user UAT:
+
+- Login LDAP ได้
+- Local admin/test role login ได้หรือไม่ ตามที่ต้องการเปิดใช้
+- สร้าง JR ได้
+- แนบไฟล์ได้
+- เปิดดูไฟล์แนบได้
+- ดาวน์โหลดไฟล์แนบได้
+- Submit แล้วออกเลข JR ถูกต้อง
+- ส่งเมลถึงผู้อนุมัติได้
+- Approve ผ่านหน้าเว็บได้
+- Revise ผ่านหน้าเว็บได้
+- Reject ผ่านหน้าเว็บได้
+- Approve ผ่านลิงก์อีเมลได้
+- Open JR จากอีเมลแล้วเข้าเอกสารถูกใบ
+- มอบหมายงานให้หน่วยงาน/ช่างได้
+- ช่างรับงานได้
+- ช่าง Reject งานได้
+- เพิ่มทีมช่างได้
+- ส่งข้อมูลเข้า CMMS ได้
+- CMMS ส่งค่าปิดงานกลับมาแล้วเว็บแสดงปิดงาน
+- ค่า jr_req_whoCanRead ถูกต้อง
+- สิทธิ์ role admin/dispatcher/technician เห็นเมนูถูกต้อง
+
+
+7. ข้อแนะนำก่อน UAT
+-------------------
+- Backup Database ก่อนเริ่ม UAT
+- ล้างข้อมูล test ถ้าต้องการเริ่ม UAT แบบนับหนึ่ง
+- ตรวจสอบเลข JR ว่าต้องเริ่มจากเลขใด
+- ตรวจสอบ .env ให้ตรง UAT
+- ตรวจสอบ SMTP ว่าส่งออกได้จริง
+- ตรวจสอบ LDAP ว่า Server เข้าถึงได้
+- ตรวจสอบ firewall ว่าเปิด port 3000 หรือ port ที่ใช้งานแล้ว
+- ตรวจสอบสิทธิ์ folder uploads\
+- ปิดหรือจำกัด test role login ถ้าไม่ต้องการให้ user ใช้ผิด
+
+
+8. สรุปขั้นตอนสั้น ๆ
+--------------------
+1. เตรียม Server, Node.js, Git
+2. Clone code จาก GitHub
+3. สร้างไฟล์ .env บน Server
+4. ตรวจสอบ Database และสิทธิ์ DB user
+5. รัน npm install
+6. รัน npm run build
+7. รัน npm run start
+8. เปิด URL จากเครื่องใน LAN
+9. ทดสอบ Flow หลักก่อนให้ user UAT
+

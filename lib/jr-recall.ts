@@ -4,7 +4,7 @@ import { sendJrRecallNotificationEmailFromRequest } from "@/lib/jr-email";
 import { ensureJrReferenceColumns } from "@/lib/jr-reference-columns";
 import { isAdminUser } from "@/lib/roles";
 import { getDefaultStatusSeq, getDefaultStatusSeqSup, JR_STATUS } from "@/lib/jr-status";
-import type { SessionUser } from "@/lib/session";
+import { getAuditUserId, type SessionUser } from "@/lib/session";
 
 type RecallableJrRow = {
   jr_req_id: string;
@@ -35,6 +35,7 @@ export async function recallJrForRevision({
   requestOrigin?: string;
 }) {
   const isAdmin = await isAdminUser(user);
+  const auditUserId = getAuditUserId(user);
   await ensureJrReferenceColumns();
 
   const recalled = await prisma.$transaction(async (tx) => {
@@ -70,7 +71,7 @@ export async function recallJrForRevision({
       SET jr_req_status = ${JR_STATUS.REVISE},
           jr_req_status_seq = ${getDefaultStatusSeq(JR_STATUS.REVISE)},
           jr_req_status_seq_sup = ${getDefaultStatusSeqSup(JR_STATUS.REVISE)},
-          jr_req_upd_by = ${user.id},
+          jr_req_upd_by = ${auditUserId},
           jr_req_upd_dt = SYSDATETIME()
       WHERE jr_req_id = ${jrId}
         AND jr_req_status = ${"WAIT_APPROVE"}

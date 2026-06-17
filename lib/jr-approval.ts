@@ -1,5 +1,6 @@
 import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/db";
+import { withFreshDb } from "@/lib/db-fresh";
 import {
   sendJrApprovalEmailFromRequest,
   sendJrRequesterDecisionEmailFromRequest,
@@ -61,6 +62,7 @@ export async function processJrApproval({
   jrId,
   action,
   actorId,
+  actorUsername,
   remark,
   requestOrigin,
   allowLocalAdmin = false,
@@ -70,6 +72,7 @@ export async function processJrApproval({
   jrId: string;
   action: ApprovalAction;
   actorId: string;
+  actorUsername?: string;
   remark: string;
   requestOrigin?: string;
   allowLocalAdmin?: boolean;
@@ -94,11 +97,12 @@ export async function processJrApproval({
   }
 
   let nextSeq: number | null = null;
+  const auditActorId = actorUsername?.trim() || await resolveAuditActorId(actorId);
 
   if (action === "APPROVED") {
-    nextSeq = await approveCurrentStep(currentApprover, actorId, remark);
+    nextSeq = await approveCurrentStep(currentApprover, actorId, auditActorId, remark);
   } else {
-    await closeRequestWithDecision(currentApprover, action, actorId, remark);
+    await closeRequestWithDecision(currentApprover, action, actorId, auditActorId, remark);
   }
 
   if (action === "APPROVED" && nextSeq) {
@@ -131,6 +135,7 @@ export async function processJrApproval({
 async function approveCurrentStep(
   currentApprover: CurrentApproverRow,
   actorId: string,
+  auditActorId: string,
   remark: string,
 ) {
   return await prisma.$transaction(async (tx) => {
@@ -160,7 +165,7 @@ async function approveCurrentStep(
         SET jr_req_status = ${JR_STATUS.WAIT_ASSIGN},
             jr_req_status_seq = ${getDefaultStatusSeq(JR_STATUS.WAIT_ASSIGN)},
             jr_req_status_seq_sup = ${getDefaultStatusSeqSup(JR_STATUS.WAIT_ASSIGN)},
-            jr_req_upd_by = ${actorId},
+            jr_req_upd_by = ${auditActorId},
             jr_req_upd_dt = SYSDATETIME()
         WHERE jr_req_id = ${currentApprover.jr_req_id}
       `;
@@ -197,6 +202,7 @@ async function closeRequestWithDecision(
   currentApprover: CurrentApproverRow,
   action: "REJECTED" | "REVISE",
   actorId: string,
+  auditActorId: string,
   remark: string,
 ) {
   await prisma.$transaction(async (tx) => {
@@ -216,7 +222,7 @@ async function closeRequestWithDecision(
       SET jr_req_status = ${action},
           jr_req_status_seq = ${getDefaultStatusSeq(action)},
           jr_req_status_seq_sup = ${getDefaultStatusSeqSup(action)},
-          jr_req_upd_by = ${actorId},
+          jr_req_upd_by = ${auditActorId},
           jr_req_upd_dt = SYSDATETIME()
       WHERE jr_req_id = ${currentApprover.jr_req_id}
     `;
@@ -285,24 +291,26 @@ export async function hasPendingApprovalForViewer(user: {
   if (!viewerId && !canViewMirroredApprovals && !canViewAllApprovals) return false;
   const approvalEmpNos = await getApprovalVisibleEmpNos(user, mirror, canViewMirroredApprovals);
 
-  const rows = await prisma.$queryRaw<Array<{ has_pending: number }>>`
-    SELECT TOP (1) 1 AS has_pending
-    FROM dbo.jr_req r
-    JOIN dbo.jr_appr ap
-      ON ap.jr_appr_req_id = r.jr_req_id
-    WHERE r.jr_req_status = ${"WAIT_APPROVE"}
-      AND ap.jr_appr_status = ${"WAIT"}
-      AND (
-        ap.jr_appr_emp_no IN (${Prisma.join(approvalEmpNos)})
-        OR ${canViewAllApprovals ? 1 : 0} = 1
-      )
-      AND ap.jr_appr_seq = (
-        SELECT MIN(next_ap.jr_appr_seq)
-        FROM dbo.jr_appr next_ap
-        WHERE next_ap.jr_appr_req_id = r.jr_req_id
-          AND next_ap.jr_appr_status = ${"WAIT"}
-      )
-  `;
+  const rows = await withFreshDb((db) =>
+    db.$queryRaw<Array<{ has_pending: number }>>`
+      SELECT TOP (1) 1 AS has_pending
+      FROM dbo.jr_req r
+      JOIN dbo.jr_appr ap
+        ON ap.jr_appr_req_id = r.jr_req_id
+      WHERE r.jr_req_status = ${"WAIT_APPROVE"}
+        AND ap.jr_appr_status = ${"WAIT"}
+        AND (
+          ap.jr_appr_emp_no IN (${Prisma.join(approvalEmpNos)})
+          OR ${canViewAllApprovals ? 1 : 0} = 1
+        )
+        AND ap.jr_appr_seq = (
+          SELECT MIN(next_ap.jr_appr_seq)
+          FROM dbo.jr_appr next_ap
+          WHERE next_ap.jr_appr_req_id = r.jr_req_id
+            AND next_ap.jr_appr_status = ${"WAIT"}
+        )
+    `,
+  );
 
   return rows.length > 0;
 }
@@ -342,40 +350,42 @@ export async function getPendingApprovalsForViewer(user: {
   if (!viewerId && !canViewMirroredApprovals && !canViewAllApprovals) return [];
   const approvalEmpNos = await getApprovalVisibleEmpNos(user, mirror, canViewMirroredApprovals);
 
-  return await prisma.$queryRaw<PendingApprovalRow[]>`
-    SELECT
-      CONVERT(varchar(30), r.jr_req_id) AS jr_req_id,
-      r.jr_req_no,
-      CONVERT(varchar(16), r.jr_req_cr_dt, 120) AS jr_req_date,
-      r.jr_req_emp_no,
-      r.jr_req_emp_name,
-      r.jr_req_dept,
-      r.jr_req_work_type,
-      r.jr_req_mc_code,
-      COALESCE(s.jr_status_name, r.jr_req_status) AS jr_status_name,
-      s.jr_status_color,
-      ap.jr_appr_seq
-    FROM dbo.jr_req r
-    JOIN dbo.jr_appr ap
-      ON ap.jr_appr_req_id = r.jr_req_id
-    LEFT JOIN dbo.jr_status s
-      ON s.jr_status_code = r.jr_req_status
-    WHERE r.jr_req_status = ${"WAIT_APPROVE"}
-      AND (${dateRange?.startDate ?? null} IS NULL OR r.jr_req_cr_dt >= ${dateRange?.startDate ?? null})
-      AND (${dateRange?.endDate ?? null} IS NULL OR r.jr_req_cr_dt < ${dateRange?.endDate ?? null})
-      AND ap.jr_appr_status = ${"WAIT"}
-      AND (
-        ap.jr_appr_emp_no IN (${Prisma.join(approvalEmpNos)})
-        OR ${canViewAllApprovals ? 1 : 0} = 1
-      )
-      AND ap.jr_appr_seq = (
-        SELECT MIN(next_ap.jr_appr_seq)
-        FROM dbo.jr_appr next_ap
-        WHERE next_ap.jr_appr_req_id = r.jr_req_id
-          AND next_ap.jr_appr_status = ${"WAIT"}
-      )
-    ORDER BY r.jr_req_cr_dt ASC, r.jr_req_id ASC
-  `;
+  return await withFreshDb((db) =>
+    db.$queryRaw<PendingApprovalRow[]>`
+      SELECT
+        CONVERT(varchar(30), r.jr_req_id) AS jr_req_id,
+        r.jr_req_no,
+        CONVERT(varchar(16), r.jr_req_cr_dt, 120) AS jr_req_date,
+        r.jr_req_emp_no,
+        r.jr_req_emp_name,
+        r.jr_req_dept,
+        r.jr_req_work_type,
+        r.jr_req_mc_code,
+        COALESCE(s.jr_status_name, r.jr_req_status) AS jr_status_name,
+        s.jr_status_color,
+        ap.jr_appr_seq
+      FROM dbo.jr_req r
+      JOIN dbo.jr_appr ap
+        ON ap.jr_appr_req_id = r.jr_req_id
+      LEFT JOIN dbo.jr_status s
+        ON s.jr_status_code = r.jr_req_status
+      WHERE r.jr_req_status = ${"WAIT_APPROVE"}
+        AND (${dateRange?.startDate ?? null} IS NULL OR r.jr_req_cr_dt >= ${dateRange?.startDate ?? null})
+        AND (${dateRange?.endDate ?? null} IS NULL OR r.jr_req_cr_dt < ${dateRange?.endDate ?? null})
+        AND ap.jr_appr_status = ${"WAIT"}
+        AND (
+          ap.jr_appr_emp_no IN (${Prisma.join(approvalEmpNos)})
+          OR ${canViewAllApprovals ? 1 : 0} = 1
+        )
+        AND ap.jr_appr_seq = (
+          SELECT MIN(next_ap.jr_appr_seq)
+          FROM dbo.jr_appr next_ap
+          WHERE next_ap.jr_appr_req_id = r.jr_req_id
+            AND next_ap.jr_appr_status = ${"WAIT"}
+        )
+      ORDER BY r.jr_req_cr_dt ASC, r.jr_req_id ASC
+    `,
+  );
 }
 
 export async function getCompletedApprovalsForViewer(user: {
@@ -390,36 +400,38 @@ export async function getCompletedApprovalsForViewer(user: {
   if (!viewerId && !canViewMirroredApprovals && !canViewAllApprovals) return [];
   const approvalEmpNos = await getApprovalVisibleEmpNos(user, mirror, canViewMirroredApprovals);
 
-  return await prisma.$queryRaw<CompletedApprovalRow[]>`
-    SELECT
-      CONVERT(varchar(30), r.jr_req_id) AS jr_req_id,
-      r.jr_req_no,
-      CONVERT(varchar(16), r.jr_req_cr_dt, 120) AS jr_req_date,
-      r.jr_req_emp_no,
-      r.jr_req_emp_name,
-      r.jr_req_dept,
-      r.jr_req_work_type,
-      r.jr_req_mc_code,
-      COALESCE(s.jr_status_name, r.jr_req_status) AS jr_status_name,
-      s.jr_status_color,
-      ap.jr_appr_seq,
-      ap.jr_appr_status,
-      CONVERT(varchar(16), ap.jr_appr_dt, 120) AS jr_appr_dt,
-      ap.jr_appr_remark
-    FROM dbo.jr_req r
-    JOIN dbo.jr_appr ap
-      ON ap.jr_appr_req_id = r.jr_req_id
-    LEFT JOIN dbo.jr_status s
-      ON s.jr_status_code = r.jr_req_status
-    WHERE ap.jr_appr_status IN (${"APPROVED"}, ${"REVISE"}, ${"REJECTED"})
-      AND (${dateRange?.startDate ?? null} IS NULL OR r.jr_req_cr_dt >= ${dateRange?.startDate ?? null})
-      AND (${dateRange?.endDate ?? null} IS NULL OR r.jr_req_cr_dt < ${dateRange?.endDate ?? null})
-      AND (
-        ap.jr_appr_emp_no IN (${Prisma.join(approvalEmpNos)})
-        OR ${canViewAllApprovals ? 1 : 0} = 1
-      )
-    ORDER BY ap.jr_appr_dt DESC, r.jr_req_id DESC
-  `;
+  return await withFreshDb((db) =>
+    db.$queryRaw<CompletedApprovalRow[]>`
+      SELECT
+        CONVERT(varchar(30), r.jr_req_id) AS jr_req_id,
+        r.jr_req_no,
+        CONVERT(varchar(16), r.jr_req_cr_dt, 120) AS jr_req_date,
+        r.jr_req_emp_no,
+        r.jr_req_emp_name,
+        r.jr_req_dept,
+        r.jr_req_work_type,
+        r.jr_req_mc_code,
+        COALESCE(s.jr_status_name, r.jr_req_status) AS jr_status_name,
+        s.jr_status_color,
+        ap.jr_appr_seq,
+        ap.jr_appr_status,
+        CONVERT(varchar(16), ap.jr_appr_dt, 120) AS jr_appr_dt,
+        ap.jr_appr_remark
+      FROM dbo.jr_req r
+      JOIN dbo.jr_appr ap
+        ON ap.jr_appr_req_id = r.jr_req_id
+      LEFT JOIN dbo.jr_status s
+        ON s.jr_status_code = r.jr_req_status
+      WHERE ap.jr_appr_status IN (${"APPROVED"}, ${"REVISE"}, ${"REJECTED"})
+        AND (${dateRange?.startDate ?? null} IS NULL OR r.jr_req_cr_dt >= ${dateRange?.startDate ?? null})
+        AND (${dateRange?.endDate ?? null} IS NULL OR r.jr_req_cr_dt < ${dateRange?.endDate ?? null})
+        AND (
+          ap.jr_appr_emp_no IN (${Prisma.join(approvalEmpNos)})
+          OR ${canViewAllApprovals ? 1 : 0} = 1
+        )
+      ORDER BY ap.jr_appr_dt DESC, r.jr_req_id DESC
+    `,
+  );
 }
 
 export async function hasCompletedApprovalForViewer(user: {
@@ -434,17 +446,19 @@ export async function hasCompletedApprovalForViewer(user: {
   if (!viewerId && !canViewMirroredApprovals && !canViewAllApprovals) return false;
   const approvalEmpNos = await getApprovalVisibleEmpNos(user, mirror, canViewMirroredApprovals);
 
-  const rows = await prisma.$queryRaw<Array<{ has_completed: number }>>`
-    SELECT TOP (1) 1 AS has_completed
-    FROM dbo.jr_req r
-    JOIN dbo.jr_appr ap
-      ON ap.jr_appr_req_id = r.jr_req_id
-    WHERE ap.jr_appr_status IN (${"APPROVED"}, ${"REVISE"}, ${"REJECTED"})
-      AND (
-        ap.jr_appr_emp_no IN (${Prisma.join(approvalEmpNos)})
-        OR ${canViewAllApprovals ? 1 : 0} = 1
-      )
-  `;
+  const rows = await withFreshDb((db) =>
+    db.$queryRaw<Array<{ has_completed: number }>>`
+      SELECT TOP (1) 1 AS has_completed
+      FROM dbo.jr_req r
+      JOIN dbo.jr_appr ap
+        ON ap.jr_appr_req_id = r.jr_req_id
+      WHERE ap.jr_appr_status IN (${"APPROVED"}, ${"REVISE"}, ${"REJECTED"})
+        AND (
+          ap.jr_appr_emp_no IN (${Prisma.join(approvalEmpNos)})
+          OR ${canViewAllApprovals ? 1 : 0} = 1
+        )
+    `,
+  );
 
   return rows.length > 0;
 }
@@ -508,34 +522,54 @@ async function findEmployeeApprovalIdentity(values: string[]) {
 
   if (lookupValues.length === 0) return null;
 
-  const rows = await prisma.$queryRaw<
-    Array<{
-      emp_person_num: string | null;
-      emp_scg_emp_id: string | null;
-      emp_user_id: string | null;
-      emp_email_bus: string | null;
-    }>
-  >`
-    SELECT TOP (1)
-      emp_person_num,
-      emp_scg_emp_id,
-      emp_user_id,
-      emp_email_bus
-    FROM dbo.emp_mstr
-    WHERE emp_user_id IN (${Prisma.join(lookupValues)})
-       OR emp_email_bus IN (${Prisma.join(lookupValues)})
-       OR emp_person_num IN (${Prisma.join(lookupValues)})
-       OR emp_scg_emp_id IN (${Prisma.join(lookupValues)})
-    ORDER BY
-      CASE WHEN emp_user_id IN (${Prisma.join(lookupValues)}) THEN 0 ELSE 1 END,
-      emp_person_num ASC
-  `;
+  const rows = await withFreshDb((db) =>
+    db.$queryRaw<
+      Array<{
+        emp_person_num: string | null;
+        emp_scg_emp_id: string | null;
+        emp_user_id: string | null;
+        emp_email_bus: string | null;
+      }>
+    >`
+      SELECT TOP (1)
+        emp_person_num,
+        emp_scg_emp_id,
+        emp_user_id,
+        emp_email_bus
+      FROM dbo.emp_mstr
+      WHERE emp_user_id IN (${Prisma.join(lookupValues)})
+         OR emp_email_bus IN (${Prisma.join(lookupValues)})
+         OR emp_person_num IN (${Prisma.join(lookupValues)})
+         OR emp_scg_emp_id IN (${Prisma.join(lookupValues)})
+      ORDER BY
+        CASE WHEN emp_user_id IN (${Prisma.join(lookupValues)}) THEN 0 ELSE 1 END,
+        emp_person_num ASC
+    `,
+  );
 
   return rows[0] ?? null;
 }
 
 function isNonEmptyString(value: unknown): value is string {
   return typeof value === "string" && value.trim().length > 0;
+}
+
+async function resolveAuditActorId(actorId: string) {
+  const trimmedActorId = actorId.trim();
+  if (!trimmedActorId) return actorId;
+
+  const rows = await withFreshDb((db) =>
+    db.$queryRaw<Array<{ emp_user_id: string | null }>>`
+      SELECT TOP (1) emp_user_id
+      FROM dbo.emp_mstr
+      WHERE emp_person_num = ${trimmedActorId}
+         OR emp_scg_emp_id = ${trimmedActorId}
+         OR emp_user_id = ${trimmedActorId}
+         OR emp_email_bus = ${trimmedActorId}
+    `,
+  );
+
+  return rows[0]?.emp_user_id?.trim() || trimmedActorId;
 }
 
 function canViewAllPendingApprovals(user: { id?: string | null; username?: string | null }) {

@@ -12,7 +12,7 @@ import {
 } from "@/lib/jr-request";
 import { getDefaultStatusSeq, getDefaultStatusSeqSup, JR_STATUS } from "@/lib/jr-status";
 import { isAdminUser } from "@/lib/roles";
-import type { SessionUser } from "@/lib/session";
+import { getAuditUserId, type SessionUser } from "@/lib/session";
 
 export type JrDraftData = JrRequestInput & {
   jrNo?: string;
@@ -83,6 +83,7 @@ export async function saveJrDraft(formData: FormData, user: SessionUser) {
   const isAdmin = await isAdminUser(user);
   const draftStatusSeq = getDefaultStatusSeq(JR_STATUS.DRAFT);
   const draftStatusSeqSup = getDefaultStatusSeqSup(JR_STATUS.DRAFT);
+  const auditUserId = getAuditUserId(user);
 
   if (existing) {
     const isAdminEditingOtherDraft = isAdmin && existing.employeeNo !== user.id;
@@ -115,13 +116,14 @@ export async function saveJrDraft(formData: FormData, user: SessionUser) {
             jr_req_status_seq = ${draftStatusSeq},
             jr_req_status_seq_sup = ${draftStatusSeqSup},
             jr_req_draft_data = ${JSON.stringify(data)},
-            jr_req_upd_by = ${user.id},
+            jr_req_upd_by = ${auditUserId},
             jr_req_upd_dt = SYSDATETIME()
         WHERE CONVERT(varchar(30), jr_req_id) = ${draftId}
           AND jr_req_status = ${JR_STATUS.DRAFT}
           AND (
             jr_req_emp_no = ${user.id}
             OR jr_req_cr_by = ${user.id}
+            OR jr_req_cr_by = ${user.username}
             OR ${isAdmin ? 1 : 0} = 1
           )
       `;
@@ -211,9 +213,9 @@ export async function saveJrDraft(formData: FormData, user: SessionUser) {
         ${draftStatusSeq},
         ${draftStatusSeqSup},
         ${JSON.stringify(data)},
-        ${user.id},
+        ${auditUserId},
         SYSDATETIME(),
-        ${user.id},
+        ${auditUserId},
         SYSDATETIME()
       );
 
@@ -266,6 +268,7 @@ export async function getJrDraft(draftId: string, user: SessionUser) {
       AND (
         jr_req_emp_no = ${user.id}
         OR jr_req_cr_by = ${user.id}
+        OR jr_req_cr_by = ${user.username}
         OR ${isAdmin ? 1 : 0} = 1
       )
   `;
@@ -290,16 +293,18 @@ export async function getJrDraft(draftId: string, user: SessionUser) {
 
 export async function markJrDraftConverted(draftId: string, user: SessionUser) {
   const isAdmin = await isAdminUser(user);
+  const auditUserId = getAuditUserId(user);
 
   await prisma.$executeRaw`
     UPDATE dbo.jr_req
     SET jr_req_draft_data = NULL,
-        jr_req_upd_by = ${user.id},
+        jr_req_upd_by = ${auditUserId},
         jr_req_upd_dt = SYSDATETIME()
     WHERE CONVERT(varchar(30), jr_req_id) = ${draftId}
       AND (
         jr_req_emp_no = ${user.id}
         OR jr_req_cr_by = ${user.id}
+        OR jr_req_cr_by = ${user.username}
         OR ${isAdmin ? 1 : 0} = 1
       )
   `;
@@ -322,6 +327,7 @@ export async function deleteJrDraft(draftId: string, user: SessionUser) {
       AND (
         jr_req_emp_no = ${user.id}
         OR jr_req_cr_by = ${user.id}
+        OR jr_req_cr_by = ${user.username}
         OR ${isAdmin ? 1 : 0} = 1
       )
   `;

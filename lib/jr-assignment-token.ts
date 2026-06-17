@@ -15,6 +15,7 @@ type AssignmentTokenRow = {
   jr_asg_unit: string | null;
   jr_asg_emp_no: string | null;
   jr_asg_emp_name: string | null;
+  jr_asg_email: string | null;
   jr_req_status: string | null;
 };
 
@@ -119,6 +120,7 @@ export async function getAssignmentToken(token: string) {
       a.jr_asg_unit,
       a.jr_asg_emp_no,
       a.jr_asg_emp_name,
+      a.jr_asg_email,
       r.jr_req_status
     FROM dbo.jr_assign_token t
     JOIN dbo.jr_assign a

@@ -1,0 +1,519 @@
+{
+  "schema": "openai.presentation.layout/v4",
+  "unit": "px",
+  "slide": {
+    "aid": "sl/e6fqpj",
+    "id": "e6fqpj",
+    "slide": 2,
+    "layoutId": "368232d9-5d28-4b1e-8bc8-e481d973afab",
+    "layoutName": "Title Slide",
+    "layoutType": "title",
+    "masterLayoutId": "088450a9-0aec-4e14-880e-f148d84b269b",
+    "masterLayoutName": "Master",
+    "backgroundColor": "#F8FAFC",
+    "frame": {
+      "left": 0,
+      "top": 0,
+      "width": 1280,
+      "height": 720
+    }
+  },
+  "theme": {
+    "colorSchemeName": "ChatGPT",
+    "colors": {
+      "accent1": "#156082",
+      "accent2": "#E97132",
+      "accent3": "#196B24",
+      "accent4": "#0F9ED5",
+      "accent5": "#A02B93",
+      "accent6": "#4EA72E",
+      "bg1": "#FFFFFF",
+      "bg2": "#000000",
+      "tx1": "#1F1F1F",
+      "tx2": "#FFFFFF",
+      "dk1": "#000000",
+      "lt1": "#FFFFFF",
+      "dk2": "#0E2841",
+      "lt2": "#E8E8E8",
+      "hlink": "#467886",
+      "folHlink": "#96607D"
+    },
+    "typefaces": [
+      "Aptos"
+    ]
+  },
+  "inheritedLayers": [
+    {
+      "scope": "layout",
+      "id": "368232d9-5d28-4b1e-8bc8-e481d973afab",
+      "name": "Title Slide",
+      "type": "title",
+      "parentLayoutId": "088450a9-0aec-4e14-880e-f148d84b269b",
+      "elements": []
+    },
+    {
+      "scope": "master",
+      "id": "088450a9-0aec-4e14-880e-f148d84b269b",
+      "name": "Master",
+      "type": "master",
+      "elements": []
+    }
+  ],
+  "elements": [
+    {
+      "order": 1,
+      "kind": "shape",
+      "scope": "slide",
+      "aid": "sh/m1cfa9w3",
+      "id": "1",
+      "name": "title",
+      "bbox": [
+        64,
+        44,
+        500,
+        44
+      ],
+      "geometry": "rect",
+      "text": "1. Login เข้าระบบ",
+      "textPreview": "1. Login เข้าระบบ",
+      "resolvedFontSize": 36,
+      "resolvedTextStyle": {
+        "fontSize": 36,
+        "typeface": "Aptos",
+        "color": "#0F172A",
+        "bold": true,
+        "alignment": "left",
+        "insets": {
+          "top": 4.8,
+          "right": 9.6,
+          "bottom": 4.8,
+          "left": 9.6
+        }
+      },
+      "textLayout": {
+        "lineCount": 1,
+        "lines": [
+          {
+            "index": 1,
+            "text": "1. Login เข้าระบบ"
+          }
+        ]
+      },
+      "paragraphs": [
+        {
+          "index": 1,
+          "text": "1. Login เข้าระบบ",
+          "resolvedTextStyle": {
+            "fontSize": 36,
+            "typeface": "Aptos",
+            "color": "#0F172A",
+            "bold": true
+          },
+          "runs": [
+            {
+              "index": 1,
+              "text": "1. Login เข้าระบบ",
+              "fontSize": 36,
+              "typeface": "Aptos",
+              "color": "#0F172A",
+              "bold": true
+            }
+          ],
+          "marginLeft": 0
+        }
+      ],
+      "lineWidth": 0
+    },
+    {
+      "order": 2,
+      "kind": "shape",
+      "scope": "slide",
+      "aid": "sh/tsvu9kni",
+      "id": "2",
+      "name": "desc",
+      "bbox": [
+        66,
+        92,
+        760,
+        36
+      ],
+      "geometry": "rect",
+      "text": "กรอก User Email โดยไม่ต้องใส่ @scg.com, กรอก Password, เลือก Plant แล้วกด Login",
+      "textPreview": "กรอก User Email โดยไม่ต้องใส่ @scg.com, กรอก Password, เลือก Plant แล้วกด Login",
+      "resolvedFontSize": 17,
+      "resolvedTextStyle": {
+        "fontSize": 17,
+        "typeface": "Aptos",
+        "color": "#475569",
+        "alignment": "left",
+        "insets": {
+          "top": 4.8,
+          "right": 9.6,
+          "bottom": 4.8,
+          "left": 9.6
+        }
+      },
+      "textLayout": {
+        "lineCount": 1,
+        "lines": [
+          {
+            "index": 1,
+            "text": "กรอก User Email โดยไม่ต้องใส่ @scg.com, กรอก Password, เลือก Plant แล้วกด Login"
+          }
+        ]
+      },
+      "paragraphs": [
+        {
+          "index": 1,
+          "text": "กรอก User Email โดยไม่ต้องใส่ @scg.com, กรอก Password, เลือก Plant แล้วกด Login",
+          "resolvedTextStyle": {
+            "fontSize": 17,
+            "typeface": "Aptos",
+            "color": "#475569"
+          },
+          "runs": [
+            {
+              "index": 1,
+              "text": "กรอก User Email โดยไม่ต้องใส่ @scg.com, กรอก Password, เลือก Plant แล้วกด Login",
+              "fontSize": 17,
+              "typeface": "Aptos",
+              "color": "#475569"
+            }
+          ],
+          "marginLeft": 0
+        }
+      ],
+      "lineWidth": 0
+    },
+    {
+      "order": 3,
+      "kind": "shape",
+      "scope": "slide",
+      "aid": "sh/47y1kre1",
+      "id": "3",
+      "name": "login-page-frame",
+      "bbox": [
+        56,
+        142,
+        776,
+        444
+      ],
+      "geometry": "roundRect",
+      "fillColor": "#FFFFFF",
+      "lineColor": "#DBE3EF",
+      "lineWidth": 1
+    },
+    {
+      "order": 4,
+      "kind": "image",
+      "scope": "slide",
+      "aid": "im/qtcj6tov",
+      "id": "4",
+      "bbox": [
+        64,
+        150,
+        760,
+        428
+      ],
+      "geometry": "roundRect",
+      "alt": "login-page",
+      "contentType": "image/png",
+      "imageFit": "contain",
+      "imageMask": {
+        "geometry": "roundRect",
+        "adjustmentList": [
+          {
+            "name": "adj",
+            "formula": "val 1869"
+          }
+        ]
+      },
+      "asset": {
+        "assetId": "1aaa637b-3b9f-46a6-9676-65a3619babd6",
+        "contentType": "image/png",
+        "byteLength": 180777
+      }
+    },
+    {
+      "order": 5,
+      "kind": "shape",
+      "scope": "slide",
+      "aid": "sh/mp0bi9s3",
+      "id": "5",
+      "name": "tips",
+      "bbox": [
+        864,
+        160,
+        332,
+        360
+      ],
+      "geometry": "roundRect",
+      "fillColor": "#111827",
+      "lineWidth": 0
+    },
+    {
+      "order": 6,
+      "kind": "shape",
+      "scope": "slide",
+      "aid": "sh/tgfmlkjm",
+      "id": "6",
+      "name": "tips-title",
+      "bbox": [
+        898,
+        198,
+        260,
+        34
+      ],
+      "geometry": "rect",
+      "text": "Checklist",
+      "textPreview": "Checklist",
+      "resolvedFontSize": 26,
+      "resolvedTextStyle": {
+        "fontSize": 26,
+        "typeface": "Aptos",
+        "color": "#F8FAFC",
+        "bold": true,
+        "alignment": "left",
+        "insets": {
+          "top": 4.8,
+          "right": 9.6,
+          "bottom": 4.8,
+          "left": 9.6
+        }
+      },
+      "textLayout": {
+        "lineCount": 1,
+        "lines": [
+          {
+            "index": 1,
+            "text": "Checklist"
+          }
+        ]
+      },
+      "paragraphs": [
+        {
+          "index": 1,
+          "text": "Checklist",
+          "resolvedTextStyle": {
+            "fontSize": 26,
+            "typeface": "Aptos",
+            "color": "#F8FAFC",
+            "bold": true
+          },
+          "runs": [
+            {
+              "index": 1,
+              "text": "Checklist",
+              "fontSize": 26,
+              "typeface": "Aptos",
+              "color": "#F8FAFC",
+              "bold": true
+            }
+          ],
+          "marginLeft": 0
+        }
+      ],
+      "lineWidth": 0
+    },
+    {
+      "order": 7,
+      "kind": "shape",
+      "scope": "slide",
+      "aid": "sh/4vmtwra5",
+      "id": "7",
+      "name": "tips-body",
+      "bbox": [
+        900,
+        252,
+        260,
+        170
+      ],
+      "geometry": "rect",
+      "text": "• User: ใช้ชื่อก่อน @scg.com\n• Password: ใช้รหัส Email/LDAP\n• Plant: เลือกตามพื้นที่ที่ต้องการออกเอกสาร\n• หาก Login ไม่ได้ ใช้ปุ่มแจ้งปัญหาด้านล่าง",
+      "textPreview": "• User: ใช้ชื่อก่อน @scg.com | • Password: ใช้รหัส Email/LDAP | • Plant: เลือกตามพื้นที่ที่ต้องการออกเอกสาร | • หาก Login ไม่ได้ ใช้ปุ่มแ...",
+      "resolvedFontSize": 18,
+      "resolvedTextStyle": {
+        "fontSize": 18,
+        "typeface": "Aptos",
+        "color": "#E2E8F0",
+        "alignment": "left",
+        "insets": {
+          "top": 4.8,
+          "right": 9.6,
+          "bottom": 4.8,
+          "left": 9.6
+        }
+      },
+      "textLayout": {
+        "lineCount": 6,
+        "lines": [
+          {
+            "index": 1,
+            "text": "• User: ใช้ชื่อก่อน @scg.com"
+          },
+          {
+            "index": 2,
+            "text": "• Password: ใช้รหัส Email/LDAP"
+          },
+          {
+            "index": 3,
+            "text": "• Plant:"
+          },
+          {
+            "index": 4,
+            "text": "เลือกตามพื้นที่ที่ต้องการออกเอกสาร"
+          },
+          {
+            "index": 5,
+            "text": "• หาก Login ไม่ได้"
+          },
+          {
+            "index": 6,
+            "text": "ใช้ปุ่มแจ้งปัญหาด้านล่าง"
+          }
+        ]
+      },
+      "paragraphs": [
+        {
+          "index": 1,
+          "text": "• User: ใช้ชื่อก่อน @scg.com",
+          "resolvedTextStyle": {
+            "fontSize": 18,
+            "typeface": "Aptos",
+            "color": "#E2E8F0"
+          },
+          "runs": [
+            {
+              "index": 1,
+              "text": "• User: ใช้ชื่อก่อน @scg.com",
+              "fontSize": 18,
+              "typeface": "Aptos",
+              "color": "#E2E8F0"
+            }
+          ],
+          "marginLeft": 0
+        },
+        {
+          "index": 2,
+          "text": "• Password: ใช้รหัส Email/LDAP",
+          "resolvedTextStyle": {
+            "fontSize": 18,
+            "typeface": "Aptos",
+            "color": "#E2E8F0"
+          },
+          "runs": [
+            {
+              "index": 1,
+              "text": "• Password: ใช้รหัส Email/LDAP",
+              "fontSize": 18,
+              "typeface": "Aptos",
+              "color": "#E2E8F0"
+            }
+          ],
+          "marginLeft": 0
+        },
+        {
+          "index": 3,
+          "text": "• Plant: เลือกตามพื้นที่ที่ต้องการออกเอกสาร",
+          "resolvedTextStyle": {
+            "fontSize": 18,
+            "typeface": "Aptos",
+            "color": "#E2E8F0"
+          },
+          "runs": [
+            {
+              "index": 1,
+              "text": "• Plant: เลือกตามพื้นที่ที่ต้องการออกเอกสาร",
+              "fontSize": 18,
+              "typeface": "Aptos",
+              "color": "#E2E8F0"
+            }
+          ],
+          "marginLeft": 0
+        },
+        {
+          "index": 4,
+          "text": "• หาก Login ไม่ได้ ใช้ปุ่มแจ้งปัญหาด้านล่าง",
+          "resolvedTextStyle": {
+            "fontSize": 18,
+            "typeface": "Aptos",
+            "color": "#E2E8F0"
+          },
+          "runs": [
+            {
+              "index": 1,
+              "text": "• หาก Login ไม่ได้ ใช้ปุ่มแจ้งปัญหาด้านล่าง",
+              "fontSize": 18,
+              "typeface": "Aptos",
+              "color": "#E2E8F0"
+            }
+          ],
+          "marginLeft": 0
+        }
+      ],
+      "lineWidth": 0
+    },
+    {
+      "order": 8,
+      "kind": "shape",
+      "scope": "slide",
+      "aid": "sh/b2hwfyxo",
+      "id": "8",
+      "name": "footer-2",
+      "bbox": [
+        64,
+        674,
+        300,
+        24
+      ],
+      "geometry": "rect",
+      "text": "JR Online User Guide | 2",
+      "textPreview": "JR Online User Guide | 2",
+      "resolvedFontSize": 12,
+      "resolvedTextStyle": {
+        "fontSize": 12,
+        "typeface": "Aptos",
+        "color": "#94A3B8",
+        "alignment": "left",
+        "insets": {
+          "top": 4.8,
+          "right": 9.6,
+          "bottom": 4.8,
+          "left": 9.6
+        }
+      },
+      "textLayout": {
+        "lineCount": 1,
+        "lines": [
+          {
+            "index": 1,
+            "text": "JR Online User Guide | 2"
+          }
+        ]
+      },
+      "paragraphs": [
+        {
+          "index": 1,
+          "text": "JR Online User Guide | 2",
+          "resolvedTextStyle": {
+            "fontSize": 12,
+            "typeface": "Aptos",
+            "color": "#94A3B8"
+          },
+          "runs": [
+            {
+              "index": 1,
+              "text": "JR Online User Guide | 2",
+              "fontSize": 12,
+              "typeface": "Aptos",
+              "color": "#94A3B8"
+            }
+          ],
+          "marginLeft": 0
+        }
+      ],
+      "lineWidth": 0
+    }
+  ],
+  "composeRuns": []
+}

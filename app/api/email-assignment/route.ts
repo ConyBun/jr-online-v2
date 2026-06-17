@@ -46,6 +46,9 @@ export async function POST(request: Request) {
         tokenRow.jr_atok_emp_no,
         tokenRow.jr_asg_emp_no,
         tokenRow.jr_asg_emp_name,
+        tokenRow.jr_asg_email,
+        actor.username,
+        actor.email,
       ]);
       await syncAcceptedJrToCmmsHist({
         assignmentId: tokenRow.jr_atok_asg_id,
@@ -96,7 +99,7 @@ function buildAssignmentActor(tokenRow: NonNullable<Awaited<ReturnType<typeof ge
     id: tokenRow.jr_atok_emp_no,
     username: tokenRow.jr_atok_emp_no,
     name: tokenRow.jr_asg_emp_name || tokenRow.jr_atok_emp_no,
-    email: null,
+    email: tokenRow.jr_asg_email,
     department: null,
     costCenter: null,
     companyCode: null,

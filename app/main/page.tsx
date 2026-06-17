@@ -104,7 +104,7 @@ export default async function MainPage({ searchParams }: MainPageProps) {
       user.id,
       isAdmin,
     ),
-    getDraftTasks(selectedDate, user.id, isAdmin),
+    getDraftTasks(selectedDate, user.id, user.username, isAdmin),
     createdJrNo
       ? getCreatedAttachments(createdJrNo, user.id, user.companyCode, isAdmin)
       : Promise.resolve([]),
@@ -659,7 +659,12 @@ async function getCreatedAttachments(
   `;
 }
 
-async function getDraftTasks(selectedDate: string, userId: string, isAdmin: boolean) {
+async function getDraftTasks(
+  selectedDate: string,
+  userId: string,
+  username: string,
+  isAdmin: boolean,
+) {
   return await prisma.$queryRaw<DraftTaskItem[]>`
     SELECT
       CONVERT(varchar(30), jr_req_id) AS jr_req_id,
@@ -675,6 +680,7 @@ async function getDraftTasks(selectedDate: string, userId: string, isAdmin: bool
       AND (
         jr_req_emp_no = ${userId}
         OR jr_req_cr_by = ${userId}
+        OR jr_req_cr_by = ${username}
         OR ${isAdmin ? 1 : 0} = 1
       )
     ORDER BY jr_req_upd_dt DESC

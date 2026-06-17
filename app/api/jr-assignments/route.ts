@@ -26,6 +26,7 @@ export async function POST(request: Request) {
   const assignments = unitCodes
     .map((unit) => ({
       unit,
+      teamCode: getString(formData, `${unit}_teamCode`),
       empNo: getString(formData, `${unit}_empNo`),
       empName: getString(formData, `${unit}_empName`),
       dept: getString(formData, `${unit}_dept`),
@@ -34,6 +35,7 @@ export async function POST(request: Request) {
     }))
     .filter((assignment) => assignment.empNo && assignment.empName) as Array<{
       unit: AssignmentUnitCode;
+      teamCode: string;
       empNo: string;
       empName: string;
       dept: string;

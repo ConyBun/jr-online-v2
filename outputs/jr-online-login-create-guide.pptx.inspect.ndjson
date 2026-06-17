@@ -1,0 +1,97 @@
+{"kind":"deck","id":"pr/9a1bga","name":"Deck"}
+{"kind":"layout","layoutId":"088450a9-0aec-4e14-880e-f148d84b269b","name":"Master","type":"master"}
+{"kind":"layout","layoutId":"368232d9-5d28-4b1e-8bc8-e481d973afab","name":"Title Slide","type":"title"}
+{"kind":"slide","id":"sl/85ri58","slide":1,"title":"JR ONLINE","textShapes":16}
+{"kind":"shape","id":"sh/fyxobm58","slide":1,"name":"hero-red-band","bbox":[0,0,1280,16]}
+{"kind":"textbox","id":"sh/8jqh0fep","slide":1,"name":"eyebrow","text":"JR ONLINE","textPreview":"JR ONLINE","textChars":9,"textLines":1,"bbox":[72,72,240,28]}
+{"kind":"textbox","id":"sh/x4nap4r6","slide":1,"name":"title","text":"Login & Create Request Guide","textPreview":"Login & Create Request Guide","textChars":28,"textLines":1,"bbox":[72,140,710,130]}
+{"kind":"textbox","id":"sh/qpg3ex0n","slide":1,"name":"subtitle","text":"คู่มือสั้นสำหรับการเข้าสู่ระบบและสร้างเอกสาร JR เบื้องต้น","textPreview":"คู่มือสั้นสำหรับการเข้าสู่ระบบและสร้างเอกสาร JR เบื้องต้น","textChars":57,"textLines":1,"bbox":[76,286,670,60]}
+{"kind":"shape","id":"sh/fa9w3m94","slide":1,"name":"pill-Login","bbox":[76,386,110,36]}
+{"kind":"textbox","id":"sh/8v6psfil","slide":1,"name":"pill-text-Login","text":"Login","textPreview":"Login","textChars":5,"textLines":1,"bbox":[92,394,78,20]}
+{"kind":"shape","id":"sh/xczed8v6","slide":1,"name":"pill-Create Request","bbox":[202,386,180,36]}
+{"kind":"textbox","id":"sh/qtcj6tov","slide":1,"name":"pill-text-Create Request","text":"Create Request","textPreview":"Create Request","textChars":14,"textLines":1,"bbox":[218,394,148,20]}
+{"kind":"shape","id":"sh/je9cvixc","slide":1,"name":"pill-No Submit","bbox":[398,386,130,36]}
+{"kind":"textbox","id":"sh/nih4byhg","slide":1,"name":"pill-text-No Submit","text":"No Submit","textPreview":"No Submit","textChars":9,"textLines":1,"bbox":[414,394,98,20]}
+{"kind":"shape","id":"sh/yxobm58z","slide":1,"name":"flow-card","bbox":[760,96,420,470]}
+{"kind":"shape","id":"sh/5o7qpg3e","slide":1,"name":"step-1","bbox":[808,152,48,48]}
+{"kind":"textbox","id":"sh/g3ex0nux","slide":1,"name":"step-no-1","text":"1","textPreview":"1","textChars":1,"textLines":1,"bbox":[808,162,48,28]}
+{"kind":"textbox","id":"sh/r65wjudg","slide":1,"name":"step-title-1","text":"เข้าสู่ระบบ","textPreview":"เข้าสู่ระบบ","textChars":11,"textLines":1,"bbox":[874,154,360,28]}
+{"kind":"textbox","id":"sh/ylc7u54z","slide":1,"name":"step-desc-1","text":"กรอก User, Password และเลือก Plant ก่อน Login","textPreview":"กรอก User, Password และเลือก Plant ก่อน Login","textChars":45,"textLines":1,"bbox":[874,187,390,58]}
+{"kind":"shape","id":"sh/9cvixcze","slide":1,"name":"step-2","bbox":[808,268,48,48]}
+{"kind":"textbox","id":"sh/gr2p8nqx","slide":1,"name":"step-no-2","text":"2","textPreview":"2","textChars":1,"textLines":1,"bbox":[808,278,48,28]}
+{"kind":"textbox","id":"sh/rytsvu9k","slide":1,"name":"step-title-2","text":"ไปหน้า Create Request","textPreview":"ไปหน้า Create Request","textChars":21,"textLines":1,"bbox":[874,270,360,28]}
+{"kind":"textbox","id":"sh/yd0z6103","slide":1,"name":"step-desc-2","text":"กดเมนูด้านซ้ายเพื่อเปิดฟอร์มสร้างเอกสาร","textPreview":"กดเมนูด้านซ้ายเพื่อเปิดฟอร์มสร้างเอกสาร","textChars":39,"textLines":1,"bbox":[874,303,390,58]}
+{"kind":"shape","id":"sh/a9w3m94f","slide":1,"name":"step-3","bbox":[808,384,48,48]}
+{"kind":"textbox","id":"sh/zupwb2hw","slide":1,"name":"step-no-3","text":"3","textPreview":"3","textChars":1,"textLines":1,"bbox":[808,394,48,28]}
+{"kind":"textbox","id":"sh/sfil0rqd","slide":1,"name":"step-title-3","text":"กรอกข้อมูล JR","textPreview":"กรอกข้อมูล JR","textChars":13,"textLines":1,"bbox":[874,386,360,28]}
+{"kind":"textbox","id":"sh/h0fepkzu","slide":1,"name":"step-desc-3","text":"ตรวจสอบผู้แจ้งงาน เลือกประเภทงาน ผู้อนุมัติ รายละเอียด และไฟล์แนบ","textPreview":"ตรวจสอบผู้แจ้งงาน เลือกประเภทงาน ผู้อนุมัติ รายละเอียด และไฟล์แนบ","textChars":65,"textLines":1,"bbox":[874,419,390,58]}
+{"kind":"textbox","id":"sh/al87ed8b","slide":1,"name":"footer-1","text":"JR Online User Guide | 1","textPreview":"JR Online User Guide | 1","textChars":24,"textLines":1,"bbox":[64,674,300,24]}
+{"kind":"notes","id":"nt/85ri58","slide":1,"text":""}
+{"kind":"slide","id":"sl/e6fqpj","slide":2,"title":"1. Login เข้าระบบ","textShapes":5}
+{"kind":"textbox","id":"sh/m1cfa9w3","slide":2,"name":"title","text":"1. Login เข้าระบบ","textPreview":"1. Login เข้าระบบ","textChars":17,"textLines":1,"bbox":[64,44,500,44]}
+{"kind":"textbox","id":"sh/tsvu9kni","slide":2,"name":"desc","text":"กรอก User Email โดยไม่ต้องใส่ @scg.com, กรอก Password, เลือก Plant แล้วกด Login","textPreview":"กรอก User Email โดยไม่ต้องใส่ @scg.com, กรอก Password, เลือก Plant แล้วกด Login","textChars":79,"textLines":1,"bbox":[66,92,760,36]}
+{"kind":"shape","id":"sh/47y1kre1","slide":2,"name":"login-page-frame","bbox":[56,142,776,444]}
+{"kind":"shape","id":"sh/mp0bi9s3","slide":2,"name":"tips","bbox":[864,160,332,360]}
+{"kind":"textbox","id":"sh/tgfmlkjm","slide":2,"name":"tips-title","text":"Checklist","textPreview":"Checklist","textChars":9,"textLines":1,"bbox":[898,198,260,34]}
+{"kind":"textbox","id":"sh/4vmtwra5","slide":2,"name":"tips-body","text":"• User: ใช้ชื่อก่อน @scg.com\n• Password: ใช้รหัส Email/LDAP\n• Plant: เลือกตามพื้นที่ที่ต้องการออกเอกสาร\n• หาก Login ไม่ได้ ใช้ปุ่มแจ้งปัญหาด้านล่าง","textPreview":"• User: ใช้ชื่อก่อน @scg.com | • Password: ใช้รหัส Email/LDAP | • Plant: เลือกตามพื้นที่ที่ต้องการออกเอกสาร | • หาก Login ไม่ได้ ใช้ปุ่มแ...","textChars":147,"textLines":4,"bbox":[900,252,260,170]}
+{"kind":"textbox","id":"sh/b2hwfyxo","slide":2,"name":"footer-2","text":"JR Online User Guide | 2","textPreview":"JR Online User Guide | 2","textChars":24,"textLines":1,"bbox":[64,674,300,24]}
+{"kind":"image","id":"im/qtcj6tov","slide":2,"name":"","geometry":"roundRect","alt":"login-page","bbox":[64,150,760,428]}
+{"kind":"notes","id":"nt/e6fqpj","slide":2,"text":""}
+{"kind":"slide","id":"sl/3lc7cy","slide":3,"title":"2. ตรวจสอบหน้าหลักหลัง Login","textShapes":5}
+{"kind":"textbox","id":"sh/9s36hcrm","slide":3,"name":"title","text":"2. ตรวจสอบหน้าหลักหลัง Login","textPreview":"2. ตรวจสอบหน้าหลักหลัง Login","textChars":28,"textLines":1,"bbox":[64,44,650,44]}
+{"kind":"textbox","id":"sh/y1kre1w7","slide":3,"name":"desc","text":"หลัง Login สำเร็จ ระบบจะแสดงเมนูด้านซ้าย ปฏิทิน JR และข้อมูลผู้ใช้งานพร้อม Plant ปัจจุบัน","textPreview":"หลัง Login สำเร็จ ระบบจะแสดงเมนูด้านซ้าย ปฏิทิน JR และข้อมูลผู้ใช้งานพร้อม Plant ปัจจุบัน","textChars":89,"textLines":1,"bbox":[66,92,860,36]}
+{"kind":"shape","id":"sh/rmhk3q5o","slide":3,"name":"main-page-frame","bbox":[56,142,876,500]}
+{"kind":"shape","id":"sh/90je9cvi","slide":3,"name":"side-note","bbox":[960,176,250,300]}
+{"kind":"textbox","id":"sh/yd0z6103","slide":3,"name":"note-title","text":"เมนูสำคัญ","textPreview":"เมนูสำคัญ","textChars":9,"textLines":1,"bbox":[992,210,190,30]}
+{"kind":"textbox","id":"sh/rytsvu9k","slide":3,"name":"note-body","text":"• Create Request\n• My JR\n• รออนุมัติ\n• มอบหมายงาน\n• งานช่าง","textPreview":"• Create Request | • My JR | • รออนุมัติ | • มอบหมายงาน | • งานช่าง","textChars":59,"textLines":5,"bbox":[994,262,190,150]}
+{"kind":"textbox","id":"sh/gr2p8nqx","slide":3,"name":"footer-3","text":"JR Online User Guide | 3","textPreview":"JR Online User Guide | 3","textChars":24,"textLines":1,"bbox":[64,674,300,24]}
+{"kind":"image","id":"im/9gr2p8nq","slide":3,"name":"","geometry":"roundRect","alt":"main-page","bbox":[64,150,860,484]}
+{"kind":"notes","id":"nt/3lc7cy","slide":3,"text":""}
+{"kind":"slide","id":"sl/3cd789","slide":4,"title":"3. เปิดหน้า Create Request","textShapes":7}
+{"kind":"textbox","id":"sh/61032lsz","slide":4,"name":"title","text":"3. เปิดหน้า Create Request","textPreview":"3. เปิดหน้า Create Request","textChars":26,"textLines":1,"bbox":[64,44,650,44]}
+{"kind":"textbox","id":"sh/dsji5sne","slide":4,"name":"desc","text":"ที่เมนูด้านซ้ายให้กด Create Request เพื่อเริ่มสร้างเอกสาร JR","textPreview":"ที่เมนูด้านซ้ายให้กด Create Request เพื่อเริ่มสร้างเอกสาร JR","textChars":60,"textLines":1,"bbox":[66,92,720,36]}
+{"kind":"shape","id":"sh/o7qpg3ex","slide":4,"name":"create-page-frame","bbox":[56,142,876,500]}
+{"kind":"shape","id":"sh/6dcbulwv","slide":4,"name":"jr-no","bbox":[960,144,250,112]}
+{"kind":"textbox","id":"sh/d4vmtwra","slide":4,"name":"jr-no-title","text":"JR NO.","textPreview":"JR NO.","textChars":6,"textLines":1,"bbox":[992,170,180,28]}
+{"kind":"textbox","id":"sh/oj2t83it","slide":4,"name":"jr-no-body","text":"เลขจริงจะออกตอนบันทึกส่งอนุมัติ","textPreview":"เลขจริงจะออกตอนบันทึกส่งอนุมัติ","textChars":31,"textLines":1,"bbox":[992,204,180,36]}
+{"kind":"shape","id":"sh/z25kb6xk","slide":4,"name":"create-note","bbox":[960,284,250,230]}
+{"kind":"textbox","id":"sh/6hcrmhk3","slide":4,"name":"create-note-title","text":"ช่องหลัก","textPreview":"ช่องหลัก","textChars":8,"textLines":1,"bbox":[992,316,180,28]}
+{"kind":"textbox","id":"sh/gr2p8nqx","slide":4,"name":"create-note-body","text":"ผู้แจ้งงาน\nเครื่องจักร / ปัญหา\nประเภทงาน\nผู้อนุมัติ\nCost / รายละเอียด\nไฟล์แนบ","textPreview":"ผู้แจ้งงาน | เครื่องจักร / ปัญหา | ประเภทงาน | ผู้อนุมัติ | Cost / รายละเอียด | ไฟล์แนบ","textChars":77,"textLines":6,"bbox":[992,360,190,120]}
+{"kind":"textbox","id":"sh/9cvixcze","slide":4,"name":"footer-4","text":"JR Online User Guide | 4","textPreview":"JR Online User Guide | 4","textChars":24,"textLines":1,"bbox":[64,674,300,24]}
+{"kind":"image","id":"im/2p8nqxs7","slide":4,"name":"","geometry":"roundRect","alt":"create-page","bbox":[64,150,860,484]}
+{"kind":"notes","id":"nt/3cd789","slide":4,"text":""}
+{"kind":"slide","id":"sl/8yk7l8","slide":5,"title":"4. Checklist ก่อนกดบันทึก","textShapes":21}
+{"kind":"textbox","id":"sh/x0nuxc3y","slide":5,"name":"title","text":"4. Checklist ก่อนกดบันทึก","textPreview":"4. Checklist ก่อนกดบันทึก","textChars":25,"textLines":1,"bbox":[72,52,700,54]}
+{"kind":"textbox","id":"sh/m94fu18j","slide":5,"name":"desc","text":"ใช้เช็คกับผู้ใช้งานตอนสอน UAT ได้ทันที","textPreview":"ใช้เช็คกับผู้ใช้งานตอนสอน UAT ได้ทันที","textChars":38,"textLines":1,"bbox":[76,110,580,32]}
+{"kind":"shape","id":"sh/fu18jqh0","slide":5,"name":"item-0","bbox":[72,180,520,96]}
+{"kind":"shape","id":"sh/83itgfml","slide":5,"name":"item-dot-0","bbox":[100,206,44,44]}
+{"kind":"textbox","id":"sh/xobm58z2","slide":5,"name":"item-no-0","text":"1","textPreview":"1","textChars":1,"textLines":1,"bbox":[100,215,44,24]}
+{"kind":"textbox","id":"sh/qxs72x4n","slide":5,"name":"item-title-0","text":"ผู้แจ้งงาน / แผนก","textPreview":"ผู้แจ้งงาน / แผนก","textChars":17,"textLines":1,"bbox":[164,200,360,26]}
+{"kind":"textbox","id":"sh/fil0rqd4","slide":5,"name":"item-body-0","text":"ตรวจว่าเป็นคนที่ต้องการออกเอกสารจริง","textPreview":"ตรวจว่าเป็นคนที่ต้องการออกเอกสารจริง","textChars":36,"textLines":1,"bbox":[164,232,380,28]}
+{"kind":"shape","id":"sh/4zidonyd","slide":5,"name":"item-1","bbox":[642,180,520,96]}
+{"kind":"shape","id":"sh/xkf6dcbu","slide":5,"name":"item-dot-1","bbox":[670,206,44,44]}
+{"kind":"textbox","id":"sh/1kre1w7m","slide":5,"name":"item-no-1","text":"2","textPreview":"2","textChars":1,"textLines":1,"bbox":[670,215,44,24]}
+{"kind":"textbox","id":"sh/c3ylc7u5","slide":5,"name":"item-title-1","text":"ประเภทงาน","textPreview":"ประเภทงาน","textChars":9,"textLines":1,"bbox":[734,200,360,26]}
+{"kind":"textbox","id":"sh/ji5snelo","slide":5,"name":"item-body-1","text":"Breakdown จะมี logic ผู้อนุมัติตามที่ตั้งไว้","textPreview":"Breakdown จะมี logic ผู้อนุมัติตามที่ตั้งไว้","textChars":44,"textLines":1,"bbox":[734,232,380,28]}
+{"kind":"shape","id":"sh/uxc3ylc7","slide":5,"name":"item-2","bbox":[72,312,520,96]}
+{"kind":"shape","id":"sh/1cfa9w3m","slide":5,"name":"item-dot-2","bbox":[100,338,44,44]}
+{"kind":"textbox","id":"sh/crmhk3q5","slide":5,"name":"item-no-2","text":"3","textPreview":"3","textChars":1,"textLines":1,"bbox":[100,347,44,24]}
+{"kind":"textbox","id":"sh/j6tovaho","slide":5,"name":"item-title-2","text":"วันที่ / Cost","textPreview":"วันที่ / Cost","textChars":13,"textLines":1,"bbox":[164,332,360,26]}
+{"kind":"textbox","id":"sh/ulwval87","slide":5,"name":"item-body-2","text":"เลือกวันที่และตรวจ Cost Center / Cost Element","textPreview":"เลือกวันที่และตรวจ Cost Center / Cost Element","textChars":45,"textLines":1,"bbox":[164,364,380,28]}
+{"kind":"shape","id":"sh/18jqh0fe","slide":5,"name":"item-3","bbox":[642,312,520,96]}
+{"kind":"shape","id":"sh/8nqxs72x","slide":5,"name":"item-dot-3","bbox":[670,338,44,44]}
+{"kind":"textbox","id":"sh/oj2t83it","slide":5,"name":"item-no-3","text":"4","textPreview":"4","textChars":1,"textLines":1,"bbox":[670,347,44,24]}
+{"kind":"textbox","id":"sh/d4vmtwra","slide":5,"name":"item-title-3","text":"รายละเอียดงาน","textPreview":"รายละเอียดงาน","textChars":13,"textLines":1,"bbox":[734,332,360,26]}
+{"kind":"textbox","id":"sh/6dcbulwv","slide":5,"name":"item-body-3","text":"พิมพ์ได้หลายบรรทัด หรือใช้พูดเพื่อพิมพ์","textPreview":"พิมพ์ได้หลายบรรทัด หรือใช้พูดเพื่อพิมพ์","textChars":39,"textLines":1,"bbox":[734,364,380,28]}
+{"kind":"shape","id":"sh/vy90je9c","slide":5,"name":"item-4","bbox":[72,444,520,96]}
+{"kind":"shape","id":"sh/o7qpg3ex","slide":5,"name":"item-dot-4","bbox":[100,470,44,44]}
+{"kind":"textbox","id":"sh/dsji5sne","slide":5,"name":"item-no-4","text":"5","textPreview":"5","textChars":1,"textLines":1,"bbox":[100,479,44,24]}
+{"kind":"textbox","id":"sh/61032lsz","slide":5,"name":"item-title-4","text":"ไฟล์แนบ","textPreview":"ไฟล์แนบ","textChars":7,"textLines":1,"bbox":[164,464,360,26]}
+{"kind":"textbox","id":"sh/vmtwra5g","slide":5,"name":"item-body-4","text":"แนบได้หลายไฟล์และลบทีละรายการได้","textPreview":"แนบได้หลายไฟล์และลบทีละรายการได้","textChars":32,"textLines":1,"bbox":[164,496,380,28]}
+{"kind":"shape","id":"sh/ovahoza1","slide":5,"name":"item-5","bbox":[642,444,520,96]}
+{"kind":"shape","id":"sh/dg7adsji","slide":5,"name":"item-dot-5","bbox":[670,470,44,44]}
+{"kind":"textbox","id":"sh/7adsji5s","slide":5,"name":"item-no-5","text":"6","textPreview":"6","textChars":1,"textLines":1,"bbox":[670,479,44,24]}
+{"kind":"textbox","id":"sh/epkzupwb","slide":5,"name":"item-title-5","text":"บันทึก","textPreview":"บันทึก","textChars":6,"textLines":1,"bbox":[734,464,360,26]}
+{"kind":"textbox","id":"sh/pg3ex0nu","slide":5,"name":"item-body-5","text":"กดบันทึกเพื่อไปตรวจที่ My JR ตาม flow ระบบ","textPreview":"กดบันทึกเพื่อไปตรวจที่ My JR ตาม flow ระบบ","textChars":42,"textLines":1,"bbox":[734,496,380,28]}
+{"kind":"textbox","id":"sh/wval87ed","slide":5,"name":"footer-5","text":"JR Online User Guide | 5","textPreview":"JR Online User Guide | 5","textChars":24,"textLines":1,"bbox":[64,674,300,24]}
+{"kind":"notes","id":"nt/8yk7l8","slide":5,"text":""}

@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import {
   activateRoleUser,
   deactivateRoleUser,
+  getRoleDebugInfo,
   isAdminUser,
   normalizeRole,
   saveRoleUser,
@@ -23,6 +24,7 @@ export async function POST(request: Request) {
   const isAdmin = await isAdminUser(user);
 
   if (!isAdmin) {
+    console.log("[admin-role-users] forbidden", await getRoleDebugInfo(user));
     return new Response("Forbidden", { status: 403 });
   }
 

@@ -1,5 +1,6 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { unstable_noStore as noStore } from "next/cache";
 import Link from "next/link";
 import AdminRoleUserList from "@/components/admin-role-user-list";
 import AdminRoleUserForm from "@/components/admin-role-user-form";
@@ -14,6 +15,7 @@ type AdminUsersPageProps = {
 };
 
 export default async function AdminUsersPage({ searchParams }: AdminUsersPageProps) {
+  noStore();
   const cookieStore = await cookies();
   const token = cookieStore.get("session")?.value;
 

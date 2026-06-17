@@ -35,6 +35,7 @@ export async function POST(request: Request) {
       jrId,
       action,
       actorId: user.id,
+      actorUsername: user.username,
       remark,
       requestOrigin: new URL(request.url).origin,
       allowLocalAdmin: true,

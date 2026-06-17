@@ -1,6 +1,6 @@
 import { cookies } from "next/headers";
 import { prisma } from "@/lib/db";
-import { hasRoleUser, normalizeRole, type JrRole } from "@/lib/roles";
+import { getActiveRoleCodesForUser, hasRoleUser, normalizeRole } from "@/lib/roles";
 import { verifySessionToken } from "@/lib/session";
 
 export const runtime = "nodejs";
@@ -29,9 +29,16 @@ export async function GET(request: Request) {
   }
 
   const user = await verifySessionToken(token);
-  const canDispatch = await hasRoleUser(user, ["DISPATCHER"]);
+  const [canDispatch, roleCodes] = await Promise.all([
+    hasRoleUser(user, ["DISPATCHER"]),
+    getActiveRoleCodesForUser(user),
+  ]);
+  const hasCenterDispatchRole = roleCodes.some((role) =>
+    ["C_ADMIN", "C_NE1", "C_HK1", "C_NK1", "C_NK2"].includes(role),
+  );
+  const canSeeAllTeams = roleCodes.some((role) => ["ADMIN", "C_ADMIN"].includes(role));
 
-  if (!canDispatch) {
+  if (!canDispatch && !hasCenterDispatchRole) {
     return Response.json({ success: false, error: "Forbidden" }, { status: 403 });
   }
 
@@ -42,6 +49,9 @@ export async function GET(request: Request) {
   const pageSize = Math.min(getPositiveInt(searchParams.get("pageSize"), 10), 30);
   const offset = (page - 1) * pageSize;
   const role = normalizeTechnicianRole(roleParam);
+  const roleFamily = getTechnicianRoleFamily(role);
+  const roleMatchValue = canSeeAllTeams && roleFamily ? `${roleFamily}_%` : role;
+  const useRolePrefixMatch = canSeeAllTeams && Boolean(roleFamily);
 
   if (!role) {
     return Response.json({
@@ -111,7 +121,10 @@ export async function GET(request: Request) {
         END ASC
     ) employee
     WHERE role_user.jr_role_status = ${"ACTIVE"}
-      AND role_user.jr_role_role = ${role}
+      AND (
+        (${useRolePrefixMatch ? 1 : 0} = 1 AND role_user.jr_role_role LIKE ${roleMatchValue})
+        OR (${useRolePrefixMatch ? 1 : 0} = 0 AND role_user.jr_role_role = ${roleMatchValue})
+      )
       AND (
         ${query ? 1 : 0} = 0
         OR role_user.jr_role_emp_no LIKE ${whereQuery}
@@ -171,7 +184,10 @@ export async function GET(request: Request) {
         END ASC
     ) employee
     WHERE role_user.jr_role_status = ${"ACTIVE"}
-      AND role_user.jr_role_role = ${role}
+      AND (
+        (${useRolePrefixMatch ? 1 : 0} = 1 AND role_user.jr_role_role LIKE ${roleMatchValue})
+        OR (${useRolePrefixMatch ? 1 : 0} = 0 AND role_user.jr_role_role = ${roleMatchValue})
+      )
       AND (
         ${query ? 1 : 0} = 0
         OR role_user.jr_role_emp_no LIKE ${whereQuery}
@@ -204,6 +220,8 @@ export async function GET(request: Request) {
       department: row.emp_dept || row.jr_role_role,
       costCenter: row.emp_cost_center,
       email: row.emp_email || row.jr_role_email,
+      roleCode: row.jr_role_role,
+      teamCode: getRoleTeamCode(row.jr_role_role),
     })),
     pagination: {
       page,
@@ -214,14 +232,35 @@ export async function GET(request: Request) {
   });
 }
 
-function normalizeTechnicianRole(value: string): JrRole | null {
-  const role = normalizeRole(value);
+function normalizeTechnicianRole(value: string): string | null {
+  const normalizedValue = value.trim().toUpperCase();
+
+  if (["MTN_ALL", "UT_ALL", "ENG_ALL"].includes(normalizedValue)) {
+    return normalizedValue;
+  }
+
+  const role = normalizeRole(normalizedValue);
 
   if (role.startsWith("MTN_") || role.startsWith("UT_") || role.startsWith("ENG_")) {
     return role;
   }
 
   return null;
+}
+
+function getTechnicianRoleFamily(role: string | null) {
+  if (!role) return "";
+
+  if (role.startsWith("MTN_")) return "MTN";
+  if (role.startsWith("UT_")) return "UT";
+  if (role.startsWith("ENG_")) return "ENG";
+
+  return "";
+}
+
+function getRoleTeamCode(role: string) {
+  const match = role.match(/^(?:MTN|UT|ENG)_(NE1|HK1|NK1|NK2)$/);
+  return match?.[1] ?? null;
 }
 
 function getPositiveInt(value: string | null, fallback: number) {

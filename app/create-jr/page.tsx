@@ -1,5 +1,6 @@
 import { cookies } from "next/headers";
 import Link from "next/link";
+import { unstable_noStore as noStore } from "next/cache";
 import { redirect } from "next/navigation";
 import AppSidebar from "@/components/app-sidebar";
 import AttachmentPicker from "@/components/attachment-picker";
@@ -10,6 +11,7 @@ import JrSubmitReadiness from "@/components/jr-submit-readiness";
 import SubmitConfirmButton from "@/components/submit-confirm-button";
 import SuccessNoticeModal from "@/components/success-notice-modal";
 import WorkTypeApprovalRule from "@/components/work-type-approval-rule";
+import WorkDetailDictationField from "@/components/work-detail-dictation-field";
 import { emptyJrDraftData, getJrDraft } from "@/lib/jr-draft";
 import { getTodayJrNoPreview } from "@/lib/jr-number";
 import { getRevisableJrRequest } from "@/lib/jr-request";
@@ -21,6 +23,8 @@ import Image from "next/image";
 import { verifySessionToken } from "@/lib/session";
 import { prisma } from "@/lib/db";
 import { CheckCircle2, Download, FileUp, RotateCcw, Trash2 } from "lucide-react";
+
+export const dynamic = "force-dynamic";
 
 const workTypes = [
   "งาน Breakdown",
@@ -56,6 +60,7 @@ type ReviseReason = {
 export default async function CreateJrPage({
   searchParams,
 }: CreateJrPageProps) {
+  noStore();
   const cookieStore = await cookies();
   const token = cookieStore.get("session")?.value;
 
@@ -147,6 +152,7 @@ export default async function CreateJrPage({
   return (
     <main className="flex min-h-screen bg-[#0f1115] text-[13px] text-[#111827]">
       <SuccessNoticeModal
+        key={recalled ? "create-jr-recalled-open" : saved ? "create-jr-saved-open" : "create-jr-closed"}
         open={saved || recalled}
         title={recalled ? "ดึง JR กลับมาแก้ไขแล้ว" : "บันทึกเรียบร้อยแล้ว"}
         message={
@@ -279,12 +285,11 @@ export default async function CreateJrPage({
                       (วัตถุประสงค์ / รายละเอียด / อาการ / หมายเหตุ)
                     </span>
                   </div>
-                  <textarea
+                  <WorkDetailDictationField
                     name="workDetail"
                     required
                     defaultValue={draftData.workDetail}
                     placeholder={"พิมพ์รายละเอียดได้หลายบรรทัด เช่น\n1. อาการที่พบ\n2. จุดที่ต้องการให้ตรวจสอบ\n3. หมายเหตุเพิ่มเติม"}
-                    className="mt-1 h-[150px] w-full resize-y whitespace-pre-wrap rounded-sm border border-slate-300 bg-white p-3 text-slate-700 outline-none focus:border-[#7f1d1d]"
                   />
                 </div>
 
