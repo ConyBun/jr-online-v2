@@ -21,7 +21,11 @@ import {
   getJrAssignmentTeamMembers,
   type JrAssignmentTeamMember,
 } from "@/lib/jr-assignment";
-import { isAdminUser, mapPlantCodeToTeamCode } from "@/lib/roles";
+import {
+  getUserRoleAccess,
+  hasTechnicianRoleCode,
+  mapPlantCodeToTeamCode,
+} from "@/lib/roles";
 import { verifySessionToken, type SessionUser } from "@/lib/session";
 
 type TechnicianJrPageProps = {
@@ -71,7 +75,12 @@ export default async function TechnicianJrPage({
   if (!token) redirect("/login");
 
   const user = await verifySessionToken(token);
-  const isAdmin = await isAdminUser(user);
+  const { isAdmin, roleCodes } = await getUserRoleAccess(user);
+
+  if (!isAdmin && !hasTechnicianRoleCode(roleCodes)) {
+    redirect("/main?accessDenied=technician");
+  }
+
   const technicianTeamCode = mapPlantCodeToTeamCode(user.plantCode);
   const params = (await searchParams) ?? {};
   const accepted = getValue(params.accepted) === "1";

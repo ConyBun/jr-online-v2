@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db";
-import { Prisma } from "@/generated/prisma/client";
+import { withFreshDb } from "@/lib/db-fresh";
+import { Prisma, type PrismaClient } from "@/generated/prisma/client";
 import type { SessionUser } from "@/lib/session";
 
 export const JR_ROLE_CODES = [
@@ -26,6 +27,11 @@ export const JR_ROLE_CODES = [
 ] as const;
 
 export type JrRole = (typeof JR_ROLE_CODES)[number];
+
+export type JrRoleAccess = {
+  isAdmin: boolean;
+  roleCodes: JrRole[];
+};
 
 export type JrRoleUserRow = {
   jr_role_id: string;
@@ -151,28 +157,7 @@ export async function ensureJrRoleTable() {
 }
 
 export async function isAdminUser(user: Pick<SessionUser, "id" | "username"> | null | undefined) {
-  if (!user) return false;
-  if (isLocalAdmin(user.id)) return true;
-  if (isConfiguredAdmin(user)) return true;
-
-  await ensureJrRoleTable();
-  const { exactValues, upperValues } = await getRoleIdentityValues(user);
-  const safeExactValues = exactValues.length > 0 ? exactValues : ["__NO_ID__"];
-  const safeUpperValues = upperValues.length > 0 ? upperValues : ["__NO_ID__"];
-
-  const rows = await prisma.$queryRaw<Array<{ has_role: number }>>`
-    SELECT TOP (1) 1 AS has_role
-    FROM dbo.jr_role_user
-    WHERE jr_role_status = ${"ACTIVE"}
-      AND jr_role_role IN (${Prisma.join(ADMIN_ROLES)})
-      AND (
-        LTRIM(RTRIM(jr_role_emp_no)) IN (${Prisma.join(safeExactValues)})
-        OR UPPER(LTRIM(RTRIM(COALESCE(jr_role_username, '')))) IN (${Prisma.join(safeUpperValues)})
-        OR UPPER(LTRIM(RTRIM(COALESCE(jr_role_email, '')))) IN (${Prisma.join(safeUpperValues)})
-      )
-  `;
-
-  return rows.length > 0;
+  return (await getUserRoleAccess(user)).isAdmin;
 }
 
 export async function hasRoleUser(
@@ -180,53 +165,59 @@ export async function hasRoleUser(
   roles: JrRole[],
 ) {
   if (!user) return false;
-  if (await isAdminUser(user)) return true;
+  const access = await getUserRoleAccess(user);
+  if (access.isAdmin) return true;
   const expandedRoles = expandRoleGroups(roles);
-  const roleValues = expandedRoles.length > 0 ? expandedRoles : ["__NO_ROLE__"];
 
-  await ensureJrRoleTable();
-  const { exactValues, upperValues } = await getRoleIdentityValues(user);
-  const safeExactValues = exactValues.length > 0 ? exactValues : ["__NO_ID__"];
-  const safeUpperValues = upperValues.length > 0 ? upperValues : ["__NO_ID__"];
-
-  const rows = await prisma.$queryRaw<Array<{ has_role: number }>>`
-    SELECT TOP (1) 1 AS has_role
-    FROM dbo.jr_role_user
-    WHERE jr_role_status = ${"ACTIVE"}
-      AND jr_role_role IN (${Prisma.join(roleValues)})
-      AND (
-        LTRIM(RTRIM(jr_role_emp_no)) IN (${Prisma.join(safeExactValues)})
-        OR UPPER(LTRIM(RTRIM(COALESCE(jr_role_username, '')))) IN (${Prisma.join(safeUpperValues)})
-        OR UPPER(LTRIM(RTRIM(COALESCE(jr_role_email, '')))) IN (${Prisma.join(safeUpperValues)})
-      )
-  `;
-
-  return rows.length > 0;
+  return access.roleCodes.some((role) => expandedRoles.includes(role));
 }
 
 export async function getActiveRoleCodesForUser(
   user: Pick<SessionUser, "id" | "username"> | null | undefined,
 ) {
-  if (!user) return [];
+  return (await getUserRoleAccess(user)).roleCodes;
+}
 
-  await ensureJrRoleTable();
-  const { exactValues, upperValues } = await getRoleIdentityValues(user);
-  const safeExactValues = exactValues.length > 0 ? exactValues : ["__NO_ID__"];
-  const safeUpperValues = upperValues.length > 0 ? upperValues : ["__NO_ID__"];
+export async function getUserRoleAccess(
+  user: Pick<SessionUser, "id" | "username"> | null | undefined,
+): Promise<JrRoleAccess> {
+  if (!user) return { isAdmin: false, roleCodes: [] };
+  if (isLocalAdmin(user.id) || isConfiguredAdmin(user)) {
+    return { isAdmin: true, roleCodes: [] };
+  }
 
-  const rows = await prisma.$queryRaw<Array<{ jr_role_role: JrRole }>>`
-    SELECT jr_role_role
-    FROM dbo.jr_role_user
-    WHERE jr_role_status = ${"ACTIVE"}
-      AND (
-        LTRIM(RTRIM(jr_role_emp_no)) IN (${Prisma.join(safeExactValues)})
-        OR UPPER(LTRIM(RTRIM(COALESCE(jr_role_username, '')))) IN (${Prisma.join(safeUpperValues)})
-        OR UPPER(LTRIM(RTRIM(COALESCE(jr_role_email, '')))) IN (${Prisma.join(safeUpperValues)})
-      )
-    ORDER BY jr_role_role ASC
-  `;
+  const roleCodes = await withFreshDb(async (db) => {
+    const { exactValues, upperValues } = await getRoleIdentityValues(user, db);
+    const safeExactValues = exactValues.length > 0 ? exactValues : ["__NO_ID__"];
+    const safeUpperValues = upperValues.length > 0 ? upperValues : ["__NO_ID__"];
 
-  return rows.map((row) => row.jr_role_role);
+    const rows = await db.$queryRaw<Array<{ jr_role_role: JrRole }>>`
+      SELECT jr_role_role
+      FROM dbo.jr_role_user
+      WHERE jr_role_status = ${"ACTIVE"}
+        AND (
+          LTRIM(RTRIM(jr_role_emp_no)) IN (${Prisma.join(safeExactValues)})
+          OR UPPER(LTRIM(RTRIM(COALESCE(jr_role_username, '')))) IN (${Prisma.join(safeUpperValues)})
+          OR UPPER(LTRIM(RTRIM(COALESCE(jr_role_email, '')))) IN (${Prisma.join(safeUpperValues)})
+        )
+      ORDER BY jr_role_role ASC
+    `;
+
+    return rows.map((row) => row.jr_role_role);
+  });
+
+  return {
+    isAdmin: roleCodes.some((role) => ADMIN_ROLES.includes(role)),
+    roleCodes,
+  };
+}
+
+export function hasDispatcherRoleCode(roles: readonly string[]) {
+  return roles.some((role) => DISPATCHER_ROLES.includes(normalizeRole(role)));
+}
+
+export function hasTechnicianRoleCode(roles: readonly string[]) {
+  return roles.some((role) => TECHNICIAN_ROLES.includes(normalizeRole(role)));
 }
 
 export async function getRoleDebugInfo(
@@ -243,7 +234,7 @@ export async function getRoleDebugInfo(
     };
   }
 
-  const { exactValues } = await getRoleIdentityValues(user);
+  const { exactValues } = await withFreshDb((db) => getRoleIdentityValues(user, db));
 
   return {
     userId: user.id,
@@ -551,7 +542,10 @@ function isConfiguredAdmin(user: Pick<SessionUser, "id" | "username">) {
   return userValues.some((value) => values.includes(value));
 }
 
-async function getRoleIdentityValues(user: Pick<SessionUser, "id" | "username">) {
+async function getRoleIdentityValues(
+  user: Pick<SessionUser, "id" | "username">,
+  db: PrismaClient = prisma,
+) {
   const values = new Set<string>();
   const addValue = (value: string | null | undefined) => {
     for (const variant of getIdentityVariants(value)) {
@@ -564,7 +558,7 @@ async function getRoleIdentityValues(user: Pick<SessionUser, "id" | "username">)
 
   const baseValues = Array.from(values);
   const safeSearchValues = baseValues.length > 0 ? baseValues : ["__NO_ID__"];
-  const rows = await prisma.$queryRaw<RoleIdentityRow[]>`
+  const rows = await db.$queryRaw<RoleIdentityRow[]>`
     SELECT TOP (10)
       emp_person_num,
       emp_scg_emp_id,

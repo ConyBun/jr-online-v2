@@ -172,7 +172,7 @@ export default function LoginPage() {
                 Login
               </button>
 
-              {process.env.NODE_ENV !== "production" ? (
+              {/* {process.env.NODE_ENV !== "production" ? (
                 <div className="rounded-xl border border-white/10 bg-[#181b22]/80 p-4">
                   <div className="mb-3 flex items-center justify-between gap-3">
                     <div>
@@ -198,7 +198,7 @@ export default function LoginPage() {
                     ))}
                   </div>
                 </div>
-              ) : null}
+              ) : null} */}
 
               <p className="pt-3 text-center text-sm text-slate-500">
                 * Version: 1.0 (JR Online) *

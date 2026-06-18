@@ -46,6 +46,7 @@ export async function GET(request: Request) {
   const offset = (page - 1) * pageSize;
   const codeLikeQuery = `${query ?? ""}%`;
   const nameLikeQuery = `%${query ?? ""}%`;
+  const canSearchNames = (query?.length ?? 0) >= 2;
 
   const rows = query
     ? includeManagers
@@ -78,10 +79,15 @@ export async function GET(request: Request) {
             OR emp_scg_emp_id LIKE ${codeLikeQuery}
             OR emp_user_id LIKE ${codeLikeQuery}
             OR emp_cc_code LIKE ${codeLikeQuery}
-            OR emp_th_firstname LIKE ${nameLikeQuery}
-            OR emp_th_lastname LIKE ${nameLikeQuery}
-            OR emp_en_firstname LIKE ${nameLikeQuery}
-            OR emp_en_lastname LIKE ${nameLikeQuery}
+            OR (
+              ${canSearchNames ? 1 : 0} = 1
+              AND (
+                emp_th_firstname LIKE ${nameLikeQuery}
+                OR emp_th_lastname LIKE ${nameLikeQuery}
+                OR emp_en_firstname LIKE ${nameLikeQuery}
+                OR emp_en_lastname LIKE ${nameLikeQuery}
+              )
+            )
         ),
         manager_matches AS (
           SELECT
@@ -111,8 +117,8 @@ export async function GET(request: Request) {
             AND (
               emp_manager_per_num LIKE ${codeLikeQuery}
               OR emp_manager_user_id LIKE ${codeLikeQuery}
-              OR emp_manager_name LIKE ${nameLikeQuery}
-              OR emp_manager_email LIKE ${nameLikeQuery}
+              OR emp_manager_email LIKE ${codeLikeQuery}
+              OR (${canSearchNames ? 1 : 0} = 1 AND emp_manager_name LIKE ${nameLikeQuery})
             )
           GROUP BY
             emp_manager_per_num,
@@ -198,10 +204,15 @@ export async function GET(request: Request) {
           OR emp_scg_emp_id LIKE ${codeLikeQuery}
           OR emp_user_id LIKE ${codeLikeQuery}
           OR emp_cc_code LIKE ${codeLikeQuery}
-          OR emp_th_firstname LIKE ${nameLikeQuery}
-          OR emp_th_lastname LIKE ${nameLikeQuery}
-          OR emp_en_firstname LIKE ${nameLikeQuery}
-          OR emp_en_lastname LIKE ${nameLikeQuery}
+          OR (
+            ${canSearchNames ? 1 : 0} = 1
+            AND (
+              emp_th_firstname LIKE ${nameLikeQuery}
+              OR emp_th_lastname LIKE ${nameLikeQuery}
+              OR emp_en_firstname LIKE ${nameLikeQuery}
+              OR emp_en_lastname LIKE ${nameLikeQuery}
+            )
+          )
         ORDER BY
           CASE
             WHEN emp_scg_emp_id LIKE ${codeLikeQuery}
@@ -259,7 +270,13 @@ export async function GET(request: Request) {
   const employees = hasNextPage ? rows.slice(0, pageSize) : rows;
   const exactTotal = fastMode
     ? null
-    : await getEmployeeTotal(query, codeLikeQuery, nameLikeQuery, includeManagers);
+    : await getEmployeeTotal(
+        query,
+        codeLikeQuery,
+        nameLikeQuery,
+        includeManagers,
+        canSearchNames,
+      );
   const total = exactTotal ?? offset + employees.length + (hasNextPage ? 1 : 0);
 
   return Response.json({
@@ -307,6 +324,7 @@ async function getEmployeeTotal(
   codeLikeQuery: string,
   nameLikeQuery: string,
   includeManagers: boolean,
+  canSearchNames: boolean,
 ) {
   const countRows = query
     ? includeManagers
@@ -322,10 +340,15 @@ async function getEmployeeTotal(
             OR emp_scg_emp_id LIKE ${codeLikeQuery}
             OR emp_user_id LIKE ${codeLikeQuery}
             OR emp_cc_code LIKE ${codeLikeQuery}
-            OR emp_th_firstname LIKE ${nameLikeQuery}
-            OR emp_th_lastname LIKE ${nameLikeQuery}
-            OR emp_en_firstname LIKE ${nameLikeQuery}
-            OR emp_en_lastname LIKE ${nameLikeQuery}
+            OR (
+              ${canSearchNames ? 1 : 0} = 1
+              AND (
+                emp_th_firstname LIKE ${nameLikeQuery}
+                OR emp_th_lastname LIKE ${nameLikeQuery}
+                OR emp_en_firstname LIKE ${nameLikeQuery}
+                OR emp_en_lastname LIKE ${nameLikeQuery}
+              )
+            )
         ),
         manager_matches AS (
           SELECT
@@ -338,8 +361,8 @@ async function getEmployeeTotal(
             AND (
               emp_manager_per_num LIKE ${codeLikeQuery}
               OR emp_manager_user_id LIKE ${codeLikeQuery}
-              OR emp_manager_name LIKE ${nameLikeQuery}
-              OR emp_manager_email LIKE ${nameLikeQuery}
+              OR emp_manager_email LIKE ${codeLikeQuery}
+              OR (${canSearchNames ? 1 : 0} = 1 AND emp_manager_name LIKE ${nameLikeQuery})
             )
           GROUP BY
             emp_manager_per_num,
@@ -369,10 +392,15 @@ async function getEmployeeTotal(
           OR emp_scg_emp_id LIKE ${codeLikeQuery}
           OR emp_user_id LIKE ${codeLikeQuery}
           OR emp_cc_code LIKE ${codeLikeQuery}
-          OR emp_th_firstname LIKE ${nameLikeQuery}
-          OR emp_th_lastname LIKE ${nameLikeQuery}
-          OR emp_en_firstname LIKE ${nameLikeQuery}
-          OR emp_en_lastname LIKE ${nameLikeQuery}
+          OR (
+            ${canSearchNames ? 1 : 0} = 1
+            AND (
+              emp_th_firstname LIKE ${nameLikeQuery}
+              OR emp_th_lastname LIKE ${nameLikeQuery}
+              OR emp_en_firstname LIKE ${nameLikeQuery}
+              OR emp_en_lastname LIKE ${nameLikeQuery}
+            )
+          )
       `
     : await prisma.$queryRaw<Array<{ total: number }>>`
         SELECT COUNT(1) AS total

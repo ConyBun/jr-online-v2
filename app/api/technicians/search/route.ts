@@ -1,6 +1,11 @@
 import { cookies } from "next/headers";
 import { prisma } from "@/lib/db";
-import { getActiveRoleCodesForUser, hasRoleUser, normalizeRole } from "@/lib/roles";
+import {
+  getCenterTeamCodeFromRoles,
+  getUserRoleAccess,
+  hasDispatcherRoleCode,
+  normalizeRole,
+} from "@/lib/roles";
 import { verifySessionToken } from "@/lib/session";
 
 export const runtime = "nodejs";
@@ -29,24 +34,22 @@ export async function GET(request: Request) {
   }
 
   const user = await verifySessionToken(token);
-  const [canDispatch, roleCodes] = await Promise.all([
-    hasRoleUser(user, ["DISPATCHER"]),
-    getActiveRoleCodesForUser(user),
-  ]);
-  const hasCenterDispatchRole = roleCodes.some((role) =>
-    ["C_ADMIN", "C_NE1", "C_HK1", "C_NK1", "C_NK2"].includes(role),
-  );
-  const canSeeAllTeams = roleCodes.some((role) => ["ADMIN", "C_ADMIN"].includes(role));
+  const { isAdmin, roleCodes } = await getUserRoleAccess(user);
+  const canDispatch = isAdmin || hasDispatcherRoleCode(roleCodes);
+  const canSeeAllTeams = isAdmin;
+  const allowedTeamCode = getCenterTeamCodeFromRoles(roleCodes, user.plantCode);
 
-  if (!canDispatch && !hasCenterDispatchRole) {
+  if (!canDispatch) {
     return Response.json({ success: false, error: "Forbidden" }, { status: 403 });
   }
 
   const { searchParams } = new URL(request.url);
   const roleParam = searchParams.get("role") ?? "";
   const query = searchParams.get("q")?.trim() ?? "";
+  const fastMode = searchParams.get("fast") === "1";
   const page = getPositiveInt(searchParams.get("page"), 1);
   const pageSize = Math.min(getPositiveInt(searchParams.get("pageSize"), 10), 30);
+  const fetchSize = fastMode ? pageSize + 1 : pageSize;
   const offset = (page - 1) * pageSize;
   const role = normalizeTechnicianRole(roleParam);
   const roleFamily = getTechnicianRoleFamily(role);
@@ -64,6 +67,13 @@ export async function GET(request: Request) {
         totalPages: 1,
       },
     });
+  }
+
+  if (!canSeeAllTeams && (!allowedTeamCode || getRoleTeamCode(role) !== allowedTeamCode)) {
+    return Response.json(
+      { success: false, error: "คุณไม่มีสิทธิ์ค้นหาช่างข้าม Team" },
+      { status: 403 },
+    );
   }
 
   const likeQuery = `%${query}%`;
@@ -141,10 +151,12 @@ export async function GET(request: Request) {
     ORDER BY
       COALESCE(employee.emp_display_id, role_user.jr_role_emp_no) ASC,
       COALESCE(employee.emp_name, role_user.jr_role_name) ASC
-    OFFSET ${offset} ROWS FETCH NEXT ${pageSize} ROWS ONLY
+    OFFSET ${offset} ROWS FETCH NEXT ${fetchSize} ROWS ONLY
   `;
 
-  const countRows = await prisma.$queryRaw<Array<{ total: number }>>`
+  const hasNextPage = fastMode && rows.length > pageSize;
+  const visibleRows = hasNextPage ? rows.slice(0, pageSize) : rows;
+  const countRows = fastMode ? null : await prisma.$queryRaw<Array<{ total: number }>>`
     SELECT COUNT(1) AS total
     FROM dbo.jr_role_user role_user
     OUTER APPLY (
@@ -203,11 +215,13 @@ export async function GET(request: Request) {
       )
   `;
 
-  const total = Number(countRows[0]?.total ?? 0);
+  const total = countRows
+    ? Number(countRows[0]?.total ?? 0)
+    : offset + visibleRows.length + (hasNextPage ? 1 : 0);
 
   return Response.json({
     success: true,
-    employees: rows.map((row) => ({
+    employees: visibleRows.map((row) => ({
       rowKey: row.jr_role_id,
       id: row.emp_display_id || row.jr_role_emp_no,
       username: row.emp_user_id || row.jr_role_username,
@@ -227,7 +241,10 @@ export async function GET(request: Request) {
       page,
       pageSize,
       total,
-      totalPages: Math.max(1, Math.ceil(total / pageSize)),
+      totalPages: Math.max(
+        1,
+        fastMode ? page + (hasNextPage ? 1 : 0) : Math.ceil(total / pageSize),
+      ),
     },
   });
 }

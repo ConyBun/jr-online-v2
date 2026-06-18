@@ -109,6 +109,7 @@ export default function AssignmentPanel({
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState("");
   const searchRequestId = useRef(0);
+  const searchAbortController = useRef<AbortController | null>(null);
   const rejectedAssignments = initialAssignments.filter(
     (assignment) => assignment.status === "REJECTED",
   );
@@ -154,6 +155,9 @@ export default function AssignmentPanel({
     const searchText = searchValue.trim();
     const requestId = searchRequestId.current + 1;
     searchRequestId.current = requestId;
+    searchAbortController.current?.abort();
+    const abortController = new AbortController();
+    searchAbortController.current = abortController;
     const role = getTechnicianRole(activeUnit, teamByUnit[activeUnit], allowAllTeams);
 
     setIsLoading(true);
@@ -165,8 +169,11 @@ export default function AssignmentPanel({
         role,
         page: page.toString(),
         pageSize: "10",
+        fast: "1",
       });
-      const response = await fetch(`/api/technicians/search?${params.toString()}`);
+      const response = await fetch(`/api/technicians/search?${params.toString()}`, {
+        signal: abortController.signal,
+      });
 
       if (!response.ok) {
         throw new Error("search failed");
@@ -190,7 +197,8 @@ export default function AssignmentPanel({
         total: data.employees.length,
         totalPages: 1,
       });
-    } catch {
+    } catch (error) {
+      if (error instanceof Error && error.name === "AbortError") return;
       if (requestId === searchRequestId.current) {
         setError("ค้นหาพนักงานไม่สำเร็จ");
       }
@@ -200,6 +208,8 @@ export default function AssignmentPanel({
       }
     }
   }, [activeUnit, teamByUnit, allowAllTeams]);
+
+  useEffect(() => () => searchAbortController.current?.abort(), []);
 
   useEffect(() => {
     if (!activeUnit) return;
@@ -227,6 +237,9 @@ export default function AssignmentPanel({
   };
 
   const closeEmployeeLookup = () => {
+    searchAbortController.current?.abort();
+    searchRequestId.current += 1;
+    setIsLoading(false);
     setActiveUnit(null);
     setQuery("");
     setEmployees([]);
@@ -393,24 +406,35 @@ export default function AssignmentPanel({
                   <input type="hidden" name={`${unitCode}_costCenter`} value={employee?.costCenter ?? ""} />
                   <input type="hidden" name={`${unitCode}_email`} value={employee?.email ?? ""} />
                   <div className="grid min-w-0 gap-2 lg:grid-cols-[170px_1fr] lg:items-center">
-                    <label className="block">
-                      <span className="mb-1 block text-[11px] font-bold text-slate-500">
-                        Team
-                      </span>
-                      <select
-                        value={teamByUnit[unitCode] ?? ""}
-                        onChange={(event) => selectTeam(unitCode, event.target.value)}
-                        disabled={isLocked}
-                        className="h-9 w-full rounded-md border border-slate-300 bg-white px-2 text-xs font-bold text-[#111827] outline-none focus:border-[#7f1d1d] disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500"
-                      >
-                        <option value="">Select team</option>
-                        {assignmentTeams.map((team) => (
-                          <option key={team.code} value={team.code}>
-                            {team.name}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
+                    {allowAllTeams ? (
+                      <label className="block">
+                        <span className="mb-1 block text-[11px] font-bold text-slate-500">
+                          Team
+                        </span>
+                        <select
+                          value={teamByUnit[unitCode] ?? ""}
+                          onChange={(event) => selectTeam(unitCode, event.target.value)}
+                          disabled={isLocked}
+                          className="h-9 w-full rounded-md border border-slate-300 bg-white px-2 text-xs font-bold text-[#111827] outline-none focus:border-[#7f1d1d] disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500"
+                        >
+                          <option value="">All teams</option>
+                          {assignmentTeams.map((team) => (
+                            <option key={team.code} value={team.code}>
+                              {team.name}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    ) : (
+                      <div>
+                        <span className="mb-1 block text-[11px] font-bold text-slate-500">
+                          Team
+                        </span>
+                        <div className="flex h-9 items-center rounded-md border border-slate-200 bg-slate-100 px-2 text-xs font-bold text-slate-700">
+                          {teamByUnit[unitCode] || "ไม่พบ Team จาก Role"}
+                        </div>
+                      </div>
+                    )}
                     <div className="min-w-0">
                       {isRejected ? (
                         <div className="mb-1 rounded-md border border-red-200 bg-red-50 px-2 py-1 text-[11px] font-bold text-[#7f1d1d]">

@@ -14,7 +14,12 @@ import {
   Wrench,
 } from "lucide-react";
 import { canAlwaysViewApprovalQueue, hasPendingApprovalForViewer } from "@/lib/jr-approval";
-import { getActiveRoleCodesForUser, isAdminUser } from "@/lib/roles";
+import {
+  getUserRoleAccess,
+  hasDispatcherRoleCode,
+  hasTechnicianRoleCode,
+  type JrRoleAccess,
+} from "@/lib/roles";
 
 type ActiveMenu =
   | "home"
@@ -52,39 +57,28 @@ export default async function AppSidebar({ active }: AppSidebarProps) {
   const token = cookieStore.get("session")?.value;
   const user = token ? await verifySessionToken(token).catch(() => null) : null;
   const accessResults = await Promise.allSettled([
-    isAdminUser(user),
-    getActiveRoleCodesForUser(user),
+    getUserRoleAccess(user),
     user ? hasPendingApprovalForViewer(user) : false,
   ]);
-  const [isAdminResult, roleCodesResult, hasPendingApprovalResult] = accessResults;
+  const [roleAccessResult, hasPendingApprovalResult] = accessResults;
 
-  logSidebarAccessError("admin role", isAdminResult);
-  logSidebarAccessError("active roles", roleCodesResult);
+  logSidebarAccessError("role access", roleAccessResult);
   logSidebarAccessError("pending approvals", hasPendingApprovalResult);
 
   // Navigation is supplementary. If the database is temporarily unavailable,
   // keep the page usable and fail closed instead of crashing the whole layout.
-  const isAdmin = isAdminResult.status === "fulfilled" ? isAdminResult.value : false;
-  const roleCodes = roleCodesResult.status === "fulfilled" ? roleCodesResult.value : [];
+  const roleAccess: JrRoleAccess =
+    roleAccessResult.status === "fulfilled"
+      ? roleAccessResult.value
+      : { isAdmin: false, roleCodes: [] };
+  const { isAdmin, roleCodes } = roleAccess;
   const hasPendingApproval =
     hasPendingApprovalResult.status === "fulfilled" ? hasPendingApprovalResult.value : false;
   const canViewApproval = Boolean(
     user && (isAdmin || hasPendingApproval || canAlwaysViewApprovalQueue(user)),
   );
-  const canViewAssigned = isAdmin || hasAnyRole(roleCodes, [
-    "DISPATCHER",
-    "C_ADMIN",
-    "C_NE1",
-    "C_HK1",
-    "C_NK1",
-    "C_NK2",
-  ]);
-  const canViewTechnician = isAdmin || roleCodes.some((role) =>
-    role === "TECHNICIAN" ||
-    role.startsWith("MTN_") ||
-    role.startsWith("UT_") ||
-    role.startsWith("ENG_"),
-  );
+  const canViewAssigned = isAdmin || hasDispatcherRoleCode(roleCodes);
+  const canViewTechnician = isAdmin || hasTechnicianRoleCode(roleCodes);
   const visibleMenuItems = menuItems.filter((item) => {
     if (item.key === "admin") return isAdmin;
     if (item.key === "approval") return canViewApproval;
@@ -120,10 +114,6 @@ export default async function AppSidebar({ active }: AppSidebarProps) {
       </nav>
     </aside>
   );
-}
-
-function hasAnyRole(roles: readonly string[], allowedRoles: readonly string[]) {
-  return roles.some((role) => allowedRoles.includes(role));
 }
 
 function logSidebarAccessError<T>(label: string, result: PromiseSettledResult<T>) {

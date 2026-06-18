@@ -59,10 +59,10 @@ export function getAppBaseUrl(
 ) {
   return (
     normalizeBaseUrl(
-      process.env.APP_FALLBACK_BASE_URL
+      process.env.APP_BASE_URL
     ) ||
     normalizeBaseUrl(
-      process.env.APP_BASE_URL
+      process.env.APP_FALLBACK_BASE_URL
     ) ||
     requestOrigin ||
     "http://localhost:3000"

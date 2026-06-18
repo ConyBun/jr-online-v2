@@ -16,6 +16,7 @@ import {
   Edit3,
   Eye,
   FileText,
+  ShieldAlert,
 } from "lucide-react";
 
 type MainPageProps = {
@@ -86,6 +87,7 @@ export default async function MainPage({ searchParams }: MainPageProps) {
   const user = await verifySessionToken(token);
   const isAdmin = await isAdminUser(user);
   const params = (await searchParams) ?? {};
+  const accessDenied = getValue(params.accessDenied);
   const createdJrNo = getValue(params.createdJrNo);
   const currentDate = getBangkokDateKey();
   const calendarMonth = normalizeMonth(getValue(params.month), createdJrNo, currentDate);
@@ -166,6 +168,8 @@ export default async function MainPage({ searchParams }: MainPageProps) {
             </div>
           </div>
         </header>
+
+        {accessDenied ? <AccessDeniedNotice area={accessDenied} /> : null}
 
         {createdJrNo ? (
           <section className="mb-6 rounded-xl border border-green-200 bg-green-50 px-5 py-4 text-sm text-green-800 shadow-sm">
@@ -551,6 +555,25 @@ function DailyAgendaPager({
         </DailyAgendaPageLink>
       </div>
     </div>
+  );
+}
+
+function AccessDeniedNotice({ area }: { area: string }) {
+  const areaLabel = area === "assignment" ? "มอบหมายงาน" : "งานช่าง";
+
+  return (
+    <section
+      role="alert"
+      className="mb-6 flex items-start gap-3 rounded-xl border border-amber-300 bg-amber-50 px-5 py-4 text-amber-950"
+    >
+      <ShieldAlert className="mt-0.5 shrink-0" size={22} aria-hidden="true" />
+      <div>
+        <p className="font-bold">ไม่มีสิทธิ์เข้าเมนู{areaLabel}</p>
+        <p className="mt-1 text-sm">
+          บัญชีนี้ยังไม่มี Role ที่กำหนดสำหรับเมนูดังกล่าว กรุณาติดต่อผู้ดูแลระบบหากคุณควรได้รับสิทธิ์
+        </p>
+      </div>
+    </section>
   );
 }
 

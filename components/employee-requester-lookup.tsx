@@ -43,11 +43,15 @@ export default function EmployeeRequesterLookup({
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState("");
   const searchRequestId = useRef(0);
+  const searchAbortController = useRef<AbortController | null>(null);
 
   const searchEmployees = useCallback(async (searchValue: string, page = 1) => {
     const searchText = searchValue.trim();
     const requestId = searchRequestId.current + 1;
     searchRequestId.current = requestId;
+    searchAbortController.current?.abort();
+    const abortController = new AbortController();
+    searchAbortController.current = abortController;
     setIsLoading(true);
     setError("");
 
@@ -58,7 +62,9 @@ export default function EmployeeRequesterLookup({
         pageSize: "10",
         fast: "1",
       });
-      const response = await fetch(`/api/employees/search?${params.toString()}`);
+      const response = await fetch(`/api/employees/search?${params.toString()}`, {
+        signal: abortController.signal,
+      });
 
       if (!response.ok) {
         throw new Error("search failed");
@@ -80,7 +86,8 @@ export default function EmployeeRequesterLookup({
         total: data.employees.length,
         totalPages: 1,
       });
-    } catch {
+    } catch (error) {
+      if (error instanceof Error && error.name === "AbortError") return;
       if (requestId === searchRequestId.current) {
         setError("ค้นหาพนักงานไม่สำเร็จ");
       }
@@ -90,6 +97,8 @@ export default function EmployeeRequesterLookup({
       }
     }
   }, []);
+
+  useEffect(() => () => searchAbortController.current?.abort(), []);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -102,6 +111,7 @@ export default function EmployeeRequesterLookup({
   }, [isOpen, query, searchEmployees]);
 
   const selectEmployee = (employee: Employee) => {
+    searchAbortController.current?.abort();
     setSelectedEmployee(employee);
     setDepartment(employee.department ?? "");
     window.dispatchEvent(
@@ -121,6 +131,13 @@ export default function EmployeeRequesterLookup({
   const openLookup = () => {
     setIsOpen(true);
     setQuery("");
+  };
+
+  const closeLookup = () => {
+    searchAbortController.current?.abort();
+    searchRequestId.current += 1;
+    setIsOpen(false);
+    setIsLoading(false);
   };
 
   return (
@@ -162,7 +179,7 @@ export default function EmployeeRequesterLookup({
               <h2 className="text-sm font-semibold text-[#7f1d1d]">ค้นหาผู้แจ้งงาน</h2>
               <button
                 type="button"
-                onClick={() => setIsOpen(false)}
+                onClick={closeLookup}
                 className="flex h-8 w-8 items-center justify-center rounded-md text-slate-500 hover:bg-white"
               >
                 <X size={18} />

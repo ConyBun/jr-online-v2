@@ -57,6 +57,7 @@ export default function TechnicianTeamPanel({
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState("");
   const searchRequestId = useRef(0);
+  const searchAbortController = useRef<AbortController | null>(null);
   const membersJson = useMemo(() => JSON.stringify(members), [members]);
   const submitTitle = acceptOnSubmit ? "Confirm job acceptance" : "Confirm team update";
   const submitMessage = acceptOnSubmit
@@ -82,6 +83,9 @@ export default function TechnicianTeamPanel({
   };
 
   const closeLookup = () => {
+    searchAbortController.current?.abort();
+    searchRequestId.current += 1;
+    setIsLoading(false);
     setIsOpen(false);
     setQuery("");
     setEmployees([]);
@@ -98,6 +102,9 @@ export default function TechnicianTeamPanel({
     const searchText = searchValue.trim();
     const requestId = searchRequestId.current + 1;
     searchRequestId.current = requestId;
+    searchAbortController.current?.abort();
+    const abortController = new AbortController();
+    searchAbortController.current = abortController;
 
     setIsLoading(true);
     setError("");
@@ -108,10 +115,11 @@ export default function TechnicianTeamPanel({
         role: technicianRoleCode,
         page: page.toString(),
         pageSize: "10",
+        fast: "1",
       });
-      const response = await fetch(
-        `/api/technicians/search?${params.toString()}`,
-      );
+      const response = await fetch(`/api/technicians/search?${params.toString()}`, {
+        signal: abortController.signal,
+      });
 
       if (!response.ok) {
         throw new Error("search failed");
@@ -137,7 +145,8 @@ export default function TechnicianTeamPanel({
           totalPages: 1,
         },
       );
-    } catch {
+    } catch (error) {
+      if (error instanceof Error && error.name === "AbortError") return;
       if (requestId === searchRequestId.current) {
         setError("ค้นหาพนักงานไม่สำเร็จ");
       }
@@ -157,6 +166,8 @@ export default function TechnicianTeamPanel({
 
     return () => window.clearTimeout(timer);
   }, [isOpen, query, searchEmployees]);
+
+  useEffect(() => () => searchAbortController.current?.abort(), []);
 
   const addMember = (employee: Employee) => {
     setMembers((current) => {

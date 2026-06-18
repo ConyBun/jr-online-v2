@@ -53,11 +53,15 @@ export default function AdminRoleUserForm() {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState("");
   const searchRequestId = useRef(0);
+  const searchAbortController = useRef<AbortController | null>(null);
 
   const searchEmployees = useCallback(async (searchValue: string) => {
     const searchText = searchValue.trim();
     const requestId = searchRequestId.current + 1;
     searchRequestId.current = requestId;
+    searchAbortController.current?.abort();
+    const abortController = new AbortController();
+    searchAbortController.current = abortController;
     setIsLoading(true);
     setError("");
 
@@ -67,7 +71,9 @@ export default function AdminRoleUserForm() {
         pageSize: "10",
         fast: "1",
       });
-      const response = await fetch(`/api/employees/search?${params.toString()}`);
+      const response = await fetch(`/api/employees/search?${params.toString()}`, {
+        signal: abortController.signal,
+      });
 
       if (!response.ok) {
         throw new Error("search failed");
@@ -78,7 +84,8 @@ export default function AdminRoleUserForm() {
         return;
       }
       setEmployees(data.employees);
-    } catch {
+    } catch (error) {
+      if (error instanceof Error && error.name === "AbortError") return;
       if (requestId === searchRequestId.current) {
         setError("Search employee failed");
       }
@@ -88,6 +95,8 @@ export default function AdminRoleUserForm() {
       }
     }
   }, []);
+
+  useEffect(() => () => searchAbortController.current?.abort(), []);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -105,11 +114,19 @@ export default function AdminRoleUserForm() {
   };
 
   const selectEmployee = (employee: Employee) => {
+    searchAbortController.current?.abort();
     setSelectedEmployee(employee);
     setIsOpen(false);
     setQuery("");
     setEmployees([]);
     setError("");
+  };
+
+  const closeLookup = () => {
+    searchAbortController.current?.abort();
+    searchRequestId.current += 1;
+    setIsLoading(false);
+    setIsOpen(false);
   };
 
   return (
@@ -188,7 +205,7 @@ export default function AdminRoleUserForm() {
               </h2>
               <button
                 type="button"
-                onClick={() => setIsOpen(false)}
+                onClick={closeLookup}
                 className="flex h-8 w-8 items-center justify-center rounded-md text-slate-500 hover:bg-white"
               >
                 <X size={18} />

@@ -74,6 +74,7 @@ export default function WorkTypeApprovalRule({
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState("");
   const searchRequestId = useRef(0);
+  const searchAbortController = useRef<AbortController | null>(null);
   const managerResolveRequestId = useRef(0);
   const isBreakdown = selectedWorkType.includes("Breakdown");
 
@@ -191,6 +192,9 @@ export default function WorkTypeApprovalRule({
   };
 
   const closeLookup = () => {
+    searchAbortController.current?.abort();
+    searchRequestId.current += 1;
+    setIsLoading(false);
     setActiveRowId(null);
     setQuery("");
     setEmployees([]);
@@ -201,6 +205,9 @@ export default function WorkTypeApprovalRule({
     const searchText = searchValue.trim();
     const requestId = searchRequestId.current + 1;
     searchRequestId.current = requestId;
+    searchAbortController.current?.abort();
+    const abortController = new AbortController();
+    searchAbortController.current = abortController;
     setIsLoading(true);
     setError("");
 
@@ -212,7 +219,9 @@ export default function WorkTypeApprovalRule({
         fast: "1",
         includeManagers: "1",
       });
-      const response = await fetch(`/api/employees/search?${params.toString()}`);
+      const response = await fetch(`/api/employees/search?${params.toString()}`, {
+        signal: abortController.signal,
+      });
 
       if (!response.ok) {
         throw new Error("search failed");
@@ -234,7 +243,8 @@ export default function WorkTypeApprovalRule({
         total: data.employees.length,
         totalPages: 1,
       });
-    } catch {
+    } catch (error) {
+      if (error instanceof Error && error.name === "AbortError") return;
       if (requestId === searchRequestId.current) {
         setError("ค้นหาพนักงานไม่สำเร็จ");
       }
@@ -244,6 +254,8 @@ export default function WorkTypeApprovalRule({
       }
     }
   }, []);
+
+  useEffect(() => () => searchAbortController.current?.abort(), []);
 
   useEffect(() => {
     if (activeRowId === null) return;

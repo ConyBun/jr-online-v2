@@ -1,6 +1,13 @@
 import { prisma } from "@/lib/db";
+import { Prisma } from "@/generated/prisma/client";
 import { sendJrAssignedEmail } from "@/lib/jr-email";
-import { hasRoleUser, isAdminUser } from "@/lib/roles";
+import {
+  getCenterTeamCodeFromRoles,
+  getUserRoleAccess,
+  hasDispatcherRoleCode,
+  hasRoleUser,
+  isAdminUser,
+} from "@/lib/roles";
 import { JR_STATUS } from "@/lib/jr-status";
 import { getAuditUserId, type SessionUser } from "@/lib/session";
 import { ensureJrWhoCanReadColumn, syncJrWhoCanReadUsers } from "@/lib/jr-who-can-read";
@@ -42,6 +49,33 @@ type JrAssignRequestRow = {
 
 type OpenAssignmentRow = {
   total_open: number;
+};
+
+type TechnicianIdentityRow = {
+  jr_role_emp_no: string;
+  jr_role_username: string | null;
+  jr_role_name: string | null;
+  jr_role_email: string | null;
+  jr_role_role: string;
+  emp_display_id: string | null;
+  emp_user_id: string | null;
+  emp_name: string | null;
+  emp_dept: string | null;
+  emp_cost_center: string | null;
+  emp_email: string | null;
+};
+
+type TechnicianSelection = {
+  unit: AssignmentUnitCode;
+  teamCode: string;
+  empNo: string;
+};
+
+type CanonicalTechnician = TechnicianSelection & {
+  empName: string;
+  dept: string;
+  costCenter: string;
+  email: string;
 };
 
 type EditableJrDetailRow = {
@@ -172,6 +206,22 @@ export async function assignJrToTechnicians(
   user: SessionUser,
   requestOrigin?: string,
 ) {
+  const { isAdmin, roleCodes } = await getUserRoleAccess(user);
+  const canDispatch = isAdmin || hasDispatcherRoleCode(roleCodes);
+
+  if (!canDispatch) {
+    throw new Error("คุณไม่มีสิทธิ์มอบหมายงาน");
+  }
+
+  const allowedTeamCode = getCenterTeamCodeFromRoles(roleCodes, user.plantCode);
+
+  if (
+    !isAdmin &&
+    (!allowedTeamCode || input.assignments.some((assignment) => assignment.teamCode !== allowedTeamCode))
+  ) {
+    throw new Error("คุณไม่มีสิทธิ์มอบหมายงานข้าม Team");
+  }
+
   await ensureJrAssignTable();
   await ensureJrWhoCanReadColumn();
   const auditUserId = getAuditUserId(user);
@@ -198,6 +248,10 @@ export async function assignJrToTechnicians(
       FROM dbo.jr_req WITH (UPDLOCK, HOLDLOCK)
       WHERE jr_req_id = ${input.jrId}
         AND jr_req_status IN (${JR_STATUS.WAIT_ASSIGN}, ${JR_STATUS.WAIT_ACCEPT}, ${JR_STATUS.APPROVED}, ${JR_STATUS.TEC_REJECT})
+        AND (
+          ${isAdmin ? 1 : 0} = 1
+          OR jr_req_com_code = ${user.companyCode}
+        )
     `;
     const jr = requestRows[0];
 
@@ -205,7 +259,9 @@ export async function assignJrToTechnicians(
       throw new Error("JR นี้ยังไม่พร้อมมอบหมายงาน หรือไม่มีเอกสารนี้ในระบบ");
     }
 
-    for (const assignment of input.assignments) {
+    const canonicalAssignments = await resolveTechnicianSelections(tx, input.assignments);
+
+    for (const assignment of canonicalAssignments) {
       await tx.$executeRaw`
         MERGE dbo.jr_assign AS target
         USING (
@@ -715,6 +771,7 @@ export async function addJrAssignmentTeamMembers({
         jr_asg_emp_no: string | null;
         jr_asg_status: string | null;
         jr_asg_unit: string;
+        jr_asg_team_code: string | null;
         jr_req_no: string;
       }>
     >`
@@ -724,6 +781,7 @@ export async function addJrAssignmentTeamMembers({
         a.jr_asg_emp_no,
         a.jr_asg_status,
         a.jr_asg_unit,
+        a.jr_asg_team_code,
         r.jr_req_no
       FROM dbo.jr_assign a WITH (UPDLOCK, HOLDLOCK)
       JOIN dbo.jr_req r
@@ -749,9 +807,22 @@ export async function addJrAssignmentTeamMembers({
       throw new Error("สถานะงานไม่ถูกต้อง");
     }
 
-    for (const member of members) {
-      if (!member.empNo || !member.empName) continue;
+    if (!assignment.jr_asg_team_code) {
+      throw new Error("ไม่พบ Team ของงานที่มอบหมาย");
+    }
 
+    const canonicalMembers = await resolveTechnicianSelections(
+      tx,
+      members
+        .filter((member) => member.empNo)
+        .map((member) => ({
+          unit: assignment.jr_asg_unit as AssignmentUnitCode,
+          teamCode: assignment.jr_asg_team_code as string,
+          empNo: member.empNo,
+        })),
+    );
+
+    for (const member of canonicalMembers) {
       await tx.$executeRaw`
         MERGE dbo.jr_assign_team AS target
         USING (
@@ -807,9 +878,9 @@ export async function addJrAssignmentTeamMembers({
     }
 
     await syncJrWhoCanReadUsers(tx, assignment.jr_asg_req_id, [
-      ...members.map((member) => member.empNo),
-      ...members.map((member) => member.empName),
-      ...members.map((member) => member.email),
+      ...canonicalMembers.map((member) => member.empNo),
+      ...canonicalMembers.map((member) => member.empName),
+      ...canonicalMembers.map((member) => member.email),
     ]);
 
     await tx.$executeRaw`
@@ -832,8 +903,8 @@ export async function addJrAssignmentTeamMembers({
         ${user.id},
         SYSDATETIME(),
         ${
-          members.length > 0
-            ? `Add team to ${assignment.jr_asg_unit} assignment for JR ${assignment.jr_req_no}: ${members.map((member) => member.empNo).join(", ")}`
+          canonicalMembers.length > 0
+            ? `Add team to ${assignment.jr_asg_unit} assignment for JR ${assignment.jr_req_no}: ${canonicalMembers.map((member) => member.empNo).join(", ")}`
             : `Confirm no additional team for ${assignment.jr_asg_unit} assignment on JR ${assignment.jr_req_no}`
         }
       )
@@ -841,4 +912,143 @@ export async function addJrAssignmentTeamMembers({
 
     return assignment;
   });
+}
+
+async function resolveTechnicianSelections(
+  tx: Prisma.TransactionClient,
+  selections: readonly TechnicianSelection[],
+): Promise<CanonicalTechnician[]> {
+  if (selections.length === 0) return [];
+
+  const requested = selections.map((selection) => ({
+    ...selection,
+    teamCode: selection.teamCode.trim().toUpperCase(),
+    roleCode: getTechnicianRoleCode(selection.unit, selection.teamCode),
+    normalizedEmpNo: normalizeIdentity(selection.empNo),
+  }));
+  const roleCodes = Array.from(new Set(requested.map((selection) => selection.roleCode)));
+  const employeeNumbers = Array.from(
+    new Set(requested.map((selection) => selection.empNo.trim()).filter(Boolean)),
+  );
+
+  if (employeeNumbers.length === 0) {
+    throw new Error("กรุณาเลือกพนักงานจากรายการค้นหา");
+  }
+
+  const rows = await tx.$queryRaw<TechnicianIdentityRow[]>`
+    SELECT
+      role_user.jr_role_emp_no,
+      role_user.jr_role_username,
+      role_user.jr_role_name,
+      role_user.jr_role_email,
+      role_user.jr_role_role,
+      employee.emp_display_id,
+      employee.emp_user_id,
+      employee.emp_name,
+      employee.emp_dept,
+      employee.emp_cost_center,
+      employee.emp_email
+    FROM dbo.jr_role_user role_user
+    OUTER APPLY (
+      SELECT TOP (1)
+        COALESCE(emp.emp_scg_emp_id, emp.emp_person_num, emp.emp_user_id) AS emp_display_id,
+        emp.emp_user_id,
+        LTRIM(RTRIM(CONCAT(
+          COALESCE(emp.emp_th_firstname, emp.emp_en_firstname, ''),
+          ' ',
+          COALESCE(emp.emp_th_lastname, emp.emp_en_lastname, '')
+        ))) AS emp_name,
+        COALESCE(
+          emp.emp_en_div,
+          emp.emp_th_div,
+          emp.emp_en_dept,
+          emp.emp_th_dept,
+          emp.emp_en_sec,
+          emp.emp_th_sec
+        ) AS emp_dept,
+        emp.emp_cc_code AS emp_cost_center,
+        emp.emp_email_bus AS emp_email
+      FROM dbo.emp_mstr emp
+      WHERE emp.emp_person_num = role_user.jr_role_emp_no
+        OR emp.emp_scg_emp_id = role_user.jr_role_emp_no
+        OR emp.emp_user_id = role_user.jr_role_username
+        OR emp.emp_user_id = role_user.jr_role_emp_no
+        OR emp.emp_email_bus = role_user.jr_role_email
+      ORDER BY
+        CASE
+          WHEN emp.emp_person_num = role_user.jr_role_emp_no
+            OR emp.emp_scg_emp_id = role_user.jr_role_emp_no
+          THEN 0
+          WHEN emp.emp_user_id = role_user.jr_role_username
+            OR emp.emp_user_id = role_user.jr_role_emp_no
+          THEN 1
+          ELSE 2
+        END ASC
+    ) employee
+    WHERE role_user.jr_role_status = ${"ACTIVE"}
+      AND role_user.jr_role_role IN (${Prisma.join(roleCodes)})
+      AND (
+        role_user.jr_role_emp_no IN (${Prisma.join(employeeNumbers)})
+        OR role_user.jr_role_username IN (${Prisma.join(employeeNumbers)})
+        OR role_user.jr_role_email IN (${Prisma.join(employeeNumbers)})
+        OR employee.emp_display_id IN (${Prisma.join(employeeNumbers)})
+        OR employee.emp_user_id IN (${Prisma.join(employeeNumbers)})
+        OR employee.emp_email IN (${Prisma.join(employeeNumbers)})
+      )
+  `;
+
+  return requested.map((selection) => {
+    const row = rows.find(
+      (candidate) =>
+        candidate.jr_role_role === selection.roleCode &&
+        [
+          candidate.jr_role_emp_no,
+          candidate.jr_role_username,
+          candidate.jr_role_email,
+          candidate.emp_display_id,
+          candidate.emp_user_id,
+          candidate.emp_email,
+        ].some((value) => normalizeIdentity(value) === selection.normalizedEmpNo),
+    );
+
+    if (!row) {
+      throw new Error(
+        `พนักงาน ${selection.empNo} ไม่มีสิทธิ์ใน ${selection.unit} Team ${selection.teamCode}`,
+      );
+    }
+
+    return {
+      unit: selection.unit,
+      teamCode: selection.teamCode,
+      empNo: row.emp_display_id || row.jr_role_emp_no,
+      empName:
+        row.emp_name ||
+        row.jr_role_name ||
+        row.emp_user_id ||
+        row.jr_role_username ||
+        row.jr_role_emp_no,
+      dept: row.emp_dept || row.jr_role_role,
+      costCenter: row.emp_cost_center || "",
+      email: row.emp_email || row.jr_role_email || "",
+    };
+  });
+}
+
+function getTechnicianRoleCode(unit: AssignmentUnitCode, teamCode: string) {
+  const normalizedTeamCode = teamCode.trim().toUpperCase();
+
+  if (!(["M", "UT", "ENG"] as const).includes(unit)) {
+    throw new Error("หน่วยงานที่เลือกไม่ถูกต้อง");
+  }
+
+  if (!/^(NE1|HK1|NK1|NK2)$/.test(normalizedTeamCode)) {
+    throw new Error("Team ที่เลือกไม่ถูกต้อง");
+  }
+
+  const roleFamily = unit === "M" ? "MTN" : unit;
+  return `${roleFamily}_${normalizedTeamCode}`;
+}
+
+function normalizeIdentity(value: string | null | undefined) {
+  return value?.trim().toUpperCase() ?? "";
 }

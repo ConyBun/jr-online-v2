@@ -18,7 +18,11 @@ import RouteMonthPicker from "@/components/route-month-picker";
 import UserAvatar from "@/components/user-avatar";
 import { prisma } from "@/lib/db";
 import { ensureJrAssignTable, getJrAssignments } from "@/lib/jr-assignment";
-import { getActiveRoleCodesForUser, getCenterTeamCodeFromRoles, isAdminUser } from "@/lib/roles";
+import {
+  getCenterTeamCodeFromRoles,
+  getUserRoleAccess,
+  hasDispatcherRoleCode,
+} from "@/lib/roles";
 import { verifySessionToken, type SessionUser } from "@/lib/session";
 
 type AssignedJrPageProps = {
@@ -78,8 +82,12 @@ export default async function AssignedJrPage({
   if (!token) redirect("/login");
 
   const user = await verifySessionToken(token);
-  const isAdmin = await isAdminUser(user);
-  const userRoleCodes = await getActiveRoleCodesForUser(user);
+  const { isAdmin, roleCodes: userRoleCodes } = await getUserRoleAccess(user);
+
+  if (!isAdmin && !hasDispatcherRoleCode(userRoleCodes)) {
+    redirect("/main?accessDenied=assignment");
+  }
+
   const defaultAssignmentTeam = getCenterTeamCodeFromRoles(userRoleCodes, user.plantCode);
   const params = (await searchParams) ?? {};
   const selectedJrId = getValue(params.jrId);
