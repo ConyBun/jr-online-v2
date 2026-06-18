@@ -1,8 +1,10 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Search, UserCheck, UserX } from "lucide-react";
+import Link from "next/link";
+import { Pencil, Search, UserCheck, UserX } from "lucide-react";
 import LookupPagination from "@/components/lookup-pagination";
+import SubmitConfirmButton from "@/components/submit-confirm-button";
 import type { JrRoleUserRow } from "@/lib/roles";
 
 type RoleGroupKey = "ALL" | "CENTER" | "MTN" | "UT" | "ENG" | "LEGACY";
@@ -183,8 +185,8 @@ export default function AdminRoleUserList({ roleUsers }: { roleUsers: JrRoleUser
         </label>
       </div>
 
-      <div className="overflow-hidden rounded-xl border border-slate-200">
-        <div className="grid grid-cols-[130px_1fr_150px_100px_128px] bg-[#181b22] px-4 py-3 text-xs font-bold text-white">
+      <div className="overflow-x-auto rounded-xl border border-slate-200">
+        <div className="grid min-w-[850px] grid-cols-[130px_1fr_150px_100px_220px] bg-[#181b22] px-4 py-3 text-xs font-bold text-white">
           <div>Emp No.</div>
           <div>User</div>
           <div>Role</div>
@@ -195,7 +197,7 @@ export default function AdminRoleUserList({ roleUsers }: { roleUsers: JrRoleUser
           pageInfo.items.map((roleUser) => (
             <article
               key={roleUser.jr_role_id}
-              className="grid grid-cols-[130px_1fr_150px_100px_128px] items-center border-t border-slate-200 px-4 py-3 text-sm"
+              className="grid min-w-[850px] grid-cols-[130px_1fr_150px_100px_220px] items-center border-t border-slate-200 px-4 py-3 text-sm"
             >
               <div className="font-bold text-[#111827]">{roleUser.jr_role_emp_no}</div>
               <div className="min-w-0">
@@ -225,15 +227,28 @@ export default function AdminRoleUserList({ roleUsers }: { roleUsers: JrRoleUser
                   {roleUser.jr_role_status}
                 </span>
               </div>
-              <div className="flex justify-center">
+              <div className="flex justify-center gap-2">
+                <Link
+                  href={`/admin/users?editRoleId=${encodeURIComponent(roleUser.jr_role_id)}`}
+                  className="flex h-9 items-center gap-1 rounded-md border border-slate-300 bg-white px-3 text-xs font-bold text-slate-700 hover:border-[#7f1d1d]/40 hover:bg-red-50 hover:text-[#7f1d1d]"
+                >
+                  <Pencil size={14} />
+                  Edit
+                </Link>
                 {roleUser.jr_role_status === "ACTIVE" ? (
                   <form action="/api/admin/role-users" method="post">
                     <input type="hidden" name="action" value="deactivate" />
                     <input type="hidden" name="roleId" value={roleUser.jr_role_id} />
-                    <button className="flex h-9 items-center gap-1 rounded-md bg-[#3f3f46] px-3 text-xs font-bold text-white hover:bg-[#27272a]">
-                      <UserX size={14} />
+                    <SubmitConfirmButton
+                      title="Confirm role disable"
+                      message={`Disable ${roleUser.jr_role_emp_no} from ${roleUser.jr_role_role}? Access will be removed immediately.`}
+                      confirmLabel="Disable role"
+                      cancelLabel="Keep role active"
+                      className="flex h-9 items-center gap-1 rounded-md bg-[#3f3f46] px-3 text-xs font-bold text-white hover:bg-[#27272a]"
+                      icon={<UserX size={14} />}
+                    >
                       Disable
-                    </button>
+                    </SubmitConfirmButton>
                   </form>
                 ) : (
                   <form action="/api/admin/role-users" method="post">

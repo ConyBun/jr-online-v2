@@ -7,6 +7,7 @@ import {
   isAdminUser,
   normalizeRole,
   saveRoleUser,
+  updateRoleUser,
 } from "@/lib/roles";
 import { verifySessionToken } from "@/lib/session";
 
@@ -40,6 +41,13 @@ export async function POST(request: Request) {
     } else if (action === "activate") {
       await activateRoleUser(getString(formData, "roleId"), user.id);
       redirectTo = "/admin/users?updated=1";
+    } else if (action === "edit") {
+      await updateRoleUser({
+        roleId: getString(formData, "roleId"),
+        role: normalizeRole(getString(formData, "role")),
+        actorId: user.id,
+      });
+      redirectTo = "/admin/users?edited=1";
     } else {
       await saveRoleUser({
         empNo: getString(formData, "empNo"),

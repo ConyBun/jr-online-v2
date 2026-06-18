@@ -1,7 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Search, ShieldCheck, X } from "lucide-react";
+import Link from "next/link";
+import { Pencil, Search, ShieldCheck, X } from "lucide-react";
+import SubmitConfirmButton from "@/components/submit-confirm-button";
+import type { JrRole, JrRoleUserRow } from "@/lib/roles";
 
 type Employee = {
   rowKey?: string;
@@ -45,8 +48,25 @@ const roleOptions = [
   { value: "TECHNICIAN", label: "TECHNICIAN - Legacy technician" },
 ];
 
-export default function AdminRoleUserForm() {
-  const [selectedEmployee, setSelectedEmployee] = useState<Employee>(emptyEmployee);
+export default function AdminRoleUserForm({
+  initialRoleUser,
+}: {
+  initialRoleUser?: JrRoleUserRow | null;
+}) {
+  const isEditing = Boolean(initialRoleUser);
+  const [selectedEmployee, setSelectedEmployee] = useState<Employee>(() =>
+    initialRoleUser
+      ? {
+          id: initialRoleUser.jr_role_emp_no,
+          username: initialRoleUser.jr_role_username,
+          name: initialRoleUser.jr_role_name || initialRoleUser.jr_role_username || "-",
+          department: null,
+          costCenter: null,
+          email: initialRoleUser.jr_role_email,
+        }
+      : emptyEmployee,
+  );
+  const [role, setRole] = useState(initialRoleUser?.jr_role_role ?? "C_ADMIN");
   const [isOpen, setIsOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [employees, setEmployees] = useState<Employee[]>([]);
@@ -132,7 +152,10 @@ export default function AdminRoleUserForm() {
   return (
     <>
       <form action="/api/admin/role-users" method="post" className="space-y-4">
-        <input type="hidden" name="action" value="save" />
+        <input type="hidden" name="action" value={isEditing ? "edit" : "save"} />
+        {initialRoleUser ? (
+          <input type="hidden" name="roleId" value={initialRoleUser.jr_role_id} />
+        ) : null}
         <input type="hidden" name="empNo" value={selectedEmployee.id} />
         <input type="hidden" name="username" value={selectedEmployee.username ?? ""} />
         <input type="hidden" name="name" value={selectedEmployee.name} />
@@ -150,16 +173,20 @@ export default function AdminRoleUserForm() {
                   : "Select employee from SQL"
               }
               readOnly
-              className="min-w-0 flex-1 rounded-l-md border border-r-0 border-slate-300 bg-slate-100 px-3 text-sm font-semibold text-[#111827] outline-none"
+              className={`min-w-0 flex-1 border border-slate-300 bg-slate-100 px-3 text-sm font-semibold text-[#111827] outline-none ${
+                isEditing ? "rounded-md" : "rounded-l-md border-r-0"
+              }`}
             />
-            <button
-              type="button"
-              onClick={openLookup}
-              className="flex w-12 items-center justify-center rounded-r-md bg-[#7f1d1d] text-white hover:bg-[#991b1b]"
-              title="Search employee"
-            >
-              <Search size={20} />
-            </button>
+            {!isEditing ? (
+              <button
+                type="button"
+                onClick={openLookup}
+                className="flex w-12 items-center justify-center rounded-r-md bg-[#7f1d1d] text-white hover:bg-[#991b1b]"
+                title="Search employee"
+              >
+                <Search size={20} />
+              </button>
+            ) : null}
           </div>
         </label>
 
@@ -176,7 +203,8 @@ export default function AdminRoleUserForm() {
           <span className="mb-1 block text-sm font-semibold text-slate-600">Role</span>
           <select
             name="role"
-            defaultValue="C_ADMIN"
+            value={role}
+            onChange={(event) => setRole(event.target.value as JrRole)}
             className="h-11 w-full rounded-md border border-slate-300 bg-white px-3 text-sm font-semibold text-[#111827] outline-none focus:border-[#7f1d1d]"
           >
             {roleOptions.map((role) => (
@@ -187,13 +215,35 @@ export default function AdminRoleUserForm() {
           </select>
         </label>
 
-        <button
-          disabled={!selectedEmployee.id}
-          className="flex h-11 w-full items-center justify-center gap-2 rounded-md bg-[#7f1d1d] px-5 text-sm font-bold text-white shadow-md hover:bg-[#991b1b] disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-500"
-        >
-          <ShieldCheck size={16} />
-          Save Role
-        </button>
+        {isEditing && initialRoleUser ? (
+          <div className="flex gap-3">
+            <Link
+              href="/admin/users"
+              className="flex h-11 flex-1 items-center justify-center rounded-md border border-slate-300 bg-white px-4 text-sm font-bold text-slate-700 hover:bg-slate-50"
+            >
+              Cancel edit
+            </Link>
+            <SubmitConfirmButton
+              title="Confirm role change"
+              message={`Change ${selectedEmployee.id} from ${initialRoleUser.jr_role_role} to ${role}? Access will change immediately.`}
+              confirmLabel="Save role change"
+              cancelLabel="Keep editing"
+              disabled={!selectedEmployee.id || role === initialRoleUser.jr_role_role}
+              className="flex h-11 flex-1 items-center justify-center gap-2 rounded-md bg-[#7f1d1d] px-4 text-sm font-bold text-white hover:bg-[#991b1b] disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-500"
+              icon={<Pencil size={16} />}
+            >
+              Save role change
+            </SubmitConfirmButton>
+          </div>
+        ) : (
+          <button
+            disabled={!selectedEmployee.id}
+            className="flex h-11 w-full items-center justify-center gap-2 rounded-md bg-[#7f1d1d] px-5 text-sm font-bold text-white shadow-md hover:bg-[#991b1b] disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-500"
+          >
+            <ShieldCheck size={16} />
+            Save Role
+          </button>
+        )}
       </form>
 
       {isOpen ? (

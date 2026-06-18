@@ -29,13 +29,16 @@ export default async function AdminUsersPage({ searchParams }: AdminUsersPagePro
   const params = (await searchParams) ?? {};
   const saved = getValue(params.saved) === "1";
   const updated = getValue(params.updated) === "1";
+  const edited = getValue(params.edited) === "1";
   const error = getValue(params.error);
+  const editRoleId = getValue(params.editRoleId);
   const roleLogPage = parsePositiveInt(getValue(params.roleLogPage), 1);
   const [roleUsers, roleLogPageInfo] = await Promise.all([
     getRoleUsers(),
     getRoleLogs(roleLogPage, 10),
   ]);
   const roleLogs = roleLogPageInfo.rows;
+  const editingRoleUser = roleUsers.find((roleUser) => roleUser.jr_role_id === editRoleId) ?? null;
 
   return (
     <main className="flex min-h-screen bg-[#0f1115] text-[#111827]">
@@ -78,6 +81,7 @@ export default async function AdminUsersPage({ searchParams }: AdminUsersPagePro
         {updated ? (
           <Alert tone="success" text="Role user status updated successfully." />
         ) : null}
+        {edited ? <Alert tone="success" text="Role changed successfully." /> : null}
         {error ? (
           <Alert tone="danger" text={`Save failed: ${error}`} />
         ) : null}
@@ -89,14 +93,18 @@ export default async function AdminUsersPage({ searchParams }: AdminUsersPagePro
                 <UserPlus size={22} />
               </div>
               <div>
-                <h2 className="text-xl font-bold text-[#111827]">Add Role User</h2>
+                <h2 className="text-xl font-bold text-[#111827]">
+                  {editingRoleUser ? "Edit Role User" : "Add Role User"}
+                </h2>
                 <p className="mt-1 text-sm text-slate-500">
-                  Employee number is enough. Name, username, and email can be auto-filled from employee master.
+                  {editingRoleUser
+                    ? `Change ${editingRoleUser.jr_role_emp_no} from ${editingRoleUser.jr_role_role} to another role.`
+                    : "Employee number is enough. Name, username, and email can be auto-filled from employee master."}
                 </p>
               </div>
             </div>
 
-            <AdminRoleUserForm />
+            <AdminRoleUserForm initialRoleUser={editingRoleUser} />
           </section>
 
           <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">

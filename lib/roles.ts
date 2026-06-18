@@ -439,6 +439,122 @@ export async function saveRoleUser(input: {
   });
 }
 
+export async function updateRoleUser(input: {
+  roleId: string;
+  role: JrRole;
+  actorId: string;
+}) {
+  await ensureJrRoleTable();
+
+  const roleId = Number(input.roleId);
+  const nextRole = normalizeRole(input.role);
+
+  if (!Number.isInteger(roleId) || roleId <= 0) {
+    throw new Error("Role user ไม่ถูกต้อง");
+  }
+
+  await prisma.$transaction(async (tx) => {
+    const rows = await tx.$queryRaw<Array<{
+      jr_role_emp_no: string;
+      jr_role_username: string | null;
+      jr_role_name: string | null;
+      jr_role_email: string | null;
+      jr_role_role: JrRole;
+      jr_role_status: string;
+    }>>`
+      SELECT TOP (1)
+        jr_role_emp_no,
+        jr_role_username,
+        jr_role_name,
+        jr_role_email,
+        jr_role_role,
+        jr_role_status
+      FROM dbo.jr_role_user WITH (UPDLOCK, HOLDLOCK)
+      WHERE jr_role_id = ${roleId}
+    `;
+    const current = rows[0];
+
+    if (!current) {
+      throw new Error("ไม่พบ Role ที่ต้องการแก้ไข");
+    }
+
+    if (current.jr_role_role === nextRole) {
+      throw new Error("กรุณาเลือก Role ใหม่ก่อนบันทึก");
+    }
+
+    const duplicateRows = await tx.$queryRaw<Array<{ jr_role_id: bigint }>>`
+      SELECT TOP (1) jr_role_id
+      FROM dbo.jr_role_user WITH (UPDLOCK, HOLDLOCK)
+      WHERE jr_role_emp_no = ${current.jr_role_emp_no}
+        AND jr_role_role = ${nextRole}
+        AND jr_role_id <> ${roleId}
+    `;
+
+    if (duplicateRows.length > 0) {
+      throw new Error("พนักงานคนนี้มี Role ที่เลือกอยู่แล้ว กรุณา Enable รายการเดิมแทน");
+    }
+
+    if (
+      current.jr_role_status === "ACTIVE" &&
+      ADMIN_ROLES.includes(current.jr_role_role) &&
+      !ADMIN_ROLES.includes(nextRole)
+    ) {
+      const remainingAdminRows = await tx.$queryRaw<Array<{ total: number }>>`
+        SELECT COUNT(1) AS total
+        FROM dbo.jr_role_user WITH (UPDLOCK, HOLDLOCK)
+        WHERE jr_role_status = ${"ACTIVE"}
+          AND jr_role_role IN (${Prisma.join(ADMIN_ROLES)})
+          AND jr_role_id <> ${roleId}
+      `;
+
+      if (Number(remainingAdminRows[0]?.total ?? 0) === 0) {
+        throw new Error("ไม่สามารถเปลี่ยน Role ของ Admin คนสุดท้ายได้");
+      }
+    }
+
+    const employee = await findEmployee(current.jr_role_emp_no, tx);
+    const username = employee?.emp_user_id || current.jr_role_username;
+    const name = employee?.emp_name || current.jr_role_name;
+    const email = employee?.emp_email_bus || current.jr_role_email;
+
+    await tx.$executeRaw`
+      UPDATE dbo.jr_role_user
+      SET jr_role_username = ${username},
+          jr_role_name = ${name},
+          jr_role_email = ${email},
+          jr_role_role = ${nextRole},
+          jr_role_upd_by = ${input.actorId},
+          jr_role_upd_dt = SYSDATETIME()
+      WHERE jr_role_id = ${roleId}
+    `;
+
+    await tx.$executeRaw`
+      INSERT INTO dbo.jr_role_log (
+        jr_role_log_action,
+        jr_role_log_emp_no,
+        jr_role_log_username,
+        jr_role_log_name,
+        jr_role_log_from_role,
+        jr_role_log_to_role,
+        jr_role_log_by,
+        jr_role_log_dt,
+        jr_role_log_remark
+      )
+      VALUES (
+        ${"EDIT"},
+        ${current.jr_role_emp_no},
+        ${username},
+        ${name},
+        ${current.jr_role_role},
+        ${nextRole},
+        ${input.actorId},
+        SYSDATETIME(),
+        ${"Change role user"}
+      )
+    `;
+  });
+}
+
 export async function deactivateRoleUser(roleId: string, actorId: string) {
   await ensureJrRoleTable();
 
@@ -448,21 +564,79 @@ export async function deactivateRoleUser(roleId: string, actorId: string) {
     throw new Error("Invalid role id");
   }
 
-  await prisma.$executeRaw`
-    UPDATE dbo.jr_role_user
-    SET jr_role_status = ${"INACTIVE"},
-        jr_role_disabled_by = ${actorId},
-        jr_role_disabled_dt = SYSDATETIME(),
-        jr_role_upd_by = ${actorId},
-        jr_role_upd_dt = SYSDATETIME()
-    WHERE jr_role_id = ${id}
-  `;
+  await prisma.$transaction(async (tx) => {
+    const rows = await tx.$queryRaw<Array<{
+      jr_role_emp_no: string;
+      jr_role_username: string | null;
+      jr_role_name: string | null;
+      jr_role_role: JrRole;
+      jr_role_status: string;
+    }>>`
+      SELECT TOP (1)
+        jr_role_emp_no,
+        jr_role_username,
+        jr_role_name,
+        jr_role_role,
+        jr_role_status
+      FROM dbo.jr_role_user WITH (UPDLOCK, HOLDLOCK)
+      WHERE jr_role_id = ${id}
+    `;
+    const roleUser = rows[0];
 
-  await insertRoleLogById({
-    roleId: id,
-    action: "DISABLE",
-    actorId,
-    remark: "Disable role user",
+    if (!roleUser) {
+      throw new Error("ไม่พบ Role ที่ต้องการปิด");
+    }
+
+    if (roleUser.jr_role_status !== "ACTIVE") return;
+
+    if (ADMIN_ROLES.includes(roleUser.jr_role_role)) {
+      const remainingAdminRows = await tx.$queryRaw<Array<{ total: number }>>`
+        SELECT COUNT(1) AS total
+        FROM dbo.jr_role_user WITH (UPDLOCK, HOLDLOCK)
+        WHERE jr_role_status = ${"ACTIVE"}
+          AND jr_role_role IN (${Prisma.join(ADMIN_ROLES)})
+          AND jr_role_id <> ${id}
+      `;
+
+      if (Number(remainingAdminRows[0]?.total ?? 0) === 0) {
+        throw new Error("ไม่สามารถปิด Role ของ Admin คนสุดท้ายได้");
+      }
+    }
+
+    await tx.$executeRaw`
+      UPDATE dbo.jr_role_user
+      SET jr_role_status = ${"INACTIVE"},
+          jr_role_disabled_by = ${actorId},
+          jr_role_disabled_dt = SYSDATETIME(),
+          jr_role_upd_by = ${actorId},
+          jr_role_upd_dt = SYSDATETIME()
+      WHERE jr_role_id = ${id}
+    `;
+
+    await tx.$executeRaw`
+      INSERT INTO dbo.jr_role_log (
+        jr_role_log_action,
+        jr_role_log_emp_no,
+        jr_role_log_username,
+        jr_role_log_name,
+        jr_role_log_from_role,
+        jr_role_log_to_role,
+        jr_role_log_by,
+        jr_role_log_dt,
+        jr_role_log_remark
+      )
+      VALUES (
+        ${"DISABLE"},
+        ${roleUser.jr_role_emp_no},
+        ${roleUser.jr_role_username},
+        ${roleUser.jr_role_name},
+        ${roleUser.jr_role_role},
+        ${null},
+        ${actorId},
+        SYSDATETIME(),
+        ${"Disable role user"}
+      )
+    `;
   });
 }
 
@@ -611,8 +785,11 @@ function getIdentityVariants(value: string | null | undefined) {
   return Array.from(variants).filter(Boolean);
 }
 
-async function findEmployee(value: string) {
-  const rows = await prisma.$queryRaw<Array<{
+async function findEmployee(
+  value: string,
+  db: PrismaClient | Prisma.TransactionClient = prisma,
+) {
+  const rows = await db.$queryRaw<Array<{
     emp_person_num: string;
     emp_user_id: string | null;
     emp_email_bus: string | null;

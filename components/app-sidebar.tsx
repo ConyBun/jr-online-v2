@@ -43,7 +43,7 @@ const menuItems = [
   { key: "assigned", href: "/assigned-jr", label: "มอบหมายงาน", icon: <Users size={34} /> },
   { key: "technician", href: "/technician-jr", label: "งานช่าง", icon: <Wrench size={34} /> },
   { key: "admin", href: "/admin/users", label: "Admin", icon: <ShieldCheck size={34} /> },
-  { key: "qa", label: "ถาม-ตอบ", icon: <MessageCircleQuestion size={34} /> },
+  { key: "qa", href: "/help", label: "คู่มือการใช้งาน", icon: <MessageCircleQuestion size={34} /> },
 ] satisfies Array<{
   key: ActiveMenu;
   href?: string;
@@ -95,7 +95,11 @@ export default async function AppSidebar({ active }: AppSidebarProps) {
           <SidebarItem
             key={item.key}
             active={active === item.key}
-            href={item.href}
+            href={
+              item.key === "qa" && active !== "qa"
+                ? `/help?section=${encodeURIComponent(active)}`
+                : item.href
+            }
             icon={item.icon}
             label={item.label}
           />
