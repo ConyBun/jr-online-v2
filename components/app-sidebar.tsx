@@ -51,11 +51,23 @@ export default async function AppSidebar({ active }: AppSidebarProps) {
   const cookieStore = await cookies();
   const token = cookieStore.get("session")?.value;
   const user = token ? await verifySessionToken(token).catch(() => null) : null;
-  const [isAdmin, roleCodes, hasPendingApproval] = await Promise.all([
+  const accessResults = await Promise.allSettled([
     isAdminUser(user),
     getActiveRoleCodesForUser(user),
     user ? hasPendingApprovalForViewer(user) : false,
   ]);
+  const [isAdminResult, roleCodesResult, hasPendingApprovalResult] = accessResults;
+
+  logSidebarAccessError("admin role", isAdminResult);
+  logSidebarAccessError("active roles", roleCodesResult);
+  logSidebarAccessError("pending approvals", hasPendingApprovalResult);
+
+  // Navigation is supplementary. If the database is temporarily unavailable,
+  // keep the page usable and fail closed instead of crashing the whole layout.
+  const isAdmin = isAdminResult.status === "fulfilled" ? isAdminResult.value : false;
+  const roleCodes = roleCodesResult.status === "fulfilled" ? roleCodesResult.value : [];
+  const hasPendingApproval =
+    hasPendingApprovalResult.status === "fulfilled" ? hasPendingApprovalResult.value : false;
   const canViewApproval = Boolean(
     user && (isAdmin || hasPendingApproval || canAlwaysViewApprovalQueue(user)),
   );
@@ -112,6 +124,12 @@ export default async function AppSidebar({ active }: AppSidebarProps) {
 
 function hasAnyRole(roles: readonly string[], allowedRoles: readonly string[]) {
   return roles.some((role) => allowedRoles.includes(role));
+}
+
+function logSidebarAccessError<T>(label: string, result: PromiseSettledResult<T>) {
+  if (result.status === "rejected") {
+    console.error(`[AppSidebar] Unable to resolve ${label}`, result.reason);
+  }
 }
 
 function SidebarItem({
