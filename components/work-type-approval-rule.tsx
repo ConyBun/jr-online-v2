@@ -1,6 +1,20 @@
 "use client";
 
-import { Plus, Search, Trash2, User, X } from "lucide-react";
+import {
+  Banknote,
+  CircleCheck,
+  Ellipsis,
+  FolderKanban,
+  Plus,
+  Search,
+  ShieldCheck,
+  Siren,
+  TriangleAlert,
+  Trash2,
+  User,
+  Wrench,
+  X,
+} from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import LookupPagination from "@/components/lookup-pagination";
@@ -77,6 +91,7 @@ export default function WorkTypeApprovalRule({
   const searchAbortController = useRef<AbortController | null>(null);
   const managerResolveRequestId = useRef(0);
   const isBreakdown = selectedWorkType.includes("Breakdown");
+  const isUrgent = selectedWorkType === workTypes[1];
 
   const approverText = useMemo(
     () => approvers.map((approver) => approver.value.trim()).filter(Boolean).join(", "),
@@ -282,42 +297,37 @@ export default function WorkTypeApprovalRule({
 
   return (
     <div className="space-y-4">
-      <div>
-        <label className="block text-[13px] font-medium leading-5 text-[#374151]">
-          ประเภทงาน
-        </label>
-        <div className="mt-1 rounded-md border border-slate-300 bg-slate-50">
-          <WorkTypeRow
-            label={workTypes[0]}
-            checked={selectedWorkType === workTypes[0]}
-            onChange={() => selectWorkType(workTypes[0])}
-          />
-          <div className="grid grid-cols-[1fr_1fr] border-t border-slate-300">
-            <WorkTypeRow
-              label={workTypes[1]}
-              checked={selectedWorkType === workTypes[1]}
-              onChange={() => selectWorkType(workTypes[1])}
-              borderless
+      <fieldset>
+        <legend className="text-[13px] font-medium leading-5 text-[#374151]">
+          ประเภทงาน<span className="text-red-600">*</span>
+        </legend>
+        <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+          {workTypes.map((type, index) => (
+            <WorkTypeOption
+              key={type}
+              index={index}
+              label={type}
+              checked={selectedWorkType === type}
+              onChange={() => selectWorkType(type)}
+              featured={index === 4}
             />
-            <div className="relative flex min-h-9 items-center border-l border-slate-300 px-2 text-xs font-medium text-[#7f1d1d]">
-              <span className="absolute -top-3 left-0 h-3 w-28 border-b border-slate-400" />
-              *แนบไฟล์ใบแจ้งงานเร่งด่วน
-            </div>
-          </div>
-          <div className="border-t border-slate-300 p-2">
-            <div className="grid grid-cols-2 gap-x-3 gap-y-1">
-              {workTypes.slice(2).map((type) => (
-                <WorkTypeOption
-                  key={type}
-                  label={type}
-                  checked={selectedWorkType === type}
-                  onChange={() => selectWorkType(type)}
-                />
-              ))}
-            </div>
-          </div>
+          ))}
         </div>
-      </div>
+
+        {isBreakdown ? (
+          <div className="mt-2 flex items-center gap-2 rounded-md bg-slate-100 px-3 py-2 text-xs font-medium text-slate-700">
+            <CircleCheck size={15} className="shrink-0 text-[#7f1d1d]" />
+            งาน Breakdown กำหนด Ranking เป็น ภายในวันที่รับ
+          </div>
+        ) : null}
+
+        {isUrgent ? (
+          <div className="mt-2 flex items-center gap-2 rounded-md bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900">
+            <TriangleAlert size={15} className="shrink-0" />
+            กรุณาแนบไฟล์ใบแจ้งงานเร่งด่วน
+          </div>
+        ) : null}
+      </fieldset>
 
       {rankingSlot}
 
@@ -508,45 +518,71 @@ export default function WorkTypeApprovalRule({
   );
 }
 
-function WorkTypeRow({
-  label,
-  checked,
-  onChange,
-  borderless = false,
-}: {
-  label: string;
-  checked: boolean;
-  onChange: () => void;
-  borderless?: boolean;
-}) {
-  return (
-    <div className={`flex h-9 items-center px-2 ${borderless ? "" : "border-b border-slate-300"}`}>
-      <WorkTypeOption label={label} checked={checked} onChange={onChange} />
-    </div>
-  );
-}
-
 function WorkTypeOption({
+  index,
   label,
   checked,
   onChange,
+  featured = false,
 }: {
+  index: number;
   label: string;
   checked: boolean;
   onChange: () => void;
+  featured?: boolean;
 }) {
+  const Icon = WORK_TYPE_ICONS[index] ?? Ellipsis;
+
   return (
-    <label className="flex min-h-6 items-center gap-2 text-[13px] text-slate-700">
+    <label
+      className={`group flex min-h-12 cursor-pointer items-center gap-3 rounded-md border px-3 py-2 transition-colors duration-150 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-[#7f1d1d] has-[:focus-visible]:ring-offset-2 motion-reduce:transition-none ${
+        featured ? "sm:col-span-2" : ""
+      } ${
+        checked
+          ? "border-[#7f1d1d] bg-red-50 text-[#7f1d1d]"
+          : "border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50"
+      }`}
+    >
       <input
         type="radio"
+        name="workTypeChoice"
         checked={checked}
         onChange={onChange}
-        className="h-4 w-4 accent-[#7f1d1d]"
+        className="sr-only"
       />
-      {label}
+      <span
+        className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-md ${
+          checked
+            ? "bg-[#7f1d1d] text-white"
+            : "bg-slate-100 text-slate-500 group-hover:bg-slate-200"
+        }`}
+      >
+        <Icon size={17} strokeWidth={2} />
+      </span>
+      <span className="min-w-0 flex-1 text-[13px] font-semibold leading-5">{label}</span>
+      <span
+        className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border ${
+          checked
+            ? "border-[#7f1d1d] bg-[#7f1d1d] text-white"
+            : "border-slate-300 bg-white text-transparent"
+        }`}
+        aria-hidden="true"
+      >
+        <CircleCheck size={14} strokeWidth={2.5} />
+      </span>
     </label>
   );
 }
+
+const WORK_TYPE_ICONS = [
+  TriangleAlert,
+  Siren,
+  Wrench,
+  Banknote,
+  FolderKanban,
+  ShieldCheck,
+  Ellipsis,
+] as const;
 
 function formatEmployee(employee?: Employee | null) {
   if (!employee) return "";
