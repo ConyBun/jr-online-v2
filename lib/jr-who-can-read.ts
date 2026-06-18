@@ -106,13 +106,12 @@ export async function syncJrWhoCanReadUsers(
       SELECT CAST(jr_asg_cr_by AS nvarchar(255)) AS candidate
       FROM dbo.jr_assign
       WHERE jr_asg_req_id = ${jrReqId}
-        AND jr_asg_status IN (${ "ASSIGNED" }, ${ "ACCEPTED" })
 
       UNION ALL
-      SELECT CAST(jr_asg_upd_by AS nvarchar(255)) AS candidate
-      FROM dbo.jr_assign
-      WHERE jr_asg_req_id = ${jrReqId}
-        AND jr_asg_status IN (${ "ASSIGNED" }, ${ "ACCEPTED" })
+      SELECT CAST(jr_log_by AS nvarchar(255)) AS candidate
+      FROM dbo.jr_log
+      WHERE jr_log_req_id = ${jrReqId}
+        AND jr_log_action = ${ "ASSIGN" }
 
       UNION ALL
       SELECT CAST(jr_team_emp_no AS nvarchar(255)) AS candidate

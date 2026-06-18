@@ -2,6 +2,7 @@ import { prisma } from "@/lib/db";
 import { ensureJrAssignTable } from "@/lib/jr-assignment";
 import { sendJrRequesterDecisionEmailFromRequest } from "@/lib/jr-email";
 import { getDefaultStatusSeq, getDefaultStatusSeqSup, JR_STATUS } from "@/lib/jr-status";
+import { syncJrWhoCanReadUsers } from "@/lib/jr-who-can-read";
 import { hasRoleUser } from "@/lib/roles";
 import { getAuditUserId, type SessionUser } from "@/lib/session";
 
@@ -99,6 +100,8 @@ export async function decideJrFromAssignment({
       WHERE jr_asg_req_id = ${jrId}
         AND jr_asg_status = ${"ASSIGNED"}
     `;
+
+    await syncJrWhoCanReadUsers(tx, jrId);
 
     await tx.$executeRaw`
       INSERT INTO dbo.jr_log (

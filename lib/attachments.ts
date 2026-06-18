@@ -62,10 +62,15 @@ export async function removeTempAttachment(tempId: string) {
 
 export async function moveTempAttachmentToJr(tempId: string, jrNo: string) {
   const meta = await readTempAttachment(tempId);
-  const dateParts = getJrNoDateParts(jrNo);
-  const year = dateParts.year;
-  const month = dateParts.month;
-  const jrFolder = path.join(UPLOAD_ROOT, "jr", year, month, sanitizePathSegment(jrNo));
+  const storageParts = getJrStorageParts(jrNo);
+  const jrFolder = path.join(
+    UPLOAD_ROOT,
+    "jr",
+    storageParts.plant,
+    storageParts.year,
+    storageParts.month,
+    sanitizePathSegment(jrNo),
+  );
 
   await mkdir(jrFolder, { recursive: true });
 
@@ -95,10 +100,14 @@ export async function readTempAttachment(tempId: string) {
   return meta;
 }
 
-function getJrNoDateParts(jrNo: string) {
+function getJrStorageParts(jrNo: string) {
   const match = jrNo.match(/(\d{4})-(\d{2})-\d{2}/);
+  const plantPrefix = match?.index === undefined
+    ? ""
+    : jrNo.slice(0, match.index).replace(/-+$/, "").trim();
 
   return {
+    plant: sanitizePathSegment(plantPrefix || "unknown"),
     year: match?.[1] || "unknown",
     month: match?.[2] || "unknown",
   };
