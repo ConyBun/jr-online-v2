@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, ChevronRight, CircleAlert, Paperclip } from "lucide-react";
+import { Check, ChevronRight, CircleAlert, LoaderCircle, Paperclip } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   getMissingJrFields,
@@ -48,15 +48,21 @@ const sections: readonly FormSection[] = [
 export default function JrSubmitReadiness() {
   const wrapperRef = useRef<HTMLDivElement>(null);
   const showErrorsRef = useRef(false);
-  const [missingFields, setMissingFields] = useState<JrRequiredField[]>([]);
+  const [missingFields, setMissingFields] = useState<JrRequiredField[] | null>(null);
+  const isChecking = missingFields === null;
+  const currentMissingFields = missingFields ?? [];
 
   const statusText = useMemo(() => {
+    if (missingFields === null) {
+      return "กำลังตรวจสอบความพร้อมของเอกสาร...";
+    }
+
     if (missingFields.length === 0) {
       return "ข้อมูลครบแล้ว พร้อม Submit ส่งให้ผู้อนุมัติ";
     }
 
     return `ยังขาด ${missingFields.length} รายการก่อน Submit`;
-  }, [missingFields.length]);
+  }, [missingFields]);
 
   const updateInvalidAnchors = useCallback((form: HTMLFormElement, missing: JrRequiredField[]) => {
     const missingNames = new Set(missing.map((field) => field.name));
@@ -117,7 +123,7 @@ export default function JrSubmitReadiness() {
     };
   }, [updateInvalidAnchors]);
 
-  const isReady = missingFields.length === 0;
+  const isReady = missingFields !== null && missingFields.length === 0;
 
   return (
     <section
@@ -129,10 +135,20 @@ export default function JrSubmitReadiness() {
         <div className="flex min-w-52 items-center gap-2 px-2">
           <div
             className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-md ${
-              isReady ? "bg-green-600 text-white" : "bg-amber-400 text-slate-950"
+              isReady
+                ? "bg-green-600 text-white"
+                : isChecking
+                  ? "bg-slate-700 text-slate-200"
+                  : "bg-amber-400 text-slate-950"
             }`}
           >
-            {isReady ? <Check size={17} /> : <CircleAlert size={17} />}
+            {isReady ? (
+              <Check size={17} />
+            ) : isChecking ? (
+              <LoaderCircle size={17} className="animate-spin motion-reduce:animate-none" />
+            ) : (
+              <CircleAlert size={17} />
+            )}
           </div>
           <div>
             <div className="text-xs font-bold">{statusText}</div>
@@ -142,8 +158,8 @@ export default function JrSubmitReadiness() {
 
         <div className="grid min-w-0 flex-1 grid-cols-2 gap-1.5 sm:grid-cols-4">
           {sections.map((section) => {
-            const count = missingFields.filter((field) => section.fields.includes(field.name)).length;
-            const complete = !section.optional && count === 0;
+            const count = currentMissingFields.filter((field) => section.fields.includes(field.name)).length;
+            const complete = !isChecking && !section.optional && count === 0;
 
             return (
               <button
@@ -154,14 +170,18 @@ export default function JrSubmitReadiness() {
               >
                 <span
                   className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md ${
-                    complete
+                    isChecking
+                      ? "bg-slate-700 text-slate-300"
+                      : complete
                       ? "bg-green-600 text-white"
                       : section.optional
                         ? "bg-slate-700 text-slate-200"
                         : "bg-amber-400 text-slate-950"
                   }`}
                 >
-                  {section.optional ? (
+                  {isChecking ? (
+                    <span className="text-[11px] font-black">…</span>
+                  ) : section.optional ? (
                     <Paperclip size={13} />
                   ) : complete ? (
                     <Check size={13} />

@@ -2,6 +2,8 @@ import Link from "next/link";
 import { cookies } from "next/headers";
 import { unstable_noStore as noStore } from "next/cache";
 import { verifySessionToken } from "@/lib/session";
+import ViewModeSwitcher from "@/components/view-mode-switcher";
+import { normalizeViewMode, VIEW_MODE_COOKIE } from "@/lib/view-mode";
 import {
   ClipboardList,
   FilePlus2,
@@ -55,6 +57,7 @@ export default async function AppSidebar({ active }: AppSidebarProps) {
   noStore();
   const cookieStore = await cookies();
   const token = cookieStore.get("session")?.value;
+  const viewMode = normalizeViewMode(cookieStore.get(VIEW_MODE_COOKIE)?.value);
   const user = token ? await verifySessionToken(token).catch(() => null) : null;
   const accessResults = await Promise.allSettled([
     getUserRoleAccess(user),
@@ -89,8 +92,8 @@ export default async function AppSidebar({ active }: AppSidebarProps) {
   });
 
   return (
-    <aside className="w-40 min-h-screen flex justify-center bg-[#0f1115] py-8">
-      <nav className="w-28 rounded-[26px] border border-white/10 bg-[#181b22] py-5 flex flex-col items-center gap-5 shadow-2xl">
+    <aside className="app-sidebar w-40 min-h-screen flex justify-center bg-[#0f1115] py-8">
+      <nav className="app-sidebar-nav w-28 rounded-2xl border border-white/10 bg-[#181b22] py-5 flex flex-col items-center gap-5 shadow-2xl">
         {visibleMenuItems.map((item) => (
           <SidebarItem
             key={item.key}
@@ -115,6 +118,7 @@ export default async function AppSidebar({ active }: AppSidebarProps) {
             </button>
           </form>
         ) : null}
+        <ViewModeSwitcher initialMode={viewMode} />
       </nav>
     </aside>
   );
@@ -139,7 +143,7 @@ function SidebarItem({
 }) {
   const content = (
     <div
-      className={`flex flex-col items-center text-center transition hover:scale-105 ${
+      className={`app-sidebar-item-content flex flex-col items-center text-center transition hover:scale-105 ${
         active
           ? "w-36 rounded-2xl border border-red-900/40 bg-[#7f1d1d] py-4 text-white shadow-lg shadow-red-950/30"
           : "w-full px-2 text-slate-300 hover:text-white"

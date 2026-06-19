@@ -20,6 +20,18 @@ const TEST_ROLE_USERS = new Set([
   "TEST_C_HK1",
   "TEST_C_NK1",
   "TEST_C_NK2",
+  "TEST_MTN_NE1",
+  "TEST_MTN_HK1",
+  "TEST_MTN_NK1",
+  "TEST_MTN_NK2",
+  "TEST_UT_NE1",
+  "TEST_UT_HK1",
+  "TEST_UT_NK1",
+  "TEST_UT_NK2",
+  "TEST_ENG_NE1",
+  "TEST_ENG_HK1",
+  "TEST_ENG_NK1",
+  "TEST_ENG_NK2",
 ]);
 
 export async function POST(req: Request) {

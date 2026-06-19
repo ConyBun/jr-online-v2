@@ -25,6 +25,136 @@ body {
   font-family: Arial, Helvetica, sans-serif;
 }
 
+html[data-view-mode="desktop"] body {
+  min-width: 1024px;
+}
+
+@media (max-width: 767px) {
+  html[data-view-mode="auto"] main:has(> .app-sidebar) {
+    padding-bottom: 92px;
+  }
+}
+
+html[data-view-mode="mobile"] main:has(> .app-sidebar) {
+  padding-bottom: 92px;
+}
+
+@media (max-width: 767px) {
+  html[data-view-mode="auto"] .app-sidebar {
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 40;
+    min-height: auto;
+    width: 100%;
+    padding: 8px;
+    background: #0f1115;
+  }
+
+  html[data-view-mode="auto"] .app-sidebar-nav {
+    width: 100%;
+    max-width: none;
+    flex-direction: row;
+    justify-content: flex-start;
+    gap: 4px;
+    overflow-x: auto;
+    padding: 6px;
+    border-radius: 12px;
+  }
+}
+
+html[data-view-mode="mobile"] .app-sidebar {
+  position: fixed;
+  inset: auto 0 0;
+  z-index: 40;
+  min-height: auto;
+  width: 100%;
+  padding: 8px;
+  background: #0f1115;
+}
+
+html[data-view-mode="mobile"] .app-sidebar-nav {
+  width: 100%;
+  max-width: none;
+  flex-direction: row;
+  justify-content: flex-start;
+  gap: 4px;
+  overflow-x: auto;
+  padding: 6px;
+  border-radius: 12px;
+}
+
+@media (max-width: 767px) {
+  html[data-view-mode="auto"] .app-sidebar-item-content,
+  html[data-view-mode="auto"] .app-sidebar form button {
+    width: 72px;
+    min-height: 58px;
+    padding: 6px 4px;
+    border-radius: 8px;
+  }
+
+  html[data-view-mode="auto"] .app-sidebar form {
+    width: auto;
+    padding: 0;
+    margin-top: 0;
+  }
+
+  html[data-view-mode="auto"] .app-sidebar-item-content svg {
+    width: 22px;
+    height: 22px;
+  }
+
+  html[data-view-mode="auto"] .view-mode-switcher {
+    order: -1;
+    flex: 0 0 auto;
+    border-top: 0;
+    padding: 0;
+  }
+
+  html[data-view-mode="auto"] .view-mode-switcher-label,
+  html[data-view-mode="auto"] .view-mode-switcher-desktop {
+    display: none;
+  }
+
+  html[data-view-mode="auto"] .view-mode-switcher-mobile {
+    display: block;
+  }
+}
+
+html[data-view-mode="mobile"] .app-sidebar-item-content,
+html[data-view-mode="mobile"] .app-sidebar form button {
+  width: 72px;
+  min-height: 58px;
+  padding: 6px 4px;
+  border-radius: 8px;
+}
+
+html[data-view-mode="mobile"] .app-sidebar form {
+  width: auto;
+  padding: 0;
+  margin-top: 0;
+}
+
+html[data-view-mode="mobile"] .app-sidebar-item-content svg {
+  width: 22px;
+  height: 22px;
+}
+
+html[data-view-mode="mobile"] .view-mode-switcher {
+  order: -1;
+  flex: 0 0 auto;
+  border-top: 0;
+  padding: 0;
+}
+
+html[data-view-mode="mobile"] .view-mode-switcher-label,
+html[data-view-mode="mobile"] .view-mode-switcher-desktop {
+  display: none;
+}
+
+html[data-view-mode="mobile"] .view-mode-switcher-mobile {
+  display: block;
+}
+
 .jr-create-form [id^="jr-section-"] {
   scroll-margin-top: 7rem;
 }
