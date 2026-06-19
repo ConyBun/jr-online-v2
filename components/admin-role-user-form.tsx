@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Pencil, Search, ShieldCheck, X } from "lucide-react";
+import { ArrowRight, Pencil, Search, ShieldCheck, UserRound, X } from "lucide-react";
 import SubmitConfirmButton from "@/components/submit-confirm-button";
 import type { JrRole, JrRoleUserRow } from "@/lib/roles";
 
@@ -25,27 +25,51 @@ const emptyEmployee: Employee = {
   email: "",
 };
 
-const roleOptions = [
-  { value: "C_ADMIN", label: "C_ADMIN - Center Admin" },
-  { value: "C_NE1", label: "C_NE1 - Center NE1" },
-  { value: "C_HK1", label: "C_HK1 - Center HK1" },
-  { value: "C_NK1", label: "C_NK1 - Center NK1" },
-  { value: "C_NK2", label: "C_NK2 - Center NK2" },
-  { value: "MTN_NE1", label: "MTN_NE1 - Maintenance NE1" },
-  { value: "MTN_HK1", label: "MTN_HK1 - Maintenance HK1" },
-  { value: "MTN_NK1", label: "MTN_NK1 - Maintenance NK1" },
-  { value: "MTN_NK2", label: "MTN_NK2 - Maintenance NK2" },
-  { value: "UT_NE1", label: "UT_NE1 - Utility NE1" },
-  { value: "UT_HK1", label: "UT_HK1 - Utility HK1" },
-  { value: "UT_NK1", label: "UT_NK1 - Utility NK1" },
-  { value: "UT_NK2", label: "UT_NK2 - Utility NK2" },
-  { value: "ENG_NE1", label: "ENG_NE1 - Engineering NE1" },
-  { value: "ENG_HK1", label: "ENG_HK1 - Engineering HK1" },
-  { value: "ENG_NK1", label: "ENG_NK1 - Engineering NK1" },
-  { value: "ENG_NK2", label: "ENG_NK2 - Engineering NK2" },
-  { value: "ADMIN", label: "ADMIN - Legacy admin" },
-  { value: "DISPATCHER", label: "DISPATCHER - Legacy dispatcher" },
-  { value: "TECHNICIAN", label: "TECHNICIAN - Legacy technician" },
+type RoleOptionGroup = {
+  label: string;
+  description: string;
+  options: ReadonlyArray<{ value: JrRole; label: string }>;
+};
+
+const roleOptionGroups: readonly RoleOptionGroup[] = [
+  {
+    label: "CENTER · ทีมจ่ายงาน",
+    description: "ทีมรับเรื่องและมอบหมายงาน แยกตามโรงงาน",
+    options: [
+      { value: "C_ADMIN", label: "C_ADMIN · Center Admin (ทุกทีม)" },
+      { value: "C_NE1", label: "C_NE1 · Center NKIE" },
+      { value: "C_HK1", label: "C_HK1 · Center HK" },
+      { value: "C_NK1", label: "C_NK1 · Center NK1" },
+      { value: "C_NK2", label: "C_NK2 · Center NK2" },
+    ],
+  },
+  {
+    label: "TECHNICIAN · ทีมช่าง",
+    description: "ทีมช่าง Maintenance, Utility และ Engineering แยกตามโรงงาน",
+    options: [
+      { value: "MTN_NE1", label: "MTN_NE1 · Maintenance · NKIE" },
+      { value: "MTN_HK1", label: "MTN_HK1 · Maintenance · HK" },
+      { value: "MTN_NK1", label: "MTN_NK1 · Maintenance · NK1" },
+      { value: "MTN_NK2", label: "MTN_NK2 · Maintenance · NK2" },
+      { value: "UT_NE1", label: "UT_NE1 · Utility · NKIE" },
+      { value: "UT_HK1", label: "UT_HK1 · Utility · HK" },
+      { value: "UT_NK1", label: "UT_NK1 · Utility · NK1" },
+      { value: "UT_NK2", label: "UT_NK2 · Utility · NK2" },
+      { value: "ENG_NE1", label: "ENG_NE1 · Engineering · NKIE" },
+      { value: "ENG_HK1", label: "ENG_HK1 · Engineering · HK" },
+      { value: "ENG_NK1", label: "ENG_NK1 · Engineering · NK1" },
+      { value: "ENG_NK2", label: "ENG_NK2 · Engineering · NK2" },
+    ],
+  },
+  {
+    label: "LEGACY / GLOBAL · สิทธิ์เดิม",
+    description: "Role เดิมแบบรวมตามประเภทงาน ควรใช้เฉพาะผู้ใช้เดิมที่ยังจำเป็น",
+    options: [
+      { value: "ADMIN", label: "ADMIN · Legacy Admin" },
+      { value: "DISPATCHER", label: "DISPATCHER · Legacy Dispatcher" },
+      { value: "TECHNICIAN", label: "TECHNICIAN · Legacy Technician" },
+    ],
+  },
 ];
 
 export default function AdminRoleUserForm({
@@ -74,6 +98,9 @@ export default function AdminRoleUserForm({
   const [error, setError] = useState("");
   const searchRequestId = useRef(0);
   const searchAbortController = useRef<AbortController | null>(null);
+  const selectedRoleGroup = roleOptionGroups.find((group) =>
+    group.options.some((option) => option.value === role),
+  );
 
   const searchEmployees = useCallback(async (searchValue: string) => {
     const searchText = searchValue.trim();
@@ -161,59 +188,121 @@ export default function AdminRoleUserForm({
         <input type="hidden" name="name" value={selectedEmployee.name} />
         <input type="hidden" name="email" value={selectedEmployee.email ?? ""} />
 
-        <label className="block">
-          <span className="mb-1 block text-sm font-semibold text-slate-600">
-            Employee<span className="text-[#7f1d1d]">*</span>
-          </span>
-          <div className="flex h-11">
-            <input
-              value={
-                selectedEmployee.id
-                  ? `${selectedEmployee.id} / ${selectedEmployee.name}`
-                  : "Select employee from SQL"
-              }
-              readOnly
-              className={`min-w-0 flex-1 border border-slate-300 bg-slate-100 px-3 text-sm font-semibold text-[#111827] outline-none ${
-                isEditing ? "rounded-md" : "rounded-l-md border-r-0"
-              }`}
-            />
-            {!isEditing ? (
-              <button
-                type="button"
-                onClick={openLookup}
-                className="flex w-12 items-center justify-center rounded-r-md bg-[#7f1d1d] text-white hover:bg-[#991b1b]"
-                title="Search employee"
-              >
-                <Search size={20} />
-              </button>
-            ) : null}
-          </div>
-        </label>
+        {isEditing && initialRoleUser ? (
+          <>
+            <section className="rounded-xl bg-[#181b22] p-4 text-white">
+              <div className="flex items-start gap-3">
+                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-[#7f1d1d] text-white">
+                  <UserRound size={21} aria-hidden="true" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs font-semibold text-slate-400">กำลังแก้ไขสิทธิ์ของ</p>
+                  <h3 className="mt-0.5 truncate text-base font-bold">
+                    {selectedEmployee.name}
+                  </h3>
+                  <dl className="mt-2 grid grid-cols-[82px_1fr] gap-x-2 gap-y-1 text-xs">
+                    <dt className="text-slate-400">รหัสพนักงาน</dt>
+                    <dd className="truncate font-semibold text-slate-200">
+                      {selectedEmployee.id}
+                    </dd>
+                    <dt className="text-slate-400">Username</dt>
+                    <dd className="truncate font-semibold text-slate-200">
+                      {selectedEmployee.username || "-"}
+                    </dd>
+                  </dl>
+                  {selectedEmployee.email ? (
+                    <p className="mt-2 truncate text-xs text-slate-400">{selectedEmployee.email}</p>
+                  ) : null}
+                </div>
+              </div>
+            </section>
 
-        <div className="grid gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm">
-          <ReadOnlyLine label="Employee No." value={selectedEmployee.id} />
-          <ReadOnlyLine label="Username" value={selectedEmployee.username} />
-          <ReadOnlyLine label="Name" value={selectedEmployee.name} />
-          <ReadOnlyLine label="Department" value={selectedEmployee.department} />
-          <ReadOnlyLine label="Cost Center" value={selectedEmployee.costCenter} />
-          <ReadOnlyLine label="Email" value={selectedEmployee.email} />
-        </div>
+            <section className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+              <div className="mb-3">
+                <h3 className="text-sm font-bold text-[#111827]">เปลี่ยน Role</h3>
+                <p className="mt-0.5 text-xs leading-5 text-slate-500">
+                  ตรวจสอบ Role ปัจจุบัน แล้วเลือก Role ใหม่ก่อนบันทึก
+                </p>
+              </div>
 
-        <label className="block">
-          <span className="mb-1 block text-sm font-semibold text-slate-600">Role</span>
-          <select
-            name="role"
-            value={role}
-            onChange={(event) => setRole(event.target.value as JrRole)}
-            className="h-11 w-full rounded-md border border-slate-300 bg-white px-3 text-sm font-semibold text-[#111827] outline-none focus:border-[#7f1d1d]"
-          >
-            {roleOptions.map((role) => (
-              <option key={role.value} value={role.value}>
-                {role.label}
-              </option>
-            ))}
-          </select>
-        </label>
+              <div className="grid items-end gap-3 sm:grid-cols-[1fr_32px_1.6fr]">
+                <div>
+                  <span className="mb-1.5 block text-xs font-semibold text-slate-500">
+                    Current Role
+                  </span>
+                  <div className="flex h-11 items-center rounded-md bg-slate-200 px-3 text-sm font-bold text-slate-700">
+                    {initialRoleUser.jr_role_role}
+                  </div>
+                </div>
+
+                <div className="hidden h-11 items-center justify-center text-[#7f1d1d] sm:flex">
+                  <ArrowRight size={20} aria-hidden="true" />
+                </div>
+
+                <RoleSelectField
+                  value={role}
+                  onChange={setRole}
+                  label="New Role"
+                  showDescription={false}
+                />
+              </div>
+
+              <p className="mt-2 text-xs font-medium leading-5 text-slate-500">
+                {selectedRoleGroup?.description}
+              </p>
+
+              {role === initialRoleUser.jr_role_role ? (
+                <p className="mt-3 text-xs font-medium text-slate-500">
+                  เลือก Role ใหม่เพื่อเปิดปุ่มบันทึก
+                </p>
+              ) : (
+                <div className="mt-3 flex items-center gap-2 rounded-md bg-red-50 px-3 py-2 text-xs font-bold text-[#7f1d1d]">
+                  <span>{initialRoleUser.jr_role_role}</span>
+                  <ArrowRight size={14} aria-hidden="true" />
+                  <span>{role}</span>
+                </div>
+              )}
+            </section>
+          </>
+        ) : (
+          <>
+            <label className="block">
+              <span className="mb-1 block text-sm font-semibold text-slate-600">
+                Employee<span className="text-[#7f1d1d]">*</span>
+              </span>
+              <div className="flex h-11">
+                <input
+                  value={
+                    selectedEmployee.id
+                      ? `${selectedEmployee.id} / ${selectedEmployee.name}`
+                      : "Select employee from SQL"
+                  }
+                  readOnly
+                  className="min-w-0 flex-1 rounded-l-md border border-r-0 border-slate-300 bg-slate-100 px-3 text-sm font-semibold text-[#111827] outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={openLookup}
+                  className="flex w-12 items-center justify-center rounded-r-md bg-[#7f1d1d] text-white hover:bg-[#991b1b]"
+                  title="Search employee"
+                >
+                  <Search size={20} />
+                </button>
+              </div>
+            </label>
+
+            <div className="grid gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm">
+              <ReadOnlyLine label="Employee No." value={selectedEmployee.id} />
+              <ReadOnlyLine label="Username" value={selectedEmployee.username} />
+              <ReadOnlyLine label="Name" value={selectedEmployee.name} />
+              <ReadOnlyLine label="Department" value={selectedEmployee.department} />
+              <ReadOnlyLine label="Cost Center" value={selectedEmployee.costCenter} />
+              <ReadOnlyLine label="Email" value={selectedEmployee.email} />
+            </div>
+
+            <RoleSelectField value={role} onChange={setRole} label="Role" />
+          </>
+        )}
 
         {isEditing && initialRoleUser ? (
           <div className="flex gap-3">
@@ -380,5 +469,48 @@ function ReadOnlyLine({ label, value }: { label: string; value: string | null })
       <span className="font-semibold text-slate-500">{label}</span>
       <span className="font-bold text-[#111827]">{value || "-"}</span>
     </div>
+  );
+}
+
+function RoleSelectField({
+  value,
+  onChange,
+  label,
+  showDescription = true,
+}: {
+  value: JrRole;
+  onChange: (role: JrRole) => void;
+  label: string;
+  showDescription?: boolean;
+}) {
+  const selectedGroup = roleOptionGroups.find((group) =>
+    group.options.some((option) => option.value === value),
+  );
+
+  return (
+    <label className="block min-w-0">
+      <span className="mb-1.5 block text-xs font-semibold text-slate-500">{label}</span>
+      <select
+        name="role"
+        value={value}
+        onChange={(event) => onChange(event.target.value as JrRole)}
+        className="h-11 w-full rounded-md border border-slate-300 bg-white px-3 text-sm font-semibold text-[#111827] outline-none focus:border-[#7f1d1d]"
+      >
+        {roleOptionGroups.map((group) => (
+          <optgroup key={group.label} label={group.label}>
+            {group.options.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </optgroup>
+        ))}
+      </select>
+      {showDescription ? (
+        <span className="mt-1.5 block text-xs font-medium leading-5 text-slate-500">
+          {selectedGroup?.description}
+        </span>
+      ) : null}
+    </label>
   );
 }

@@ -24,7 +24,24 @@ const TEST_ROLE_USERS = new Set([
 
 export async function POST(req: Request) {
   const startedAt = Date.now();
-  const { username, password, plantCode } = await req.json();
+  let body: Record<string, unknown>;
+
+  try {
+    const parsedBody: unknown = await req.json();
+
+    if (!parsedBody || typeof parsedBody !== "object" || Array.isArray(parsedBody)) {
+      throw new Error("Invalid request body");
+    }
+
+    body = parsedBody as Record<string, unknown>;
+  } catch {
+    return Response.json(
+      { success: false, error: "ข้อมูลเข้าสู่ระบบไม่ถูกต้อง" },
+      { status: 400 },
+    );
+  }
+
+  const { username, password, plantCode } = body;
   const rawUsername = typeof username === "string" ? username.trim() : "";
   const rawPassword = typeof password === "string" ? password : "";
   const selectedPlantCode = normalizePlantCode(plantCode);
@@ -32,8 +49,15 @@ export async function POST(req: Request) {
 
   if (!loginName || !rawPassword) {
     return Response.json(
-      { success: false, message: "กรุณาระบุ Username และ Password" },
+      { success: false, error: "กรุณาระบุชื่อผู้ใช้และรหัสผ่าน" },
       { status: 400 }
+    );
+  }
+
+  if (!selectedPlantCode) {
+    return Response.json(
+      { success: false, error: "กรุณาเลือกโรงงานที่ถูกต้อง" },
+      { status: 400 },
     );
   }
 
@@ -358,10 +382,10 @@ async function tryTestRoleLogin(username: string, password: string, plantCode: s
 }
 
 function normalizePlantCode(value: unknown) {
-  const allowedPlantCodes = new Set(["SCG", "NKIE", "HK", "NK1", "NK2"]);
+  const allowedPlantCodes = new Set(["NKIE", "HK", "NK1", "NK2"]);
   const plantCode = typeof value === "string" ? value.trim().toUpperCase() : "";
 
-  return allowedPlantCodes.has(plantCode) ? plantCode : "SCG";
+  return allowedPlantCodes.has(plantCode) ? plantCode : null;
 }
 
 function getErrorDetail(error: unknown) {

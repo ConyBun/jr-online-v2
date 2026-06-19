@@ -1,11 +1,12 @@
 import Link from "next/link";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { FileClock, Files, ListChecks, Plus } from "lucide-react";
 import { Prisma } from "@/generated/prisma/client";
 import AppSidebar from "@/components/app-sidebar";
 import MyJrLists, { type MyJrDraftItem, type MyJrSubmittedItem } from "@/components/my-jr-lists";
 import SuccessNoticeModal from "@/components/success-notice-modal";
-import UserAvatar from "@/components/user-avatar";
+import UserIdentityBlock from "@/components/user-identity-block";
 import { withFreshDb } from "@/lib/db-fresh";
 import { emptyJrDraftData, type JrDraftData } from "@/lib/jr-draft";
 import { validateJrRequestInput } from "@/lib/jr-request";
@@ -105,6 +106,9 @@ export default async function MyJrPage({ searchParams }: MyJrPageProps) {
       requesterName: jr.jr_req_emp_name,
       relationLabels: getRelationLabels(jr, isAdmin),
     }));
+  const openItemCount =
+    draftItems.length +
+    submittedItems.filter((item) => !["CLOSED", "REJECTED", "REJECT"].includes(item.status)).length;
   const saved = getValue(params.saved) === "1";
   const deleted = getValue(params.deleted) === "1";
   const submittedJrNo = getValue(params.submittedJrNo);
@@ -119,54 +123,42 @@ export default async function MyJrPage({ searchParams }: MyJrPageProps) {
       />
       <AppSidebar active="list" />
 
-      <section className="flex-1 bg-[#f4f4f5] p-8">
-        <header className="mb-6 flex items-center justify-between rounded-xl border border-slate-200 bg-[#181b22] p-5 shadow-xl">
-          <div>
-            <p className="text-xs font-bold uppercase tracking-[0.22em] text-red-300">
-              JR Online
-            </p>
-            <h1 className="mt-1 text-2xl font-bold text-white">My JR</h1>
-            <p className="text-sm text-slate-400">
+      <section className="min-w-0 flex-1 bg-[#f4f4f5] px-4 py-5 sm:px-6 lg:p-8">
+        <header className="mb-5 flex flex-col gap-5 rounded-xl bg-[#181b22] p-5 shadow-lg sm:p-6 lg:flex-row lg:items-center lg:justify-between">
+          <div className="min-w-0">
+            <div className="mb-2 flex items-center gap-2 text-xs font-bold text-red-200">
+              <span className="flex h-7 w-7 items-center justify-center rounded-md bg-[#7f1d1d] text-white">
+                <Files size={15} aria-hidden="true" />
+              </span>
+              พื้นที่เอกสารของฉัน
+            </div>
+            <h1 className="text-2xl font-bold text-white sm:text-3xl">My JR</h1>
+            <p className="mt-1 max-w-2xl text-sm leading-6 text-slate-300">
               รวม Draft และเอกสาร JR ที่เกี่ยวข้องกับคุณ
             </p>
           </div>
 
-          <div className="flex items-center gap-4">
-            <UserAvatar
-              name={user.name as string}
-              username={user.username as string}
-              size={56}
-            />
-            <div className="min-w-[190px] text-right">
-              <p className="text-base font-extrabold leading-tight text-white">
-                {user.name as string}
-              </p>
-              <p className="text-xs font-bold uppercase tracking-wide text-slate-300">
-                {user.username as string}
-              </p>
-              <div className="mt-2 flex flex-wrap justify-end gap-1.5">
-                <span className="rounded-full border border-white/10 bg-white/10 px-2 py-0.5 text-[11px] font-semibold text-slate-200">
-                  {user.department || "No department"}
-                </span>
-                <span className="rounded-full border border-red-400/20 bg-[#7f1d1d]/35 px-2 py-0.5 text-[11px] font-bold uppercase tracking-[0.08em] text-red-100">
-                  Plant : {user.plantCode || "-"}
-                </span>
-              </div>
-            </div>
-          </div>
+          <UserIdentityBlock
+            name={user.name as string}
+            username={user.username as string}
+            department={user.department}
+            plantCode={user.plantCode}
+            role="my-jr"
+          />
         </header>
 
-        <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-          <div className="grid gap-3 sm:grid-cols-3">
-            <SummaryCard label="งานของฉัน" value={draftItems.length} />
-            <SummaryCard label="เกี่ยวข้องกับฉัน" value={submittedItems.length} />
-            <SummaryCard label="Total" value={draftItems.length + submittedItems.length} dark />
+        <div className="mb-5 flex flex-col gap-3 xl:flex-row xl:items-stretch">
+          <div className="grid flex-1 grid-cols-1 overflow-hidden rounded-xl bg-white shadow-sm sm:grid-cols-3 sm:divide-x sm:divide-slate-200">
+            <SummaryCard label="งานที่ต้องทำต่อ" value={draftItems.length} icon={<FileClock size={18} />} />
+            <SummaryCard label="เอกสารที่เกี่ยวข้อง" value={submittedItems.length} icon={<Files size={18} />} />
+            <SummaryCard label="งานที่ยังไม่ปิด" value={openItemCount} icon={<ListChecks size={18} />} dark />
           </div>
 
           <Link
             href="/create-jr"
-            className="rounded-md bg-[#7f1d1d] px-5 py-2.5 text-sm font-bold text-white shadow-md hover:bg-[#991b1b]"
+            className="flex min-h-14 items-center justify-center gap-2 rounded-md bg-[#7f1d1d] px-6 text-sm font-bold text-white shadow-md transition-colors hover:bg-[#991b1b] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7f1d1d] focus-visible:ring-offset-2 xl:min-w-52"
           >
+            <Plus size={18} aria-hidden="true" />
             สร้างเอกสาร JR ใหม่
           </Link>
         </div>
@@ -336,7 +328,8 @@ async function getJrRows(
 function getRelationLabels(row: JrListRow, isAdmin: boolean) {
   const labels: string[] = [];
 
-  if (row.is_requester === 1) labels.push("ผู้สร้าง");
+  if (row.is_creator === 1) labels.push("ผู้สร้าง");
+  if (row.is_requester === 1) labels.push("ผู้แจ้ง");
   if (row.is_approver === 1) labels.push("ผู้อนุมัติ");
   if (row.is_technician === 1) labels.push("ช่างรับงาน");
   if (row.is_team === 1) labels.push("ทีมช่าง");
@@ -421,25 +414,35 @@ function isNonEmptyString(value: unknown): value is string {
 function SummaryCard({
   label,
   value,
+  icon,
   dark = false,
 }: {
   label: string;
   value: number;
+  icon: React.ReactNode;
   dark?: boolean;
 }) {
   return (
     <div
       className={[
-        "min-w-36 rounded-xl border px-4 py-3 shadow-sm",
+        "flex min-h-20 items-center gap-3 px-4 py-3 sm:px-5",
         dark
-          ? "border-[#181b22] bg-[#181b22] text-white"
-          : "border-slate-200 bg-white text-[#111827]",
+          ? "bg-[#181b22] text-white"
+          : "bg-white text-[#111827]",
       ].join(" ")}
     >
-      <div className={dark ? "text-xs text-slate-400" : "text-xs text-slate-500"}>
-        {label}
+      <div className={[
+        "flex h-10 w-10 shrink-0 items-center justify-center rounded-lg",
+        dark ? "bg-white/10 text-red-200" : "bg-red-50 text-[#7f1d1d]",
+      ].join(" ")}>
+        {icon}
       </div>
-      <div className="mt-1 text-2xl font-bold">{value}</div>
+      <div className="min-w-0">
+        <div className={dark ? "text-xs font-semibold text-slate-300" : "text-xs font-semibold text-slate-500"}>
+          {label}
+        </div>
+        <div className="mt-0.5 text-2xl font-bold tabular-nums">{value}</div>
+      </div>
     </div>
   );
 }

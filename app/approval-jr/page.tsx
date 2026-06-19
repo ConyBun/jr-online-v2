@@ -6,7 +6,7 @@ import { Prisma } from "@/generated/prisma/client";
 import AppSidebar from "@/components/app-sidebar";
 import RouteMonthPicker from "@/components/route-month-picker";
 import SubmitConfirmButton from "@/components/submit-confirm-button";
-import UserAvatar from "@/components/user-avatar";
+import UserIdentityBlock from "@/components/user-identity-block";
 import { withFreshDb } from "@/lib/db-fresh";
 import {
   type CompletedApprovalRow,
@@ -42,21 +42,11 @@ export default async function ApprovalJrPage({ searchParams }: ApprovalJrPagePro
   const requestedShowAllMonths = getValue(params.all) !== "0";
   const query = getValue(params.q).trim();
   const monthRange = requestedShowAllMonths ? undefined : getMonthRange(month);
-  const [monthApprovals, monthCompletedApprovals] = await Promise.all([
+  const [approvals, completedApprovals] = await Promise.all([
     getPendingApprovalsForViewer(user, monthRange),
     getCompletedApprovalsForViewer(user, monthRange),
   ]);
-  let approvals = monthApprovals;
-  let completedApprovals = monthCompletedApprovals;
-  let showAllMonths = requestedShowAllMonths;
-
-  if (!requestedShowAllMonths && approvals.length === 0 && completedApprovals.length === 0) {
-    [approvals, completedApprovals] = await Promise.all([
-      getPendingApprovalsForViewer(user),
-      getCompletedApprovalsForViewer(user),
-    ]);
-    showAllMonths = true;
-  }
+  const showAllMonths = requestedShowAllMonths;
 
   const filteredApprovals = filterApprovalRows(approvals, query);
   const filteredCompletedApprovals = filterApprovalRows(completedApprovals, query);
@@ -78,7 +68,7 @@ export default async function ApprovalJrPage({ searchParams }: ApprovalJrPagePro
       <AppSidebar active="approval" />
 
       <section className="flex-1 bg-[#f4f4f5] p-8">
-        <header className="mb-6 flex items-center justify-between rounded-xl border border-slate-200 bg-[#181b22] p-5 shadow-xl">
+        <header className="mb-6 flex flex-col gap-5 rounded-xl border border-slate-200 bg-[#181b22] p-5 shadow-xl lg:flex-row lg:items-center lg:justify-between">
           <div>
             <p className="text-xs font-bold uppercase tracking-[0.22em] text-red-300">
               Approval
@@ -89,25 +79,13 @@ export default async function ApprovalJrPage({ searchParams }: ApprovalJrPagePro
             </p>
           </div>
 
-          <div className="flex items-center gap-4">
-            <UserAvatar name={user.name as string} username={user.username as string} size={56} />
-            <div className="min-w-[190px] text-right">
-              <p className="text-base font-extrabold leading-tight text-white">
-                {user.name as string}
-              </p>
-              <p className="text-xs font-bold uppercase tracking-wide text-slate-300">
-                {user.username as string}
-              </p>
-              <div className="mt-2 flex flex-wrap justify-end gap-1.5">
-                <span className="rounded-full border border-white/10 bg-white/10 px-2 py-0.5 text-[11px] font-semibold text-slate-200">
-                  {user.department || "No department"}
-                </span>
-                <span className="rounded-full border border-red-400/20 bg-[#7f1d1d]/35 px-2 py-0.5 text-[11px] font-bold uppercase tracking-[0.08em] text-red-100">
-                  Plant: {user.plantCode || "-"}
-                </span>
-              </div>
-            </div>
-          </div>
+          <UserIdentityBlock
+            name={user.name as string}
+            username={user.username as string}
+            department={user.department}
+            plantCode={user.plantCode}
+            role="approval"
+          />
         </header>
 
         <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
@@ -617,9 +595,7 @@ function getApprovalPageHref(
 
   params.set("month", month);
   params.set("page", page.toString());
-  if (showAllMonths) {
-    params.set("all", "1");
-  }
+  params.set("all", showAllMonths ? "1" : "0");
   if (query.trim()) {
     params.set("q", query.trim());
   }

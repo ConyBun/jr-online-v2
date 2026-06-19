@@ -14,7 +14,7 @@ import RouteMonthPicker from "@/components/route-month-picker";
 import SuccessNoticeModal from "@/components/success-notice-modal";
 import TechnicianAssignmentActions from "@/components/technician-assignment-actions";
 import TechnicianTeamPanel from "@/components/technician-team-panel";
-import UserAvatar from "@/components/user-avatar";
+import UserIdentityBlock from "@/components/user-identity-block";
 import { prisma } from "@/lib/db";
 import {
   ensureJrAssignTable,
@@ -134,45 +134,23 @@ export default async function TechnicianJrPage({
       />
       <AppSidebar active="technician" />
 
-      <section className="flex-1 bg-[#f4f4f5] px-8 py-6">
+      <section className="min-w-0 flex-1 bg-[#f4f4f5] px-4 py-4 sm:px-6 sm:py-6 xl:px-8">
         <header className="mb-5 rounded-xl border border-slate-800 bg-[#181b22] p-5 shadow-xl">
-          <div className="flex items-start justify-between gap-6">
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-[0.24em] text-red-300">
-                Technician Task
-              </p>
+          <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
+            <div className="max-w-2xl">
+              <p className="text-xs font-semibold text-red-300">งานที่มอบหมายถึงคุณ</p>
               <h1 className="mt-1 text-2xl font-bold text-white">งานช่าง</h1>
-              <p className="mt-1 text-sm text-slate-400">
-                รายการ JR ที่ถูกมอบหมายให้คุณ
-                ตรวจสอบรายละเอียดและกดรับงานก่อนดำเนินการ
+              <p className="mt-2 text-sm leading-6 text-slate-300">
+                ตรวจสอบรายละเอียด เพิ่มทีมร่วมงาน แล้วกดรับงานก่อนเริ่มดำเนินการ
               </p>
             </div>
-            <div className="flex items-center gap-3 rounded-lg border border-red-900/40 bg-[#7f1d1d]/20 px-4 py-3">
-              <UserAvatar
-                name={user.name as string}
-                username={user.username as string}
-                size={56}
-              />
-              <div className="min-w-[190px] text-right text-sm">
-                <div className="text-[11px] font-bold uppercase tracking-[0.18em] text-red-200">
-                  Technician
-                </div>
-                <div className="mt-1 text-base font-extrabold leading-tight text-white">
-                  {user.name}
-                </div>
-                <div className="text-xs font-bold uppercase tracking-wide text-slate-300">
-                  {user.username}
-                </div>
-                <div className="mt-2 flex flex-wrap justify-end gap-1.5">
-                  <span className="rounded-full border border-white/10 bg-white/10 px-2 py-0.5 text-[11px] font-semibold text-slate-200">
-                    {user.department || "No department"}
-                  </span>
-                  <span className="rounded-full border border-red-400/20 bg-[#7f1d1d]/35 px-2 py-0.5 text-[11px] font-bold uppercase tracking-[0.08em] text-red-100">
-                    Plant: {user.plantCode || "-"}
-                  </span>
-                </div>
-              </div>
-            </div>
+            <UserIdentityBlock
+              name={user.name as string}
+              username={user.username as string}
+              department={user.department}
+              plantCode={user.plantCode}
+              role="technician"
+            />
           </div>
         </header>
 
@@ -198,13 +176,13 @@ export default async function TechnicianJrPage({
         ) : null}
 
         <div className="mb-5 grid gap-3 sm:grid-cols-3">
-          <SummaryCard label="Assigned" value={assignedCount} />
-          <SummaryCard label="Accepted" value={acceptedCount} />
-          <SummaryCard label="Total" value={tasks.length} dark />
+          <SummaryCard label="รอรับงาน" value={assignedCount} />
+          <SummaryCard label="รับงานแล้ว" value={acceptedCount} />
+          <SummaryCard label="ทั้งหมด" value={tasks.length} dark />
         </div>
 
         {tasks.length > 0 ? (
-          <div className="grid grid-cols-[280px_1fr] gap-5">
+          <div className="grid min-w-0 gap-5 xl:grid-cols-[280px_minmax(0,1fr)]">
             <TechnicianTaskQueue
               rows={queuePageInfo.items}
               activeAssignmentId={activeTask?.jr_asg_id ?? ""}
@@ -215,7 +193,7 @@ export default async function TechnicianJrPage({
               total={tasks.length}
               showAll={showAllQueue}
             />
-            <section>
+            <section className="min-w-0">
               {activeTask ? (
                 <TaskCard
                   task={activeTask}
@@ -267,16 +245,16 @@ function TechnicianTaskQueue({
   showAll: boolean;
 }) {
   return (
-    <aside className="self-start rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+    <aside className="self-start rounded-xl border border-slate-200 bg-white p-4 shadow-sm xl:sticky xl:top-6">
       <div className="mb-3 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-[0.18em] text-[#7f1d1d]">
+        <div className="flex items-center gap-2 text-sm font-bold text-[#7f1d1d]">
           <Wrench size={16} />
-          Technician Queue
+          คิวงานของฉัน
         </div>
         <Link
           href={getQueuePageHref("/technician-jr", queueMode, month, 1, !showAll)}
           className={[
-            "rounded-md border px-2.5 py-1 text-[11px] font-bold transition",
+            "flex min-h-9 items-center rounded-md border px-2.5 py-1 text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7f1d1d] focus-visible:ring-offset-2",
             showAll
               ? "border-slate-300 bg-white text-slate-600 hover:bg-slate-100"
               : "border-[#7f1d1d] bg-[#7f1d1d] text-white hover:bg-[#991b1b]",
@@ -303,7 +281,7 @@ function TechnicianTaskQueue({
               key={row.jr_asg_id}
               href={`${getQueuePageHref("/technician-jr", queueMode, month, page, showAll)}&assignmentId=${encodeURIComponent(row.jr_asg_id)}`}
               className={[
-                "block rounded-lg border p-3 text-sm transition",
+                "block rounded-lg border p-3 text-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7f1d1d] focus-visible:ring-offset-2",
                 isActive
                   ? "border-[#7f1d1d] bg-red-50"
                   : "border-slate-200 bg-slate-50 hover:border-[#7f1d1d]/50 hover:bg-white",
@@ -337,7 +315,7 @@ function TechnicianTaskQueue({
                   ) : (
                     <CheckCircle2 size={12} />
                   )}
-                  {row.jr_asg_status || "-"}
+                  {formatAssignmentStatus(row.jr_asg_status)}
                 </span>
               </div>
             </Link>
@@ -372,10 +350,10 @@ function TaskCard({
   const isAssigned = task.jr_asg_status === "ASSIGNED" && !isAccepted;
 
   return (
-    <article className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+    <article className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
       <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-200 pb-4">
         <div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Wrench size={18} className="text-[#7f1d1d]" />
             <h2 className="text-xl font-bold text-[#111827]">
               {task.jr_req_no}
@@ -400,7 +378,7 @@ function TaskCard({
             ].join(" ")}
           >
             {isAssigned ? <Clock3 size={13} /> : <CheckCircle2 size={13} />}
-            {task.jr_asg_status || "-"}
+            {formatAssignmentStatus(task.jr_asg_status)}
           </span>
           {task.jr_asg_accept_dt ? (
             <span className="text-xs font-semibold text-slate-500">
@@ -417,9 +395,9 @@ function TaskCard({
         />
         <InfoLine label="แผนก/หน่วยงาน" value={task.jr_req_dept || "-"} />
         <InfoLine label="Cost Center" value={task.jr_req_cc || "-"} />
-        <InfoLine label="Ranking" value={formatRanking(task.jr_req_rank)} />
+        <InfoLine label="ระดับความเร่งด่วน" value={formatRanking(task.jr_req_rank)} />
         <InfoLine
-          label="Operation status"
+          label="สถานะการดำเนินงาน"
           value={task.jr_req_op_status || "-"}
         />
         <InfoLine label="วันที่สร้าง" value={task.jr_req_cr_dt || "-"} />
@@ -466,11 +444,11 @@ function TaskCard({
 
       <div className="mt-4 flex flex-wrap justify-end gap-3">
         <Link
-          href={`/preview-jr?jrId=${encodeURIComponent(task.jr_req_id)}`}
+          href={`/preview-jr?jrId=${encodeURIComponent(task.jr_req_id)}&from=technician`}
           className="flex h-10 items-center gap-2 rounded-md border border-slate-300 bg-white px-4 text-sm font-bold text-[#111827] hover:bg-slate-100"
         >
           <Eye size={16} />
-          View JR
+          ดูใบงาน JR
         </Link>
       </div>
     </article>
@@ -530,6 +508,13 @@ function InfoLine({ label, value }: { label: string; value: string }) {
       <div className="mt-1 font-semibold text-[#111827]">{value || "-"}</div>
     </div>
   );
+}
+
+function formatAssignmentStatus(status: string | null) {
+  if (status === "ASSIGNED") return "รอรับงาน";
+  if (status === "ACCEPTED") return "รับงานแล้ว";
+  if (status === "REJECTED") return "ไม่รับงาน";
+  return status || "-";
 }
 
 function formatRanking(value: string | null) {
@@ -592,7 +577,7 @@ function QueueTabs({
     <div
       className={[
         "grid gap-2 rounded-xl border border-slate-200 bg-slate-50 p-1",
-        compact ? "mb-3 grid-cols-1" : "grid-cols-2",
+        compact ? "mb-3 grid-cols-2" : "grid-cols-2",
       ].join(" ")}
     >
       {tabs.map((tab) => {
@@ -603,7 +588,7 @@ function QueueTabs({
             key={tab.value}
             href={`${basePath}?queue=${tab.value}&month=${month}&page=1`}
             className={[
-              "rounded-lg px-3 py-2 text-center transition",
+              "min-h-14 rounded-lg px-3 py-2 text-center transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7f1d1d] focus-visible:ring-offset-2",
               isActive
                 ? "bg-[#111827] text-white shadow-sm"
                 : "bg-white text-slate-600 hover:bg-slate-100",

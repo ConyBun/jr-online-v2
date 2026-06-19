@@ -61,7 +61,7 @@ export default function RankingSelectGate({
           value={visibleRanking}
           onChange={(e) => setRanking(e.target.value)}
           required
-          className="h-8 w-56 rounded-sm border border-slate-300 bg-white px-2 text-xs text-slate-700 outline-none focus:border-[#7f1d1d]"
+          className="h-10 w-full rounded-md border border-slate-300 bg-white px-3 text-sm text-slate-700 outline-none focus:border-[#7f1d1d] sm:w-72"
         >
           <option value="" disabled>
             เลือก Ranking

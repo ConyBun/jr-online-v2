@@ -8,6 +8,7 @@ import CostElementLookup from "@/components/cost-element-lookup";
 import DateInputField from "@/components/date-input-field";
 import EmployeeRequesterLookup from "@/components/employee-requester-lookup";
 import JrSubmitReadiness from "@/components/jr-submit-readiness";
+import JrFormChangeStatus from "@/components/jr-form-change-status";
 import SubmitConfirmButton from "@/components/submit-confirm-button";
 import SuccessNoticeModal from "@/components/success-notice-modal";
 import WorkTypeApprovalRule from "@/components/work-type-approval-rule";
@@ -166,7 +167,7 @@ export default async function CreateJrPage({
       <form
         action={isSubmitMode ? "/api/jr-requests" : "/api/jr-drafts"}
         method="post"
-        className="flex-1 space-y-5 bg-[#f4f4f5] px-8 py-6"
+        className="jr-create-form flex-1 space-y-5 bg-[#f4f4f5] px-4 py-5 sm:px-8 sm:py-6"
       >
         <input type="hidden" name="draftId" value={draftId} />
         <input type="hidden" name="jrId" value={jrId} />
@@ -197,22 +198,29 @@ export default async function CreateJrPage({
 
         {isEditRevise ? <ReviseReasonNotice reason={reviseReason} /> : null}
 
+        <JrSubmitReadiness />
+
         <div className="grid gap-x-12 gap-y-4 lg:grid-cols-[1.05fr_0.95fr]">
           <section className="flex h-full flex-col gap-4">
-            <FieldGroup title="Form JR Online">
+            <FieldGroup id="jr-section-requester" title="Form JR Online">
               <div className="grid grid-cols-2 gap-x-5 gap-y-3">
-                <EmployeeRequesterLookup
-                  initialEmployee={{
-                    id: draftData.requesterId || user.id,
-                    username: user.username,
-                    name: draftData.requesterName || user.name || user.username,
-                    department:
-                      draftData.requesterDepartment || currentEmployeeDepartment,
-                    costCenter:
-                      draftData.requesterCostCenter || currentEmployee?.emp_cc_code || user.costCenter,
-                    email: user.email,
-                  }}
-                />
+                <div
+                  className="col-span-2 rounded-lg"
+                  data-jr-field="requesterId requesterName requesterDepartment"
+                >
+                  <EmployeeRequesterLookup
+                    initialEmployee={{
+                      id: draftData.requesterId || user.id,
+                      username: user.username,
+                      name: draftData.requesterName || user.name || user.username,
+                      department:
+                        draftData.requesterDepartment || currentEmployeeDepartment,
+                      costCenter:
+                        draftData.requesterCostCenter || currentEmployee?.emp_cc_code || user.costCenter,
+                      email: user.email,
+                    }}
+                  />
+                </div>
                 <MachineLookup
                   initialCode={draftData.machineCode}
                   initialName={draftData.machineName}
@@ -224,7 +232,7 @@ export default async function CreateJrPage({
               </div>
             </FieldGroup>
 
-            <FieldGroup title="ประเภทงาน" className="flex-0.5">
+            <FieldGroup id="jr-section-work-type" title="ประเภทงาน" className="flex-0.5">
               <div>
                 <WorkTypeApprovalRule
                   workTypes={workTypes}
@@ -245,16 +253,20 @@ export default async function CreateJrPage({
 
           <section className="flex h-full flex-col gap-4">
             <div className="flex flex-1 flex-col gap-4">
-              <FieldGroup title="งบประมาณและรายละเอียด">
+              <FieldGroup id="jr-section-details" title="งบประมาณและรายละเอียด">
                 <div className="grid grid-cols-2 gap-x-4 gap-y-3">
-                  <DateInputField
-                    name="requestDate"
-                    label="วันที่ผู้ขอต้องการ"
-                    defaultValue={draftData.requestDate}
-                  />
-                  <AccountingCostTypeField
-                    defaultValue={draftData.accountingCostType}
-                  />
+                  <div className="rounded-md" data-jr-field="requestDate">
+                    <DateInputField
+                      name="requestDate"
+                      label="วันที่ผู้ขอต้องการ"
+                      defaultValue={draftData.requestDate}
+                    />
+                  </div>
+                  <div className="rounded-md" data-jr-field="accountingCostType">
+                    <AccountingCostTypeField
+                      defaultValue={draftData.accountingCostType}
+                    />
+                  </div>
 
                   <RequesterCostCenterField
                     initialValue={
@@ -265,7 +277,7 @@ export default async function CreateJrPage({
                     initialCode={draftData.costElement}
                     initialName={draftData.costElementName}
                   />
-                  <div>
+                  <div className="rounded-md" data-jr-field="budgetNo">
                     <TextField
                       name="budgetNo"
                     label="เลขที่งบประมาณ (ถ้ามี)"
@@ -278,7 +290,7 @@ export default async function CreateJrPage({
                   <div aria-hidden="true" />
                 </div>
 
-                <div className="mt-4">
+                <div className="mt-4 rounded-md" data-jr-field="workDetail">
                   <div className="flex items-end justify-between gap-3">
                     <Label required>รายละเอียดงาน</Label>
                     <span className="text-[12px] text-slate-500">
@@ -293,7 +305,7 @@ export default async function CreateJrPage({
                   />
                 </div>
 
-                <div className="mt-3">
+                <div className="mt-3 rounded-md" data-jr-field="operationStatus">
                   <Label required>Operation status</Label>
                   <div className="mt-2 flex gap-8">
                     <RadioOption
@@ -315,11 +327,13 @@ export default async function CreateJrPage({
                 </div>
               </FieldGroup>
 
-              <AttachmentPicker
-                initialAttachments={parseAttachmentMeta(
-                  draftData.attachmentMeta,
-                )}
-              />
+              <div id="jr-section-attachments" className="scroll-mt-28">
+                <AttachmentPicker
+                  initialAttachments={parseAttachmentMeta(
+                    draftData.attachmentMeta,
+                  )}
+                />
+              </div>
             </div>
 
             {saved ? (
@@ -337,9 +351,8 @@ export default async function CreateJrPage({
               </div>
             ) : null}
 
-            {isSubmitMode ? <JrSubmitReadiness /> : null}
-
-            <div className="flex justify-end gap-10 pt-3">
+            <div className="sticky bottom-3 z-30 flex flex-wrap items-center justify-end gap-3 rounded-xl bg-[#181b22] p-3 shadow-xl">
+              <JrFormChangeStatus isEditMode={isEditDraft || isEditRevise} />
               {isEditDraft || isEditRevise ? (
                 <SubmitConfirmButton
                   formAction={
@@ -352,7 +365,7 @@ export default async function CreateJrPage({
                   message="ต้องการบันทึกข้อมูลที่แก้ไขไว้ก่อน โดยยังไม่ Submit ใช่หรือไม่?"
                   confirmLabel="บันทึก"
                   icon={null}
-                  className="flex h-9 w-24 items-center justify-center rounded-md bg-[#7f1d1d] text-xs font-semibold text-white shadow-md hover:bg-[#991b1b]"
+                  className="flex h-10 min-w-28 items-center justify-center rounded-md bg-[#7f1d1d] px-4 text-xs font-semibold text-white shadow-md hover:bg-[#991b1b]"
                 >
                   บันทึก
                 </SubmitConfirmButton>
@@ -362,7 +375,7 @@ export default async function CreateJrPage({
                   title="ยืนยันการ Submit"
                   message="ต้องการ Submit JR และส่งเมลไปหาผู้อนุมัติเลยหรือไม่?"
                   confirmLabel="Submit"
-                  className="flex h-9 w-28 items-center justify-center gap-2 rounded-md bg-[#16a34a] text-xs font-semibold text-white shadow-md hover:bg-[#15803d]"
+                  className="flex h-10 min-w-32 items-center justify-center gap-2 rounded-md bg-[#16a34a] px-4 text-xs font-semibold text-white shadow-md hover:bg-[#15803d]"
                   validateJrBeforeConfirm
                 />
               ) : (
@@ -372,14 +385,14 @@ export default async function CreateJrPage({
                   message="ต้องการบันทึกเป็น Draft เพื่อเก็บไว้ก่อนใช่หรือไม่?"
                   confirmLabel="บันทึก"
                   icon={<Download size={18} className="text-black" />}
-                  className="flex h-9 w-24 items-center justify-center gap-3 rounded-md bg-[#7f1d1d] text-xs font-semibold text-white shadow-md hover:bg-[#991b1b]"
+                  className="flex h-10 min-w-28 items-center justify-center gap-3 rounded-md bg-[#7f1d1d] px-4 text-xs font-semibold text-white shadow-md hover:bg-[#991b1b]"
                 >
                   บันทึก
                 </SubmitConfirmButton>
               )}
               <Link
                 href={isSubmitMode ? "/my-jr" : "/main"}
-                className="flex h-9 w-24 items-center justify-center rounded-md bg-[#111827] text-xs font-bold text-white shadow-md hover:bg-black"
+                className="flex h-10 min-w-28 items-center justify-center rounded-md bg-white px-4 text-xs font-bold text-[#111827] hover:bg-slate-100"
               >
                 ยกเลิก
               </Link>
@@ -433,16 +446,19 @@ function ReviseReasonNotice({ reason }: { reason: ReviseReason | null }) {
 }
 
 function FieldGroup({
+  id,
   title,
   children,
   className = "",
 }: {
+  id?: string;
   title: string;
   children: React.ReactNode;
   className?: string;
 }) {
   return (
     <section
+      id={id}
       className={`rounded-xl border border-slate-200 bg-white p-4 shadow-sm ${className}`}
     >
       <h2 className="mb-3 text-sm font-semibold text-[#7f1d1d]">{title}</h2>

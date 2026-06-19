@@ -18,13 +18,13 @@ type Decision = {
 const decisions: Decision[] = [
   {
     action: "REVISE",
-    label: "Revise",
+    label: "ส่งกลับแก้ไข",
     title: "ส่งกลับให้ User แก้ไข",
     buttonClass: "bg-amber-500 text-white hover:bg-amber-600",
   },
   {
     action: "REJECTED",
-    label: "Reject",
+    label: "ปฏิเสธ JR",
     title: "Reject JR",
     buttonClass: "bg-[#7f1d1d] text-white hover:bg-[#991b1b]",
   },
@@ -46,7 +46,7 @@ export default function AssignmentDecisionActions({
     <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-sm font-bold text-[#111827]">Dispatcher Action</h2>
+          <h2 className="text-sm font-bold text-[#111827]">การดำเนินการของผู้จ่ายงาน</h2>
           <p className="mt-0.5 text-xs text-slate-500">
             ส่ง JR กลับไปยังผู้แจ้งงานพร้อมเหตุผล ก่อนดำเนินการมอบหมายงานต่อ
           </p>
@@ -68,13 +68,16 @@ export default function AssignmentDecisionActions({
 
       {activeDecision ? (
         <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/55 px-4">
-          <div className="w-full max-w-lg rounded-2xl border border-slate-700 bg-white p-5 text-[#111827] shadow-2xl">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="assignment-decision-title"
+            className="w-full max-w-lg rounded-xl bg-white p-5 text-[#111827] shadow-2xl"
+          >
             <div className="mb-4 flex items-start justify-between gap-4">
               <div>
-                <p className="text-xs font-bold uppercase tracking-[0.18em] text-[#7f1d1d]">
-                  JR Assignment
-                </p>
-                <h2 className="mt-1 text-lg font-bold">{activeDecision.title}</h2>
+                <p className="text-xs font-bold text-[#7f1d1d]">การตัดสินใจของผู้จ่ายงาน</p>
+                <h2 id="assignment-decision-title" className="mt-1 text-lg font-bold">{activeDecision.title}</h2>
                 <p className="mt-1 text-sm text-slate-500">
                   กรุณาระบุเหตุผล ระบบจะส่งอีเมลแจ้งกลับไปยังผู้แจ้งงาน
                 </p>
@@ -82,6 +85,7 @@ export default function AssignmentDecisionActions({
               <button
                 type="button"
                 onClick={() => setActiveDecision(null)}
+                aria-label="ปิดหน้าต่าง"
                 className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-700"
               >
                 <X size={18} />

@@ -59,15 +59,15 @@ export default function TechnicianTeamPanel({
   const searchRequestId = useRef(0);
   const searchAbortController = useRef<AbortController | null>(null);
   const membersJson = useMemo(() => JSON.stringify(members), [members]);
-  const submitTitle = acceptOnSubmit ? "Confirm job acceptance" : "Confirm team update";
+  const submitTitle = acceptOnSubmit ? "ยืนยันการรับงาน" : "ยืนยันการบันทึกทีม";
   const submitMessage = acceptOnSubmit
     ? members.length > 0
-      ? "Accept this job and save the selected team members?"
-      : "Accept this job without additional team members?"
+      ? "รับงานนี้และบันทึกทีมร่วมงานที่เลือกไว้ใช่หรือไม่?"
+      : "รับงานนี้โดยไม่มีทีมร่วมงานเพิ่มเติมใช่หรือไม่?"
     : members.length > 0
-      ? "Save the selected team members?"
-      : "Confirm that there are no additional team members?";
-  const submitConfirmLabel = acceptOnSubmit ? "Accept Job" : "Save Team";
+      ? "บันทึกทีมร่วมงานที่เลือกไว้ใช่หรือไม่?"
+      : "ยืนยันว่าไม่มีทีมร่วมงานเพิ่มเติมใช่หรือไม่?";
+  const submitConfirmLabel = acceptOnSubmit ? "รับงาน" : "บันทึกทีม";
 
 
   const openLookup = () => {
@@ -205,7 +205,7 @@ export default function TechnicianTeamPanel({
             className="flex h-8 items-center gap-2 rounded-md bg-[#111827] px-3 text-xs font-bold text-white hover:bg-black disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-600"
           >
             <Plus size={14} />
-            Add team
+            เพิ่มทีมร่วมงาน
           </button>
         )}
       </div>
@@ -272,7 +272,6 @@ export default function TechnicianTeamPanel({
 
       {isOpen ? (
         <EmployeeLookupModal
-          technicianRoleCode={technicianRoleCode}
           query={query}
           setQuery={setQuery}
           employees={employees}
@@ -299,7 +298,6 @@ function getMemberKey(member: TeamMember, index: number) {
 }
 
 function EmployeeLookupModal({
-  technicianRoleCode,
   query,
   setQuery,
   employees,
@@ -311,7 +309,6 @@ function EmployeeLookupModal({
   onClose,
   onAdd,
 }: {
-  technicianRoleCode: string;
   query: string;
   setQuery: (value: string) => void;
   employees: Employee[];
@@ -325,15 +322,21 @@ function EmployeeLookupModal({
 }) {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4">
-      <div className="w-full max-w-3xl rounded-xl border border-slate-700 bg-[#f4f4f5] p-5 shadow-2xl">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="technician-team-lookup-title"
+        className="w-full max-w-3xl rounded-xl bg-[#f4f4f5] p-4 shadow-2xl sm:p-5"
+      >
         <div className="mb-4 flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-[#7f1d1d]">
+          <h2 id="technician-team-lookup-title" className="text-sm font-semibold text-[#7f1d1d]">
             ค้นหาพนักงานเข้าทีม
           </h2>
           <button
             type="button"
             onClick={onClose}
-            className="flex h-8 w-8 items-center justify-center rounded-md text-slate-500 hover:bg-white"
+            aria-label="ปิดหน้าต่างค้นหาพนักงาน"
+            className="flex h-10 w-10 items-center justify-center rounded-md text-slate-600 hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7f1d1d]"
           >
             <X size={18} />
           </button>

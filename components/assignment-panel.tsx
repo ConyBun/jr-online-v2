@@ -290,7 +290,12 @@ export default function AssignmentPanel({
         <input type="hidden" name="jrId" value={jrId} />
         <div className="mb-3 flex items-center gap-2">
           <Building2 size={20} className="text-[#7f1d1d]" />
-          <h2 className="text-sm font-bold text-[#111827]">เลือกหน่วยงานผู้รับผิดชอบ</h2>
+          <div>
+            <h2 className="text-sm font-bold text-[#111827]">เลือกหน่วยงานผู้รับผิดชอบ</h2>
+            <p className="mt-0.5 text-xs leading-5 text-slate-600">
+              เลือกหน่วยงานก่อน จากนั้นระบุทีมและพนักงานผู้รับผิดชอบในแต่ละหน่วยงาน
+            </p>
+          </div>
         </div>
 
       {rejectedAssignments.length > 0 ? (
@@ -380,8 +385,8 @@ export default function AssignmentPanel({
 
       {selectedUnits.length > 0 ? (
         <div className="mt-3 border-t border-slate-200 pt-3">
-          <div className="mb-2 text-xs font-bold uppercase tracking-[0.14em] text-slate-500">
-            Responsible person
+          <div className="mb-2 text-sm font-bold text-slate-700">
+            ผู้รับผิดชอบของแต่ละหน่วยงาน
           </div>
           <div className="space-y-2">
             {selectedUnits.map((unitCode) => {
@@ -409,7 +414,7 @@ export default function AssignmentPanel({
                     {allowAllTeams ? (
                       <label className="block">
                         <span className="mb-1 block text-[11px] font-bold text-slate-500">
-                          Team
+                           ทีม
                         </span>
                         <select
                           value={teamByUnit[unitCode] ?? ""}
@@ -417,7 +422,7 @@ export default function AssignmentPanel({
                           disabled={isLocked}
                           className="h-9 w-full rounded-md border border-slate-300 bg-white px-2 text-xs font-bold text-[#111827] outline-none focus:border-[#7f1d1d] disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500"
                         >
-                          <option value="">All teams</option>
+                           <option value="">ทุกทีม</option>
                           {assignmentTeams.map((team) => (
                             <option key={team.code} value={team.code}>
                               {team.name}
@@ -428,17 +433,17 @@ export default function AssignmentPanel({
                     ) : (
                       <div>
                         <span className="mb-1 block text-[11px] font-bold text-slate-500">
-                          Team
+                           ทีม
                         </span>
                         <div className="flex h-9 items-center rounded-md border border-slate-200 bg-slate-100 px-2 text-xs font-bold text-slate-700">
-                          {teamByUnit[unitCode] || "ไม่พบ Team จาก Role"}
+                          {teamByUnit[unitCode] || "ไม่พบทีมจากสิทธิ์ผู้ใช้"}
                         </div>
                       </div>
                     )}
                     <div className="min-w-0">
                       {isRejected ? (
                         <div className="mb-1 rounded-md border border-red-200 bg-red-50 px-2 py-1 text-[11px] font-bold text-[#7f1d1d]">
-                          Technician rejected: {initialAssignment?.remark || "-"}
+                           ช่างไม่รับงาน: {initialAssignment?.remark || "-"}
                         </div>
                       ) : null}
                       {employee ? (
@@ -451,7 +456,7 @@ export default function AssignmentPanel({
                           </div>
                         </>
                       ) : (
-                        <div className="text-xs font-medium text-slate-500">No responsible employee selected</div>
+                         <div className="text-xs font-medium text-slate-600">ยังไม่ได้เลือกพนักงานผู้รับผิดชอบ</div>
                       )}
                     </div>
                   </div>
@@ -463,9 +468,9 @@ export default function AssignmentPanel({
                   >
                     {isLocked ? <Clock3 size={15} /> : <UserRound size={15} />}
                     {isLocked ? (
-                      lockedStatus === "ACCEPTED" ? "Accepted" : "Waiting"
-                    ) : teamByUnit[unitCode] || allowAllTeams ? null : "Select team"}
-                    {teamByUnit[unitCode] || isLocked || allowAllTeams ? "Search" : ""}
+                      lockedStatus === "ACCEPTED" ? "รับงานแล้ว" : "รอตอบรับ"
+                    ) : teamByUnit[unitCode] || allowAllTeams ? null : "เลือกทีม"}
+                    {teamByUnit[unitCode] || isLocked || allowAllTeams ? "ค้นหาช่าง" : ""}
                   </button>
                 </div>
               );
@@ -541,13 +546,19 @@ function EmployeeLookupModal({
 }) {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4">
-      <div className="w-full max-w-3xl rounded-xl border border-slate-700 bg-[#f4f4f5] p-5 shadow-2xl">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="assignment-employee-lookup-title"
+        className="w-full max-w-3xl rounded-xl bg-[#f4f4f5] p-4 shadow-2xl sm:p-5"
+      >
         <div className="mb-4 flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-[#7f1d1d]">ค้นหาพนักงานรับผิดชอบ {unitCode}</h2>
+          <h2 id="assignment-employee-lookup-title" className="text-sm font-semibold text-[#7f1d1d]">ค้นหาพนักงานรับผิดชอบ {unitCode}</h2>
           <button
             type="button"
             onClick={onClose}
-            className="flex h-8 w-8 items-center justify-center rounded-md text-slate-500 hover:bg-white"
+            aria-label="ปิดหน้าต่างค้นหาพนักงาน"
+            className="flex h-10 w-10 items-center justify-center rounded-md text-slate-600 hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7f1d1d]"
           >
             <X size={18} />
           </button>

@@ -1,0 +1,45 @@
+export type JrRequiredField = {
+  name: string;
+  label: string;
+  when?: (formData: FormData) => boolean;
+};
+
+export const JR_FORM_VALIDATION_EVENT = "jr-form-validation-requested";
+
+export const JR_REQUIRED_FIELDS: readonly JrRequiredField[] = [
+  { name: "requesterId", label: "ผู้แจ้งงาน" },
+  { name: "requesterName", label: "ชื่อผู้แจ้งงาน" },
+  { name: "requesterDepartment", label: "แผนก/หน่วยงาน" },
+  { name: "requesterCostCenter", label: "Cost Center" },
+  { name: "requestDate", label: "วันที่ผู้ขอต้องการ" },
+  { name: "accountingCostType", label: "ประเภทค่าใช้จ่ายทางบัญชี" },
+  { name: "workType", label: "ประเภทงาน" },
+  { name: "approvers", label: "ผู้อนุมัติ" },
+  {
+    name: "ranking",
+    label: "Ranking",
+    when: (formData) => !getJrFormValue(formData, "workType").includes("Breakdown"),
+  },
+  { name: "workDetail", label: "รายละเอียดงาน" },
+  { name: "operationStatus", label: "Operation status" },
+];
+
+export function getMissingJrFields(formData: FormData) {
+  const missingFields = JR_REQUIRED_FIELDS
+    .filter((field) => (field.when ? field.when(formData) : true))
+    .filter((field) => !getJrFormValue(formData, field.name));
+
+  if (getJrFormValue(formData, "budgetNo").length > 12) {
+    missingFields.push({
+      name: "budgetNo",
+      label: "เลขที่งบประมาณต้องไม่เกิน 12 ตัว",
+    });
+  }
+
+  return missingFields;
+}
+
+export function getJrFormValue(formData: FormData, name: string) {
+  const value = formData.get(name);
+  return typeof value === "string" ? value.trim() : "";
+}

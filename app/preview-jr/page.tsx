@@ -118,6 +118,7 @@ export default async function PreviewJrPage({ searchParams }: PreviewJrPageProps
   const draftId = getValue(params.draftId);
   const jrId = getValue(params.jrId);
   const intent = getApprovalIntent(getValue(params.intent));
+  const returnTarget = getPreviewReturnTarget(getValue(params.from));
   const reminded = getValue(params.reminded) === "1";
   const draft = draftId ? await getJrDraft(draftId, user) : null;
   const submitted = jrId ? await getSubmittedJr(jrId, user, isAdmin) : null;
@@ -227,6 +228,8 @@ export default async function PreviewJrPage({ searchParams }: PreviewJrPageProps
         <JrSideActions
           jrId={jrId}
           canRequesterManageApproval={canRequesterManageApproval}
+          returnHref={returnTarget.href}
+          returnLabel={returnTarget.label}
         />
 
       <section className="jr-print-page relative isolate mx-auto max-w-5xl overflow-hidden rounded-xl border border-slate-300 bg-white px-8 py-7 shadow-2xl print:max-w-none print:rounded-none print:border-0 print:px-0 print:py-0 print:shadow-none">
@@ -750,9 +753,13 @@ function ApprovalActions({
 function JrSideActions({
   jrId,
   canRequesterManageApproval,
+  returnHref,
+  returnLabel,
 }: {
   jrId: string;
   canRequesterManageApproval: boolean;
+  returnHref: string;
+  returnLabel: string;
 }) {
   return (
     <div className="no-print h-fit rounded-2xl border border-white/10 bg-[#171a22] p-4 text-white shadow-2xl lg:sticky lg:top-8">
@@ -796,11 +803,11 @@ function JrSideActions({
         ) : null}
 
         <Link
-          href="/my-jr"
+          href={returnHref}
           className="flex h-10 w-full items-center justify-center gap-2 rounded-md border border-white/10 bg-white px-3 text-xs font-bold text-[#111827] shadow-sm hover:bg-slate-100"
         >
           <ArrowLeftCircle size={16} />
-          กลับ My JR
+          {returnLabel}
         </Link>
       </div>
     </div>
@@ -1267,6 +1274,20 @@ function getValue(value: string | string[] | undefined) {
   }
 
   return value ?? "";
+}
+
+function getPreviewReturnTarget(value: string) {
+  if (value === "technician") {
+    return {
+      href: "/technician-jr",
+      label: "กลับหน้างานช่าง",
+    } as const;
+  }
+
+  return {
+    href: "/my-jr",
+    label: "กลับ My JR",
+  } as const;
 }
 
 function canCurrentUserManageSubmittedJr(

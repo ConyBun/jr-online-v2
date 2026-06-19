@@ -297,7 +297,7 @@ export default function WorkTypeApprovalRule({
 
   return (
     <div className="space-y-4">
-      <fieldset>
+      <fieldset className="rounded-md" data-jr-field="workType">
         <legend className="text-[13px] font-medium leading-5 text-[#374151]">
           ประเภทงาน<span className="text-red-600">*</span>
         </legend>
@@ -329,9 +329,14 @@ export default function WorkTypeApprovalRule({
         ) : null}
       </fieldset>
 
-      {rankingSlot}
+      <div className="rounded-md" data-jr-field="ranking">
+        {rankingSlot}
+      </div>
 
-      <section className="rounded-md border border-slate-200 bg-slate-50 p-3">
+      <section
+        className="rounded-md border border-slate-200 bg-slate-50 p-3"
+        data-jr-field="approvers"
+      >
         <div className="mb-2 flex items-center justify-between gap-3">
           <div>
             <h3 className="text-[13px] font-semibold text-[#7f1d1d]">ผู้อนุมัติ</h3>

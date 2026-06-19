@@ -15,7 +15,7 @@ import AssignmentDetailEditor from "@/components/assignment-detail-editor";
 import AssignmentDecisionActions from "@/components/assignment-decision-actions";
 import AssignmentPanel from "@/components/assignment-panel";
 import RouteMonthPicker from "@/components/route-month-picker";
-import UserAvatar from "@/components/user-avatar";
+import UserIdentityBlock from "@/components/user-identity-block";
 import { prisma } from "@/lib/db";
 import { ensureJrAssignTable, getJrAssignments } from "@/lib/jr-assignment";
 import {
@@ -132,45 +132,23 @@ export default async function AssignedJrPage({
     <main className="flex min-h-screen bg-[#0f1115] text-[#111827]">
       <AppSidebar active="assigned" />
 
-      <section className="flex-1 bg-[#f4f4f5] px-8 py-6">
+      <section className="min-w-0 flex-1 bg-[#f4f4f5] px-4 py-4 sm:px-6 sm:py-6 xl:px-8">
         <header className="mb-5 rounded-xl border border-slate-800 bg-[#181b22] p-5 shadow-xl">
-          <div className="flex items-start justify-between gap-6">
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-[0.24em] text-red-300">
-                JR Assignment
-              </p>
+          <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
+            <div className="max-w-2xl">
+              <p className="text-xs font-semibold text-red-300">งานสำหรับผู้จ่ายงาน</p>
               <h1 className="mt-1 text-2xl font-bold text-white">มอบหมายงาน</h1>
-              <p className="mt-1 text-sm text-slate-400">
-                ตรวจสอบ JR ที่อนุมัติครบแล้ว แล้วมอบหมายให้ M / UT / ENG
-                พร้อมเลือกพนักงานรับผิดชอบ
+              <p className="mt-2 text-sm leading-6 text-slate-300">
+                ตรวจสอบ JR ที่อนุมัติแล้ว เลือกหน่วยงาน ทีม และพนักงานผู้รับผิดชอบ
               </p>
             </div>
-            <div className="flex items-center gap-3 rounded-lg border border-red-900/40 bg-[#7f1d1d]/20 px-4 py-3">
-              <UserAvatar
-                name={user.name as string}
-                username={user.username as string}
-                size={56}
-              />
-              <div className="min-w-[190px] text-right text-sm">
-                <div className="text-[11px] font-bold uppercase tracking-[0.18em] text-red-200">
-                  Dispatcher
-                </div>
-                <div className="mt-1 text-base font-extrabold leading-tight text-white">
-                  {user.name}
-                </div>
-                <div className="text-xs font-bold uppercase tracking-wide text-slate-300">
-                  {user.username}
-                </div>
-                <div className="mt-2 flex flex-wrap justify-end gap-1.5">
-                  <span className="rounded-full border border-white/10 bg-white/10 px-2 py-0.5 text-[11px] font-semibold text-slate-200">
-                    {user.department || "No department"}
-                  </span>
-                  <span className="rounded-full border border-red-400/20 bg-[#7f1d1d]/35 px-2 py-0.5 text-[11px] font-bold uppercase tracking-[0.08em] text-red-100">
-                    Plant: {user.plantCode || "-"}
-                  </span>
-                </div>
-              </div>
-            </div>
+            <UserIdentityBlock
+              name={user.name as string}
+              username={user.username as string}
+              department={user.department}
+              plantCode={user.plantCode}
+              role="dispatcher"
+            />
           </div>
         </header>
 
@@ -195,9 +173,9 @@ export default async function AssignedJrPage({
         ) : null}
 
         <div className="mb-5 grid gap-3 sm:grid-cols-3">
-          <SummaryCard label="Wait Assign" value={waitAssignCount} />
-          <SummaryCard label="Assigned" value={assignedCount} />
-          <SummaryCard label="Total" value={jrRows.length} dark />
+          <SummaryCard label="รอมอบหมาย" value={waitAssignCount} />
+          <SummaryCard label="มอบหมายแล้ว" value={assignedCount} />
+          <SummaryCard label="ทั้งหมด" value={jrRows.length} dark />
         </div>
 
         {jrRows.length === 0 ? (
@@ -213,7 +191,7 @@ export default async function AssignedJrPage({
             <EmptyState />
           </div>
         ) : (
-          <div className="grid grid-cols-[280px_1fr_360px] gap-5">
+          <div className="grid min-w-0 gap-5 xl:grid-cols-[280px_minmax(0,1fr)] 2xl:grid-cols-[280px_minmax(0,1fr)_320px]">
             <JrQueueList
               rows={queuePageInfo.items}
               activeJrId={activeJrId}
@@ -225,7 +203,7 @@ export default async function AssignedJrPage({
               showAll={showAllQueue}
             />
 
-            <section className="space-y-5">
+            <section className="min-w-0 space-y-5">
               {detail ? (
                 <>
                   <JrPreviewCard detail={detail} attachments={attachments} />
@@ -255,7 +233,7 @@ export default async function AssignedJrPage({
               )}
             </section>
 
-            <aside className="space-y-5">
+            <aside className="space-y-5 xl:col-start-2 2xl:col-start-auto">
               <ApprovalTimeline stamps={approvers} />
             </aside>
           </div>
@@ -285,15 +263,15 @@ function JrQueueList({
   showAll: boolean;
 }) {
   return (
-    <aside className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+    <aside className="self-start rounded-xl border border-slate-200 bg-white p-4 shadow-sm xl:sticky xl:top-6">
       <div className="mb-3 flex items-center justify-between gap-2">
-        <div className="text-xs font-bold uppercase tracking-[0.18em] text-[#7f1d1d]">
-          Approved Queue
+        <div className="text-sm font-bold text-[#7f1d1d]">
+          คิวงานที่อนุมัติแล้ว
         </div>
         <Link
           href={getQueuePageHref("/assigned-jr", queueMode, month, 1, !showAll)}
           className={[
-            "rounded-md border px-2.5 py-1 text-[11px] font-bold transition",
+            "flex min-h-9 items-center rounded-md border px-2.5 py-1 text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7f1d1d] focus-visible:ring-offset-2",
             showAll
               ? "border-slate-300 bg-white text-slate-600 hover:bg-slate-100"
               : "border-[#7f1d1d] bg-[#7f1d1d] text-white hover:bg-[#991b1b]",
@@ -358,7 +336,7 @@ function JrQueueItem({
     <Link
       href={`${getQueuePageHref("/assigned-jr", queueMode, month, page, showAll)}&jrId=${encodeURIComponent(row.jr_req_id)}`}
       className={[
-        "block rounded-lg border p-3 text-sm transition",
+        "block rounded-lg border p-3 text-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7f1d1d] focus-visible:ring-offset-2",
         row.jr_req_id === activeJrId
           ? hasRejectedTechnician
             ? "border-red-400 bg-red-50"
@@ -407,25 +385,23 @@ function JrPreviewCard({
   const statusView = getAssignmentStatusView(detail.jr_req_status, detail.jr_status_name);
 
   return (
-    <section className="rounded-xl border border-slate-300 bg-white p-6 shadow-sm">
-      <div className="mb-5 flex items-center justify-between border-b-2 border-[#111827] pb-4">
+    <section className="rounded-xl border border-slate-300 bg-white p-4 shadow-sm sm:p-6">
+      <div className="mb-5 flex flex-wrap items-start justify-between gap-3 border-b-2 border-[#111827] pb-4">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.24em] text-[#7f1d1d]">
-            Preview JR
-          </p>
+          <p className="text-xs font-semibold text-[#7f1d1d]">รายละเอียดใบงาน</p>
           <h2 className="text-2xl font-bold text-[#111827]">
             {detail.jr_req_no}
           </h2>
         </div>
         <div className={`rounded-md px-4 py-2 text-right text-xs ${statusView.detailClass}`}>
-          <div className="text-slate-400">Status</div>
+          <div className="text-slate-400">สถานะ</div>
           <div className="font-semibold">
             {statusView.label}
           </div>
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-x-6 gap-y-3 text-sm">
+      <div className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
         <PreviewItem
           label="ชื่อผู้แจ้งงาน"
           value={`${detail.jr_req_emp_no || "-"} ${detail.jr_req_emp_name || ""}`.trim()}
@@ -438,11 +414,11 @@ function JrPreviewCard({
         <PreviewItem label="Cost Center" value={detail.jr_req_cc || "-"} />
         <PreviewItem label="ประเภทงาน" value={detail.jr_req_work_type || "-"} />
         <PreviewItem
-          label="Ranking"
+          label="ระดับความเร่งด่วน"
           value={formatRanking(detail.jr_req_rank)}
         />
         <PreviewItem
-          label="Operation status"
+          label="สถานะการดำเนินงาน"
           value={detail.jr_req_op_status || "-"}
         />
       </div>
@@ -613,7 +589,7 @@ function QueueTabs({
     <div
       className={[
         "grid gap-2 rounded-xl border border-slate-200 bg-slate-50 p-1",
-        compact ? "mb-3 grid-cols-1" : "grid-cols-2",
+        compact ? "mb-3 grid-cols-2" : "grid-cols-2",
       ].join(" ")}
     >
       {tabs.map((tab) => {
@@ -624,7 +600,7 @@ function QueueTabs({
             key={tab.value}
             href={`${basePath}?queue=${tab.value}&month=${month}&page=1`}
             className={[
-              "rounded-lg px-3 py-2 text-center transition",
+              "min-h-14 rounded-lg px-3 py-2 text-center transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7f1d1d] focus-visible:ring-offset-2",
               isActive
                 ? "bg-[#111827] text-white shadow-sm"
                 : "bg-white text-slate-600 hover:bg-slate-100",

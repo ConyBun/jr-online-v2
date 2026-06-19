@@ -25,6 +25,26 @@ body {
   font-family: Arial, Helvetica, sans-serif;
 }
 
+.jr-create-form [id^="jr-section-"] {
+  scroll-margin-top: 7rem;
+}
+
+.jr-create-form [data-jr-field] {
+  transition: outline-color 150ms ease, background-color 150ms ease;
+}
+
+.jr-create-form [data-jr-field][data-jr-invalid="true"] {
+  outline: 2px solid #dc2626;
+  outline-offset: 3px;
+  background-color: #fef2f2;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .jr-create-form [data-jr-field] {
+    transition: none;
+  }
+}
+
 @media print {
   @page {
     size: A4;

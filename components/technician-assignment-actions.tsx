@@ -47,9 +47,12 @@ export default function TechnicianAssignmentActions({
       {isRejectOpen ? (
         <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/55 px-4">
           <form
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="reject-assignment-title"
             action="/api/jr-assignments/reject"
             method="post"
-            className="w-full max-w-lg rounded-2xl border border-slate-700 bg-white p-5 text-[#111827] shadow-2xl"
+            className="w-full max-w-lg rounded-xl bg-white p-5 text-[#111827] shadow-2xl"
           >
             <input type="hidden" name="assignmentId" value={assignmentId} />
             <div className="flex items-start gap-3">
@@ -57,7 +60,7 @@ export default function TechnicianAssignmentActions({
                 <XCircle size={24} />
               </div>
               <div className="min-w-0 flex-1">
-                <h2 className="text-base font-bold">ยืนยันไม่รับงาน</h2>
+                <h2 id="reject-assignment-title" className="text-base font-bold">ยืนยันไม่รับงาน</h2>
                 <p className="mt-1 text-sm leading-6 text-slate-600">
                   กรุณาระบุเหตุผลที่ไม่รับงานนี้ เพื่อให้ผู้จ่ายงานนำไปมอบหมายใหม่
                 </p>
@@ -91,7 +94,7 @@ export default function TechnicianAssignmentActions({
                 disabled={!remark.trim()}
                 className="h-9 rounded-md bg-[#7f1d1d] px-5 text-sm font-bold text-white shadow-md hover:bg-[#991b1b] disabled:cursor-not-allowed disabled:bg-slate-300"
               >
-                Reject Job
+                ยืนยันไม่รับงาน
               </button>
             </div>
           </form>

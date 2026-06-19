@@ -3,6 +3,7 @@
 import { AlertCircle, CheckCircle2, Send, X } from "lucide-react";
 import { createPortal } from "react-dom";
 import { useRef, useState } from "react";
+import { getMissingJrFields, JR_FORM_VALIDATION_EVENT } from "@/lib/jr-form-validation";
 
 type SubmitConfirmButtonProps = {
   message: string;
@@ -18,30 +19,6 @@ type SubmitConfirmButtonProps = {
   buttonTitle?: string;
   validateJrBeforeConfirm?: boolean;
 };
-
-type MissingField = {
-  name: string;
-  label: string;
-  when?: (formData: FormData) => boolean;
-};
-
-const jrRequiredFields: MissingField[] = [
-  { name: "requesterId", label: "ผู้แจ้งงาน" },
-  { name: "requesterName", label: "ชื่อผู้แจ้งงาน" },
-  { name: "requesterDepartment", label: "แผนก/หน่วยงาน" },
-  { name: "requesterCostCenter", label: "Cost Center" },
-  { name: "requestDate", label: "วันที่ผู้ขอต้องการ" },
-  { name: "accountingCostType", label: "ประเภทค่าใช้จ่ายทางบัญชี" },
-  { name: "workType", label: "ประเภทงาน" },
-  { name: "approvers", label: "ผู้อนุมัติ" },
-  {
-    name: "ranking",
-    label: "Ranking",
-    when: (formData) => !getFormValue(formData, "workType").includes("Breakdown"),
-  },
-  { name: "workDetail", label: "รายละเอียดงาน" },
-  { name: "operationStatus", label: "Operation status" },
-];
 
 export default function SubmitConfirmButton({
   message,
@@ -60,7 +37,7 @@ export default function SubmitConfirmButton({
   const buttonRef = useRef<HTMLButtonElement>(null);
   const submitRef = useRef<HTMLButtonElement>(null);
   const [isOpen, setIsOpen] = useState(false);
-  const [missingFields, setMissingFields] = useState<string[]>([]);
+  const [missingFields, setMissingFields] = useState<ReturnType<typeof getMissingJrFields>>([]);
   const canUsePortal = typeof document !== "undefined";
 
   const handleClick = (event: React.MouseEvent<HTMLButtonElement>) => {
@@ -72,6 +49,7 @@ export default function SubmitConfirmButton({
 
       if (nextMissing.length > 0) {
         setMissingFields(nextMissing);
+        window.dispatchEvent(new CustomEvent(JR_FORM_VALIDATION_EVENT));
         return;
       }
     }
@@ -107,10 +85,10 @@ export default function SubmitConfirmButton({
                 <div className="mt-3 flex flex-wrap gap-2">
                   {missingFields.slice(0, 6).map((field) => (
                     <span
-                      key={field}
+                      key={field.name}
                       className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs font-bold text-amber-900"
                     >
-                      {field}
+                      {field.label}
                     </span>
                   ))}
                   {missingFields.length > 6 ? (
@@ -134,7 +112,9 @@ export default function SubmitConfirmButton({
           <div className="mt-5 flex justify-end">
             <button
               type="button"
-              onClick={() => setMissingFields([])}
+              onClick={() =>
+                returnToFirstMissing(buttonRef.current?.form, missingFields[0]?.name, setMissingFields)
+              }
               className="h-9 rounded-md bg-[#111827] px-5 text-sm font-bold text-white shadow-md hover:bg-black"
             >
               กลับไปแก้ไข
@@ -216,21 +196,25 @@ export default function SubmitConfirmButton({
   );
 }
 
-function getMissingJrFields(formData: FormData) {
-  const missingFields = jrRequiredFields
-    .filter((field) => (field.when ? field.when(formData) : true))
-    .filter((field) => !getFormValue(formData, field.name))
-    .map((field) => field.label);
+function returnToFirstMissing(
+  form: HTMLFormElement | null | undefined,
+  fieldName: string | undefined,
+  clear: (fields: ReturnType<typeof getMissingJrFields>) => void,
+) {
+  clear([]);
+  if (!form || !fieldName) return;
 
-  const budgetNo = getFormValue(formData, "budgetNo");
-  if (budgetNo.length > 12) {
-    missingFields.push("เลขที่งบประมาณต้องไม่เกิน 12 ตัว");
-  }
+  window.setTimeout(() => {
+    const anchors = Array.from(form.querySelectorAll<HTMLElement>("[data-jr-field]"));
+    const anchor = anchors.find((item) =>
+      (item.dataset.jrField ?? "").split(/\s+/).includes(fieldName),
+    );
+    const namedField = form.elements.namedItem(fieldName);
+    const focusTarget = namedField instanceof HTMLElement && namedField.getAttribute("type") !== "hidden"
+      ? namedField
+      : anchor?.querySelector<HTMLElement>("input:not([type='hidden']), select, textarea, button");
 
-  return missingFields;
-}
-
-function getFormValue(formData: FormData, name: string) {
-  const value = formData.get(name);
-  return typeof value === "string" ? value.trim() : "";
+    (anchor ?? focusTarget)?.scrollIntoView({ behavior: "smooth", block: "center" });
+    focusTarget?.focus({ preventScroll: true });
+  }, 0);
 }

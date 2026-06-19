@@ -185,7 +185,7 @@ export default function RequesterCostCenterField({
 
   return (
     <>
-      <div>
+      <div className="rounded-md" data-jr-field="requesterCostCenter">
         <FieldLabel required>Cost Center</FieldLabel>
         <div className="flex h-8">
           <input

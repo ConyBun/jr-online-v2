@@ -296,22 +296,39 @@ export async function getRoleUsers() {
 
   return await prisma.$queryRaw<JrRoleUserRow[]>`
     SELECT
-      CONVERT(varchar(30), jr_role_id) AS jr_role_id,
-      jr_role_emp_no,
-      jr_role_username,
-      jr_role_name,
-      jr_role_email,
-      jr_role_role,
-      jr_role_status,
-      jr_role_cr_by,
-      CONVERT(varchar(16), jr_role_cr_dt, 120) AS jr_role_cr_dt,
-      jr_role_disabled_by,
-      CONVERT(varchar(16), jr_role_disabled_dt, 120) AS jr_role_disabled_dt
-    FROM dbo.jr_role_user
+      CONVERT(varchar(30), role_user.jr_role_id) AS jr_role_id,
+      role_user.jr_role_emp_no,
+      COALESCE(
+        NULLIF(LTRIM(RTRIM(role_user.jr_role_username)), ''),
+        employee.emp_user_id
+      ) AS jr_role_username,
+      COALESCE(
+        NULLIF(LTRIM(RTRIM(role_user.jr_role_name)), ''),
+        NULLIF(LTRIM(RTRIM(CONCAT(
+          COALESCE(employee.emp_th_firstname, employee.emp_en_firstname, ''),
+          ' ',
+          COALESCE(employee.emp_th_lastname, employee.emp_en_lastname, '')
+        ))), ''),
+        NULLIF(LTRIM(RTRIM(role_user.jr_role_username)), ''),
+        role_user.jr_role_emp_no
+      ) AS jr_role_name,
+      COALESCE(
+        NULLIF(LTRIM(RTRIM(role_user.jr_role_email)), ''),
+        employee.emp_email_bus
+      ) AS jr_role_email,
+      role_user.jr_role_role,
+      role_user.jr_role_status,
+      role_user.jr_role_cr_by,
+      CONVERT(varchar(16), role_user.jr_role_cr_dt, 120) AS jr_role_cr_dt,
+      role_user.jr_role_disabled_by,
+      CONVERT(varchar(16), role_user.jr_role_disabled_dt, 120) AS jr_role_disabled_dt
+    FROM dbo.jr_role_user role_user
+    LEFT JOIN dbo.emp_mstr employee
+      ON employee.emp_person_num = role_user.jr_role_emp_no
     ORDER BY
-      CASE jr_role_status WHEN 'ACTIVE' THEN 1 ELSE 2 END,
-      jr_role_role ASC,
-      jr_role_emp_no ASC
+      CASE role_user.jr_role_status WHEN 'ACTIVE' THEN 1 ELSE 2 END,
+      role_user.jr_role_role ASC,
+      role_user.jr_role_emp_no ASC
   `;
 }
 

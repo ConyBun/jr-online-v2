@@ -3,7 +3,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import AppSidebar from "@/components/app-sidebar";
 import MainMonthPicker from "@/components/main-month-picker";
-import UserAvatar from "@/components/user-avatar";
+import UserIdentityBlock from "@/components/user-identity-block";
 import { prisma } from "@/lib/db";
 import { isAdminUser } from "@/lib/roles";
 import { verifySessionToken } from "@/lib/session";
@@ -137,36 +137,19 @@ export default async function MainPage({ searchParams }: MainPageProps) {
       <AppSidebar active="home" />
 
       <section className="flex-1 bg-[#f4f4f5] p-8">
-        <header className="mb-6 flex items-center justify-between rounded-xl border border-slate-200 bg-[#181b22] p-5 shadow-xl">
+        <header className="mb-6 flex flex-col gap-5 rounded-xl border border-slate-200 bg-[#181b22] p-5 shadow-xl lg:flex-row lg:items-center lg:justify-between">
           <div>
             <h1 className="text-2xl font-bold text-white">JR Online</h1>
             <p className="text-slate-400 text-sm">Job Request Management</p>
           </div>
 
-          <div className="flex items-center gap-4">
-            <UserAvatar
-              name={user.name as string}
-              username={user.username as string}
-              size={56}
-            />
-
-            <div className="min-w-[190px] text-right">
-              <p className="text-base font-extrabold leading-tight text-white">
-                {user.name as string}
-              </p>
-              <p className="text-xs font-bold uppercase tracking-wide text-slate-300">
-                {user.username as string}
-              </p>
-              <div className="mt-2 flex flex-wrap justify-end gap-1.5">
-                <span className="rounded-full border border-white/10 bg-white/10 px-2 py-0.5 text-[11px] font-semibold text-slate-200">
-                  {user.department || "No department"}
-                </span>
-                <span className="rounded-full border border-red-400/20 bg-[#7f1d1d]/35 px-2 py-0.5 text-[11px] font-bold uppercase tracking-[0.08em] text-red-100">
-                  Plant: {user.plantCode || "-"}
-                </span>
-              </div>
-            </div>
-          </div>
+          <UserIdentityBlock
+            name={user.name as string}
+            username={user.username as string}
+            department={user.department}
+            plantCode={user.plantCode}
+            role="home"
+          />
         </header>
 
         {accessDenied ? <AccessDeniedNotice area={accessDenied} /> : null}

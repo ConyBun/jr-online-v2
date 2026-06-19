@@ -5,10 +5,10 @@ import Link from "next/link";
 import AdminRoleUserList from "@/components/admin-role-user-list";
 import AdminRoleUserForm from "@/components/admin-role-user-form";
 import AppSidebar from "@/components/app-sidebar";
-import UserAvatar from "@/components/user-avatar";
+import UserIdentityBlock from "@/components/user-identity-block";
 import { getRoleLogs, getRoleUsers, isAdminUser } from "@/lib/roles";
 import { verifySessionToken } from "@/lib/session";
-import { MailCheck, UserPlus } from "lucide-react";
+import { MailCheck, PencilLine, UserPlus } from "lucide-react";
 
 type AdminUsersPageProps = {
   searchParams?: Promise<Record<string, string | string[] | undefined>>;
@@ -45,7 +45,7 @@ export default async function AdminUsersPage({ searchParams }: AdminUsersPagePro
       <AppSidebar active="admin" />
 
       <section className="flex-1 bg-[#f4f4f5] p-8">
-        <header className="mb-6 flex items-center justify-between rounded-xl border border-slate-200 bg-[#181b22] p-5 shadow-xl">
+        <header className="mb-6 flex flex-col gap-5 rounded-xl border border-slate-200 bg-[#181b22] p-5 shadow-xl lg:flex-row lg:items-center lg:justify-between">
           <div>
             <p className="text-xs font-bold uppercase tracking-[0.22em] text-red-300">
               Admin
@@ -56,22 +56,21 @@ export default async function AdminUsersPage({ searchParams }: AdminUsersPagePro
             </p>
           </div>
 
-          <div className="flex items-center gap-4">
+          <div className="flex w-full flex-col gap-3 lg:w-auto lg:flex-row lg:items-center">
             <Link
               href="/admin/mail-test"
-              className="flex h-10 items-center gap-2 rounded-md border border-red-900/40 bg-[#7f1d1d]/20 px-4 text-sm font-bold text-red-100 hover:bg-[#7f1d1d]/30"
+              className="flex h-10 items-center justify-center gap-2 rounded-md border border-red-900/40 bg-[#7f1d1d]/20 px-4 text-sm font-bold text-red-100 hover:bg-[#7f1d1d]/30"
             >
               <MailCheck size={16} />
               Mail Test
             </Link>
-            <UserAvatar name={user.name as string} username={user.username as string} />
-            <div className="text-right">
-              <p className="text-sm font-bold uppercase tracking-wide text-white">{user.username as string}</p>
-              <p className="text-xs font-medium text-slate-300">{user.name as string}</p>
-              <p className="mt-0.5 text-[13px] font-semibold leading-4 text-slate-400">
-                {user.department || "No department"}
-              </p>
-            </div>
+            <UserIdentityBlock
+              name={user.name as string}
+              username={user.username as string}
+              department={user.department}
+              plantCode={user.plantCode}
+              role="admin"
+            />
           </div>
         </header>
 
@@ -90,21 +89,27 @@ export default async function AdminUsersPage({ searchParams }: AdminUsersPagePro
           <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
             <div className="mb-5 flex items-center gap-3">
               <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#7f1d1d] text-white">
-                <UserPlus size={22} />
+                {editingRoleUser ? <PencilLine size={22} /> : <UserPlus size={22} />}
               </div>
               <div>
+                {editingRoleUser ? (
+                  <p className="mb-0.5 text-xs font-bold text-[#7f1d1d]">EDITING ROLE</p>
+                ) : null}
                 <h2 className="text-xl font-bold text-[#111827]">
                   {editingRoleUser ? "Edit Role User" : "Add Role User"}
                 </h2>
                 <p className="mt-1 text-sm text-slate-500">
                   {editingRoleUser
-                    ? `Change ${editingRoleUser.jr_role_emp_no} from ${editingRoleUser.jr_role_role} to another role.`
+                    ? "ตรวจสอบผู้ใช้และเปรียบเทียบ Role เดิมกับ Role ใหม่ก่อนบันทึก"
                     : "Employee number is enough. Name, username, and email can be auto-filled from employee master."}
                 </p>
               </div>
             </div>
 
-            <AdminRoleUserForm initialRoleUser={editingRoleUser} />
+            <AdminRoleUserForm
+              key={editingRoleUser?.jr_role_id ?? "add-role-user"}
+              initialRoleUser={editingRoleUser}
+            />
           </section>
 
           <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">

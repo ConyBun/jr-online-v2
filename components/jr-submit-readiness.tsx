@@ -1,35 +1,54 @@
 "use client";
 
-import { AlertCircle, CheckCircle2 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Check, ChevronRight, CircleAlert, Paperclip } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  getMissingJrFields,
+  JR_FORM_VALIDATION_EVENT,
+  type JrRequiredField,
+} from "@/lib/jr-form-validation";
 
-type MissingField = {
-  name: string;
+type FormSection = {
+  id: string;
   label: string;
-  when?: (formData: FormData) => boolean;
+  fields: readonly string[];
+  optional?: boolean;
 };
 
-const requiredFields: MissingField[] = [
-  { name: "requesterId", label: "ผู้แจ้งงาน" },
-  { name: "requesterName", label: "ชื่อผู้แจ้งงาน" },
-  { name: "requesterDepartment", label: "แผนก/หน่วยงาน" },
-  { name: "requesterCostCenter", label: "Cost Center" },
-  { name: "requestDate", label: "วันที่ผู้ขอต้องการ" },
-  { name: "accountingCostType", label: "ประเภทค่าใช้จ่ายทางบัญชี" },
-  { name: "workType", label: "ประเภทงาน" },
-  { name: "approvers", label: "ผู้อนุมัติ" },
+const sections: readonly FormSection[] = [
   {
-    name: "ranking",
-    label: "Ranking",
-    when: (formData) => !getValue(formData, "workType").includes("Breakdown"),
+    id: "jr-section-requester",
+    label: "ผู้แจ้งและเครื่องจักร",
+    fields: ["requesterId", "requesterName", "requesterDepartment"],
   },
-  { name: "workDetail", label: "รายละเอียดงาน" },
-  { name: "operationStatus", label: "Operation status" },
+  {
+    id: "jr-section-work-type",
+    label: "ประเภทงาน",
+    fields: ["workType", "ranking", "approvers"],
+  },
+  {
+    id: "jr-section-details",
+    label: "รายละเอียดและงบประมาณ",
+    fields: [
+      "requesterCostCenter",
+      "requestDate",
+      "accountingCostType",
+      "workDetail",
+      "operationStatus",
+    ],
+  },
+  {
+    id: "jr-section-attachments",
+    label: "ไฟล์แนบ",
+    fields: [],
+    optional: true,
+  },
 ];
 
 export default function JrSubmitReadiness() {
   const wrapperRef = useRef<HTMLDivElement>(null);
-  const [missingFields, setMissingFields] = useState<string[]>([]);
+  const showErrorsRef = useRef(false);
+  const [missingFields, setMissingFields] = useState<JrRequiredField[]>([]);
 
   const statusText = useMemo(() => {
     if (missingFields.length === 0) {
@@ -38,6 +57,21 @@ export default function JrSubmitReadiness() {
 
     return `ยังขาด ${missingFields.length} รายการก่อน Submit`;
   }, [missingFields.length]);
+
+  const updateInvalidAnchors = useCallback((form: HTMLFormElement, missing: JrRequiredField[]) => {
+    const missingNames = new Set(missing.map((field) => field.name));
+
+    form.querySelectorAll<HTMLElement>("[data-jr-field]").forEach((anchor) => {
+      const fieldNames = (anchor.dataset.jrField ?? "").split(/\s+/).filter(Boolean);
+      const isInvalid = showErrorsRef.current && fieldNames.some((name) => missingNames.has(name));
+
+      if (isInvalid) {
+        anchor.dataset.jrInvalid = "true";
+      } else {
+        delete anchor.dataset.jrInvalid;
+      }
+    });
+  }, []);
 
   useEffect(() => {
     const form = wrapperRef.current?.closest("form");
@@ -48,23 +82,20 @@ export default function JrSubmitReadiness() {
     const update = () => {
       window.cancelAnimationFrame(frameId);
       frameId = window.requestAnimationFrame(() => {
-        const formData = new FormData(form);
-        const nextMissing = requiredFields
-          .filter((field) => (field.when ? field.when(formData) : true))
-          .filter((field) => !getValue(formData, field.name))
-          .map((field) => field.label);
-
-        const budgetNo = getValue(formData, "budgetNo");
-        if (budgetNo.length > 12) {
-          nextMissing.push("เลขที่งบประมาณต้องไม่เกิน 12 ตัว");
-        }
+        const nextMissing = getMissingJrFields(new FormData(form));
 
         setMissingFields(nextMissing);
+        updateInvalidAnchors(form, nextMissing);
       });
     };
 
     const scheduleUpdate = () => {
       window.setTimeout(update, 0);
+    };
+
+    const showValidation = () => {
+      showErrorsRef.current = true;
+      scheduleUpdate();
     };
 
     update();
@@ -73,6 +104,7 @@ export default function JrSubmitReadiness() {
     form.addEventListener("invalid", scheduleUpdate, true);
     window.addEventListener("jr-work-type-changed", scheduleUpdate);
     window.addEventListener("jr-requester-selected", scheduleUpdate);
+    window.addEventListener(JR_FORM_VALIDATION_EVENT, showValidation);
 
     return () => {
       window.cancelAnimationFrame(frameId);
@@ -81,54 +113,76 @@ export default function JrSubmitReadiness() {
       form.removeEventListener("invalid", scheduleUpdate, true);
       window.removeEventListener("jr-work-type-changed", scheduleUpdate);
       window.removeEventListener("jr-requester-selected", scheduleUpdate);
+      window.removeEventListener(JR_FORM_VALIDATION_EVENT, showValidation);
     };
-  }, []);
+  }, [updateInvalidAnchors]);
 
   const isReady = missingFields.length === 0;
 
   return (
     <section
       ref={wrapperRef}
-      className={`rounded-xl border px-4 py-3 text-sm shadow-sm ${
-        isReady
-          ? "border-green-200 bg-green-50 text-green-800"
-          : "border-amber-200 bg-amber-50 text-amber-900"
-      }`}
+      className="sticky top-3 z-30 rounded-xl bg-[#181b22] p-2.5 text-white shadow-xl"
       aria-live="polite"
     >
-      <div className="flex items-start gap-3">
-        <div
-          className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${
-            isReady ? "bg-green-100 text-green-700" : "bg-amber-100 text-amber-700"
-          }`}
-        >
-          {isReady ? <CheckCircle2 size={18} /> : <AlertCircle size={18} />}
+      <div className="flex flex-col gap-2 xl:flex-row xl:items-center">
+        <div className="flex min-w-52 items-center gap-2 px-2">
+          <div
+            className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-md ${
+              isReady ? "bg-green-600 text-white" : "bg-amber-400 text-slate-950"
+            }`}
+          >
+            {isReady ? <Check size={17} /> : <CircleAlert size={17} />}
+          </div>
+          <div>
+            <div className="text-xs font-bold">{statusText}</div>
+            <div className="text-[11px] text-slate-300">เลือกหัวข้อเพื่อเลื่อนไปยังส่วนที่ต้องการ</div>
+          </div>
         </div>
-        <div className="min-w-0 flex-1">
-          <div className="font-bold">{statusText}</div>
-          {isReady ? (
-            <p className="mt-1 text-xs font-semibold text-green-700">
-              ตรวจสอบข้อมูลอีกครั้ง แล้วกด Submit เพื่อส่งเมลหาผู้อนุมัติ
-            </p>
-          ) : (
-            <div className="mt-2 flex flex-wrap gap-2">
-              {missingFields.map((field) => (
+
+        <div className="grid min-w-0 flex-1 grid-cols-2 gap-1.5 sm:grid-cols-4">
+          {sections.map((section) => {
+            const count = missingFields.filter((field) => section.fields.includes(field.name)).length;
+            const complete = !section.optional && count === 0;
+
+            return (
+              <button
+                key={section.id}
+                type="button"
+                onClick={() => scrollToSection(section.id)}
+                className="flex min-h-10 items-center gap-2 rounded-md bg-white/[0.07] px-2.5 text-left transition-colors hover:bg-white/[0.12] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-300 motion-reduce:transition-none"
+              >
                 <span
-                  key={field}
-                  className="rounded-full border border-amber-200 bg-white px-2.5 py-1 text-xs font-bold text-amber-900"
+                  className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md ${
+                    complete
+                      ? "bg-green-600 text-white"
+                      : section.optional
+                        ? "bg-slate-700 text-slate-200"
+                        : "bg-amber-400 text-slate-950"
+                  }`}
                 >
-                  {field}
+                  {section.optional ? (
+                    <Paperclip size={13} />
+                  ) : complete ? (
+                    <Check size={13} />
+                  ) : (
+                    <span className="text-[11px] font-black">{count}</span>
+                  )}
                 </span>
-              ))}
-            </div>
-          )}
+                <span className="min-w-0 flex-1 truncate text-[11px] font-semibold">
+                  {section.label}
+                </span>
+                <ChevronRight size={13} className="shrink-0 text-slate-400" />
+              </button>
+            );
+          })}
         </div>
       </div>
     </section>
   );
 }
 
-function getValue(formData: FormData, name: string) {
-  const value = formData.get(name);
-  return typeof value === "string" ? value.trim() : "";
+function scrollToSection(id: string) {
+  const section = document.getElementById(id);
+  section?.scrollIntoView({ behavior: "smooth", block: "start" });
 }

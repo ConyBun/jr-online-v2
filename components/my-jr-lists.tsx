@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   CheckCircle2,
   ChevronDown,
@@ -11,10 +11,13 @@ import {
   Edit3,
   Eye,
   FileText,
+  RotateCcw,
   Search,
   Send,
   SlidersHorizontal,
   Trash2,
+  X,
+  XCircle,
 } from "lucide-react";
 import LookupPagination from "@/components/lookup-pagination";
 import SubmitConfirmButton from "@/components/submit-confirm-button";
@@ -69,7 +72,6 @@ export default function MyJrLists({
   const [submittedOpen, setSubmittedOpen] = useState(submitted.length > 0);
   const [draftPage, setDraftPage] = useState(1);
   const [submittedPage, setSubmittedPage] = useState(1);
-  const monthInputRef = useRef<HTMLInputElement>(null);
   const normalizedKeyword = normalizeSearch(keyword);
 
   const filteredDrafts = useMemo(
@@ -141,63 +143,38 @@ export default function MyJrLists({
     router.push(`/my-jr?${params.toString()}`);
   };
 
-  const openMonthPicker = () => {
-    const input = monthInputRef.current;
-
-    if (!input) return;
-
-    input.focus();
-
-    try {
-      input.showPicker?.();
-    } catch {
-      // Browsers only allow showPicker from a direct click/tap gesture.
-    }
-  };
-
   return (
-    <section className="space-y-6">
-      <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-        <div className="mb-3 flex items-center gap-2 text-xs font-bold uppercase tracking-[0.18em] text-[#7f1d1d]">
-          <SlidersHorizontal size={16} />
-          ตัวกรองเอกสาร
+    <section className="space-y-5">
+      <div className="rounded-xl bg-white p-4 shadow-sm sm:p-5">
+        <div className="mb-4 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2 font-bold text-[#111827]">
+            <span className="flex h-8 w-8 items-center justify-center rounded-md bg-slate-100 text-[#7f1d1d]">
+              <SlidersHorizontal size={16} aria-hidden="true" />
+            </span>
+            ค้นหาและกรองเอกสาร
+          </div>
+          <span className="hidden text-xs font-semibold text-slate-500 sm:block">
+            พบ {filteredDrafts.length + filteredSubmitted.length} รายการ
+          </span>
         </div>
-        <div className="grid gap-4 md:grid-cols-[220px_auto_1fr]">
+        <div className="grid items-end gap-3 lg:grid-cols-[200px_auto_minmax(280px,1fr)]">
           <label className="block">
             <span className="mb-1 block text-xs font-semibold text-slate-500">
               เดือน
             </span>
-            <div
-              role="button"
-              tabIndex={0}
-              onClick={openMonthPicker}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" || event.key === " ") {
-                  event.preventDefault();
-                  openMonthPicker();
-                }
-              }}
-              className="h-10 w-full cursor-pointer rounded-md border border-slate-300 bg-white px-3 focus-within:border-[#7f1d1d] focus:outline-none"
-            >
-              <input
-                ref={monthInputRef}
-                type="month"
-                value={month}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  openMonthPicker();
-                }}
-                onChange={(event) => updateMonth(event.target.value)}
-                className="h-full w-full cursor-pointer border-0 bg-transparent text-sm font-semibold text-[#111827] outline-none"
-              />
-            </div>
+            <input
+              type="month"
+              value={month}
+              onChange={(event) => updateMonth(event.target.value)}
+              className="h-11 w-full cursor-pointer rounded-md border border-slate-300 bg-white px-3 text-sm font-semibold text-[#111827] outline-none transition-colors focus:border-[#7f1d1d] focus:ring-1 focus:ring-[#7f1d1d]"
+            />
           </label>
 
           <button
             type="button"
             onClick={toggleAllMonths}
             className={[
-              "mt-5 h-10 rounded-md border px-4 text-sm font-bold transition",
+              "h-11 rounded-md border px-4 text-sm font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7f1d1d] focus-visible:ring-offset-2",
               showAllMonths
                 ? "border-[#7f1d1d] bg-[#7f1d1d] text-white hover:bg-[#991b1b]"
                 : "border-slate-300 bg-white text-slate-700 hover:bg-slate-100",
@@ -208,18 +185,26 @@ export default function MyJrLists({
 
           <label className="block">
             <span className="mb-1 block text-xs font-semibold text-slate-500">
-              Search
+              ค้นหา
             </span>
-            <div className="flex h-10">
+            <div className="relative flex h-11">
+              <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={17} aria-hidden="true" />
               <input
                 value={keyword}
                 onChange={(event) => updateKeyword(event.target.value)}
                 placeholder="ค้นหา JR No., รายการ, ผู้แจ้ง, สถานะ หรืออื่นๆ..."
-                className="min-w-0 flex-1 rounded-l-md border border-r-0 border-slate-300 bg-white px-3 text-sm font-semibold text-[#111827] outline-none focus:border-[#7f1d1d]"
+                className="min-w-0 flex-1 rounded-md border border-slate-300 bg-white py-2 pl-10 pr-10 text-sm font-semibold text-[#111827] outline-none transition-colors placeholder:font-normal placeholder:text-slate-500 focus:border-[#7f1d1d] focus:ring-1 focus:ring-[#7f1d1d]"
               />
-              <div className="flex w-12 items-center justify-center rounded-r-md bg-[#7f1d1d] text-white">
-                <Search size={18} />
-              </div>
+              {keyword ? (
+                <button
+                  type="button"
+                  onClick={() => updateKeyword("")}
+                  aria-label="ล้างคำค้นหา"
+                  className="absolute right-1.5 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md text-slate-500 transition-colors hover:bg-slate-100 hover:text-[#111827] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7f1d1d]"
+                >
+                  <X size={16} aria-hidden="true" />
+                </button>
+              ) : null}
             </div>
           </label>
         </div>
@@ -248,7 +233,11 @@ export default function MyJrLists({
             />
           </>
         ) : (
-          <EmptyState text="ยังไม่มี Draft ที่ตรงกับคำค้นหา" />
+          <EmptyState
+            text="ไม่พบ Draft ที่ตรงกับคำค้นหา"
+            actionLabel="ล้างคำค้นหา"
+            onAction={() => updateKeyword("")}
+          />
         )}
       </CollapsibleSection>
       ) : null}
@@ -273,13 +262,22 @@ export default function MyJrLists({
             />
           </>
         ) : (
-          <EmptyState text="ยังไม่มี JR ที่ตรงกับคำค้นหา" />
+          <EmptyState
+            text="ไม่พบ JR ที่ตรงกับคำค้นหา"
+            actionLabel="ล้างคำค้นหา"
+            onAction={() => updateKeyword("")}
+          />
         )}
       </CollapsibleSection>
       ) : null}
 
       {drafts.length === 0 && submitted.length === 0 ? (
-        <EmptyState text="ยังไม่มีรายการในเดือนที่เลือก" />
+        <EmptyState
+          text="ยังไม่มีรายการในเดือนที่เลือก"
+          actionLabel={showAllMonths ? "สร้างเอกสาร JR ใหม่" : "ดูเอกสารทุกเดือน"}
+          actionHref={showAllMonths ? "/create-jr" : undefined}
+          onAction={showAllMonths ? undefined : toggleAllMonths}
+        />
       ) : null}
     </section>
   );
@@ -303,25 +301,30 @@ function CollapsibleSection({
   children: React.ReactNode;
 }) {
   return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+    <div className="rounded-xl bg-white p-4 shadow-sm sm:p-5">
       <div className="mb-4 flex items-center justify-between gap-3">
-        <div>
-          <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-[0.18em] text-[#7f1d1d]">
+        <div className="flex min-w-0 items-center gap-3">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-red-50 text-[#7f1d1d]">
             {icon}
-            {eyebrow}
-            <span className="rounded-full bg-red-50 px-2 py-0.5 text-[11px] tracking-normal text-[#7f1d1d]">
-              {count}
-            </span>
+          </span>
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 text-xs font-bold text-[#7f1d1d]">
+              {eyebrow}
+              <span className="rounded-full bg-red-50 px-2 py-0.5 text-[11px] tabular-nums text-[#7f1d1d]">
+                {count}
+              </span>
+            </div>
+            <h2 className="mt-0.5 text-base font-bold text-[#111827] sm:text-lg">{title}</h2>
           </div>
-          <h2 className="mt-1 text-xl font-bold text-[#111827]">{title}</h2>
         </div>
         <button
           type="button"
           onClick={onToggle}
-          className="flex h-9 items-center gap-2 rounded-md border border-slate-300 bg-white px-3 text-xs font-bold text-[#111827] hover:bg-slate-100"
+          aria-expanded={open}
+          className="flex h-9 shrink-0 items-center gap-2 rounded-md border border-slate-300 bg-white px-3 text-xs font-bold text-[#111827] transition-colors hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7f1d1d] focus-visible:ring-offset-2"
         >
           {open ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
-          {open ? "Hide" : "Show"}
+          {open ? "ซ่อน" : "แสดง"}
         </button>
       </div>
 
@@ -338,197 +341,362 @@ function DraftTable({
   fallbackUserName: string;
 }) {
   return (
-    <div className="overflow-hidden rounded-xl border border-slate-200">
-      <div className="grid grid-cols-[1.2fr_1fr_150px_380px] bg-[#181b22] px-4 py-3 text-xs font-bold text-white">
-        <div>รายการ</div>
-        <div>ผู้แจ้ง / หน่วยงาน</div>
-        <div>อัปเดตล่าสุด</div>
-        <div className="text-center">จัดการ</div>
-      </div>
-      {drafts.map((draft) => {
-        const isRevise = draft.status === "REVISE";
-        const canSubmit = draft.missingFields.length === 0;
-        const submitTitle = canSubmit
-          ? "Submit JR"
-          : `กรอกข้อมูลไม่ครบ: ${draft.missingFields.join(", ")}`;
+    <>
+      <div className="divide-y divide-slate-200 border-y border-slate-200 md:hidden">
+        {drafts.map((draft) => {
+          const isRevise = draft.status === "REVISE";
+          const canSubmit = draft.missingFields.length === 0;
 
-        return (
-          <article
-            key={draft.id}
-            className="grid grid-cols-[1.2fr_1fr_150px_380px] items-center border-t border-slate-200 px-4 py-3 text-sm"
-          >
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <div className="font-bold text-[#111827]">
-                  {isRevise ? draft.jrNo || "Revise JR" : "Draft JR"}
+          return (
+            <article key={draft.id} className="py-4">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="font-bold text-[#111827]">
+                    {isRevise ? draft.jrNo || "JR ที่ต้องแก้ไข" : "Draft JR"}
+                  </div>
+                  <div className="mt-1 line-clamp-2 text-sm font-semibold text-slate-700">
+                    {draft.workType || "ยังไม่เลือกประเภทงาน"}
+                  </div>
                 </div>
-                <span
-                  className={[
-                    "inline-flex rounded-full px-2 py-0.5 text-[11px] font-bold",
-                    isRevise ? getStatusClass(draft.statusColor) : "bg-slate-200 text-slate-800",
-                  ].join(" ")}
-                >
-                  {isRevise ? draft.statusName : "Draft"}
-                </span>
+                <StatusBadge
+                  status={draft.status}
+                  statusName={isRevise ? draft.statusName : "Draft"}
+                  statusColor={isRevise ? draft.statusColor : "slate"}
+                />
               </div>
-              <div className="mt-1 truncate text-slate-500">
-                {draft.workType || "ยังไม่เลือกประเภทงาน"} /{" "}
-                {draft.machineCode || "ยังไม่ระบุเครื่องจักร"}
-              </div>
+
+              <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
+                <div>
+                  <dt className="text-slate-500">เครื่องจักร</dt>
+                  <dd className="mt-0.5 truncate font-semibold text-slate-700">
+                    {draft.machineCode || "-"}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-slate-500">อัปเดตล่าสุด</dt>
+                  <dd className="mt-0.5 font-semibold text-slate-700">{draft.updatedAt}</dd>
+                </div>
+                <div className="col-span-2">
+                  <dt className="text-slate-500">ผู้แจ้ง / หน่วยงาน</dt>
+                  <dd className="mt-0.5 truncate font-semibold text-slate-700">
+                    {draft.requesterName || fallbackUserName}
+                    {draft.requesterDepartment ? ` · ${draft.requesterDepartment}` : ""}
+                  </dd>
+                </div>
+              </dl>
+
               {!canSubmit && !isRevise ? (
-                <div className="mt-1 text-xs font-semibold text-[#7f1d1d]">
-                  กรอกข้อมูลเพิ่มก่อน Submit: {draft.missingFields.slice(0, 3).join(", ")}
-                  {draft.missingFields.length > 3 ? "..." : ""}
+                <div className="mt-3 rounded-md bg-red-50 px-3 py-2 text-xs font-semibold text-[#7f1d1d]">
+                  ต้องกรอกเพิ่ม: {draft.missingFields.slice(0, 3).join(", ")}
+                  {draft.missingFields.length > 3 ? ` และอีก ${draft.missingFields.length - 3} รายการ` : ""}
                 </div>
               ) : null}
-            </div>
-            <div className="min-w-0">
-              <div className="truncate font-semibold">
-                {draft.requesterName || fallbackUserName}
+
+              <DraftActions draft={draft} canSubmit={canSubmit} className="mt-4 grid grid-cols-2 gap-2" />
+            </article>
+          );
+        })}
+      </div>
+
+      <div className="hidden overflow-x-auto rounded-xl border border-slate-200 md:block">
+        <div className="grid min-w-[1020px] grid-cols-[1.2fr_1fr_150px_420px] bg-[#181b22] px-4 py-3 text-xs font-bold text-white">
+          <div>รายการ</div>
+          <div>ผู้แจ้ง / หน่วยงาน</div>
+          <div>อัปเดตล่าสุด</div>
+          <div className="text-center">จัดการ</div>
+        </div>
+        {drafts.map((draft) => {
+          const isRevise = draft.status === "REVISE";
+          const canSubmit = draft.missingFields.length === 0;
+
+          return (
+            <article
+              key={draft.id}
+              className="grid min-w-[1020px] grid-cols-[1.2fr_1fr_150px_420px] items-center border-t border-slate-200 px-4 py-3 text-sm transition-colors hover:bg-slate-50"
+            >
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <div className="font-bold text-[#111827]">
+                    {isRevise ? draft.jrNo || "JR ที่ต้องแก้ไข" : "Draft JR"}
+                  </div>
+                  <StatusBadge
+                    status={draft.status}
+                    statusName={isRevise ? draft.statusName : "Draft"}
+                    statusColor={isRevise ? draft.statusColor : "slate"}
+                  />
+                </div>
+                <div className="mt-1 truncate text-slate-500">
+                  {draft.workType || "ยังไม่เลือกประเภทงาน"} / {draft.machineCode || "ยังไม่ระบุเครื่องจักร"}
+                </div>
+                {!canSubmit && !isRevise ? (
+                  <div className="mt-1 text-xs font-semibold text-[#7f1d1d]">
+                    ต้องกรอกเพิ่ม: {draft.missingFields.slice(0, 3).join(", ")}
+                    {draft.missingFields.length > 3 ? "..." : ""}
+                  </div>
+                ) : null}
               </div>
-              <div className="truncate text-xs text-slate-500">
-                {draft.requesterDepartment || "-"}
+              <div className="min-w-0">
+                <div className="truncate font-semibold">{draft.requesterName || fallbackUserName}</div>
+                <div className="truncate text-xs text-slate-500">{draft.requesterDepartment || "-"}</div>
               </div>
-            </div>
-            <div className="text-xs text-slate-500">{draft.updatedAt}</div>
-            <div className="flex justify-end gap-2">
-              <Link
-                href={
-                  isRevise
-                    ? `/preview-jr?jrId=${encodeURIComponent(draft.id)}`
-                    : `/preview-jr?draftId=${encodeURIComponent(draft.id)}`
-                }
-                className="flex h-9 items-center gap-1 rounded-md border border-slate-300 bg-white px-3 text-xs font-bold text-[#111827] hover:bg-slate-100"
-              >
-                <Eye size={14} />
-                Preview
-              </Link>
-              <Link
-                href={
-                  isRevise
-                    ? `/create-jr?jrId=${encodeURIComponent(draft.id)}`
-                    : `/create-jr?draftId=${encodeURIComponent(draft.id)}`
-                }
-                className="flex h-9 items-center gap-1 rounded-md border border-slate-300 bg-white px-3 text-xs font-bold text-[#111827] hover:bg-slate-100"
-              >
-                <Edit3 size={14} />
-                Edit
-              </Link>
-              <form action="/api/jr-drafts/delete" method="post" className={isRevise ? "hidden" : ""}>
-                <input type="hidden" name="draftId" value={draft.id} />
-                <button className="flex h-9 items-center gap-1 rounded-md bg-[#3f3f46] px-3 text-xs font-bold text-white hover:bg-[#27272a]">
-                  <Trash2 size={14} />
-                  Delete
-                </button>
-              </form>
-              <form action="/api/jr-requests" method="post" className={isRevise ? "hidden" : ""}>
-                <input type="hidden" name="draftId" value={draft.id} />
-                <span title={submitTitle}>
-                  <SubmitConfirmButton
-                    title="ยืนยันการ Submit"
-                    message="ต้องการ Submit JR และส่งเมลไปหาผู้อนุมัติเลยหรือไม่?"
-                    confirmLabel="Submit"
-                    disabled={!canSubmit}
-                    icon={<Send size={14} />}
-                    className="flex h-9 items-center gap-1 rounded-md bg-[#7f1d1d] px-3 text-xs font-bold text-white hover:bg-[#991b1b] disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-500"
-                  >
-                    Submit
-                  </SubmitConfirmButton>
-                </span>
-              </form>
-            </div>
-          </article>
-        );
-      })}
-    </div>
+              <div className="text-xs text-slate-500">{draft.updatedAt}</div>
+              <DraftActions draft={draft} canSubmit={canSubmit} className="flex justify-end gap-2" />
+            </article>
+          );
+        })}
+      </div>
+    </>
   );
 }
 
 function SubmittedTable({ submitted }: { submitted: MyJrSubmittedItem[] }) {
   return (
-    <div className="overflow-hidden rounded-xl border border-slate-200">
-      <div className="grid grid-cols-[170px_1fr_150px_150px_170px_130px_120px] bg-[#181b22] px-4 py-3 text-xs font-bold text-white">
-        <div>JR No.</div>
-        <div>รายการ</div>
-        <div>อัปเดตล่าสุด</div>
-        <div>ผู้แจ้ง</div>
-        <div>เกี่ยวข้องในฐานะ</div>
-        <div className="text-center">Status</div>
-        <div className="text-center">จัดการ</div>
-      </div>
-      {submitted.map((jr) => (
-        <article
-          key={jr.id}
-          className="grid grid-cols-[170px_1fr_150px_150px_170px_130px_120px] items-center border-t border-slate-200 px-4 py-3 text-sm"
-        >
-          <div className="font-bold text-[#111827]">{jr.jrNo}</div>
-          <div className="min-w-0">
-            <div className="truncate font-semibold">{jr.workType || "-"}</div>
-            <div className="truncate text-xs text-slate-500">
-              เครื่องจักร: {jr.machineCode || "-"}
+    <>
+      <div className="divide-y divide-slate-200 border-y border-slate-200 md:hidden">
+        {submitted.map((jr) => (
+          <article key={jr.id} className="py-4">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <div className="font-bold text-[#111827]">{jr.jrNo}</div>
+                <div className="mt-1 line-clamp-2 text-sm font-semibold text-slate-700">
+                  {jr.workType || "ไม่ระบุรายการ"}
+                </div>
+              </div>
+              <StatusBadge status={jr.status} statusName={jr.statusName} statusColor={jr.statusColor} />
             </div>
-          </div>
-          <div className="text-xs text-slate-500">{jr.createdAt}</div>
-          <div className="truncate text-xs text-slate-600">
-            {jr.requesterName || "-"}
-          </div>
-          <div className="flex flex-wrap gap-1.5">
+
+            <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
+              <div>
+                <dt className="text-slate-500">เครื่องจักร</dt>
+                <dd className="mt-0.5 truncate font-semibold text-slate-700">{jr.machineCode || "-"}</dd>
+              </div>
+              <div>
+                <dt className="text-slate-500">อัปเดตล่าสุด</dt>
+                <dd className="mt-0.5 font-semibold text-slate-700">{jr.createdAt}</dd>
+              </div>
+              <div className="col-span-2">
+                <dt className="text-slate-500">ผู้แจ้ง</dt>
+                <dd className="mt-0.5 truncate font-semibold text-slate-700">{jr.requesterName || "-"}</dd>
+              </div>
+            </dl>
+
             {jr.relationLabels.length > 0 ? (
-              jr.relationLabels.map((label) => (
-                <span
-                  key={label}
-                  className="rounded-full border border-red-100 bg-red-50 px-2 py-0.5 text-[11px] font-bold text-[#7f1d1d]"
-                >
-                  {label}
-                </span>
-              ))
-            ) : (
-              <span className="text-xs text-slate-400">-</span>
-            )}
-          </div>
-          <div className="text-center">
-            <span
-              className={[
-                "inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-bold",
-                getStatusClass(jr.statusColor),
-              ].join(" ")}
-            >
-              <CheckCircle2 size={13} />
-              {jr.statusName}
-            </span>
-          </div>
-          <div className="flex justify-center gap-2">
-            <Link
-              href={`/preview-jr?jrId=${encodeURIComponent(jr.id)}`}
-              className="flex h-9 items-center gap-1 rounded-md border border-slate-300 bg-white px-3 text-xs font-bold text-[#111827] hover:bg-slate-100"
-            >
-              <Eye size={14} />
-              View
-            </Link>
-            {jr.status === "REVISE" ? (
-              <Link
-                href={`/create-jr?jrId=${encodeURIComponent(jr.id)}`}
-                className="flex h-9 items-center gap-1 rounded-md bg-[#7f1d1d] px-3 text-xs font-bold text-white hover:bg-[#991b1b]"
-              >
-                <Edit3 size={14} />
-                Edit
-              </Link>
+              <div className="mt-3 flex flex-wrap gap-1.5">
+                {jr.relationLabels.map((label) => (
+                  <span key={label} className="rounded-full bg-red-50 px-2 py-0.5 text-[11px] font-bold text-[#7f1d1d]">
+                    {label}
+                  </span>
+                ))}
+              </div>
             ) : null}
-          </div>
-        </article>
-      ))}
+
+            <SubmittedActions jr={jr} className="mt-4 flex gap-2" />
+          </article>
+        ))}
+      </div>
+
+      <div className="hidden overflow-x-auto rounded-xl border border-slate-200 md:block">
+        <div className="grid min-w-[1120px] grid-cols-[170px_1fr_150px_150px_170px_130px_120px] bg-[#181b22] px-4 py-3 text-xs font-bold text-white">
+          <div>JR No.</div>
+          <div>รายการ</div>
+          <div>อัปเดตล่าสุด</div>
+          <div>ผู้แจ้ง</div>
+          <div>เกี่ยวข้องในฐานะ</div>
+          <div className="text-center">สถานะ</div>
+          <div className="text-center">จัดการ</div>
+        </div>
+        {submitted.map((jr) => (
+          <article
+            key={jr.id}
+            className="grid min-w-[1120px] grid-cols-[170px_1fr_150px_150px_170px_130px_120px] items-center border-t border-slate-200 px-4 py-3 text-sm transition-colors hover:bg-slate-50"
+          >
+            <div className="font-bold text-[#111827]">{jr.jrNo}</div>
+            <div className="min-w-0">
+              <div className="truncate font-semibold">{jr.workType || "-"}</div>
+              <div className="truncate text-xs text-slate-500">เครื่องจักร: {jr.machineCode || "-"}</div>
+            </div>
+            <div className="text-xs text-slate-500">{jr.createdAt}</div>
+            <div className="truncate text-xs text-slate-600">{jr.requesterName || "-"}</div>
+            <div className="flex flex-wrap gap-1.5">
+              {jr.relationLabels.length > 0 ? (
+                jr.relationLabels.map((label) => (
+                  <span key={label} className="rounded-full bg-red-50 px-2 py-0.5 text-[11px] font-bold text-[#7f1d1d]">
+                    {label}
+                  </span>
+                ))
+              ) : (
+                <span className="text-xs text-slate-400">-</span>
+              )}
+            </div>
+            <div className="text-center">
+              <StatusBadge status={jr.status} statusName={jr.statusName} statusColor={jr.statusColor} />
+            </div>
+            <SubmittedActions jr={jr} className="flex justify-center gap-2" />
+          </article>
+        ))}
+      </div>
+    </>
+  );
+}
+
+function DraftActions({
+  draft,
+  canSubmit,
+  className,
+}: {
+  draft: MyJrDraftItem;
+  canSubmit: boolean;
+  className: string;
+}) {
+  const isRevise = draft.status === "REVISE";
+  const submitTitle = canSubmit ? "ส่ง JR เพื่ออนุมัติ" : `กรอกข้อมูลไม่ครบ: ${draft.missingFields.join(", ")}`;
+  const previewHref = isRevise
+    ? `/preview-jr?jrId=${encodeURIComponent(draft.id)}`
+    : `/preview-jr?draftId=${encodeURIComponent(draft.id)}`;
+  const editHref = isRevise
+    ? `/create-jr?jrId=${encodeURIComponent(draft.id)}`
+    : `/create-jr?draftId=${encodeURIComponent(draft.id)}`;
+
+  return (
+    <div className={className}>
+      <Link href={previewHref} className={secondaryActionClass}>
+        <Eye size={15} aria-hidden="true" />
+        ดูเอกสาร
+      </Link>
+      <Link href={editHref} className={secondaryActionClass}>
+        <Edit3 size={15} aria-hidden="true" />
+        แก้ไข
+      </Link>
+      {!isRevise ? (
+        <form action="/api/jr-drafts/delete" method="post">
+          <input type="hidden" name="draftId" value={draft.id} />
+          <SubmitConfirmButton
+            title="ยืนยันการลบ Draft"
+            message="เมื่อลบแล้วจะไม่สามารถกู้คืน Draft นี้ได้ ต้องการลบต่อหรือไม่?"
+            confirmLabel="ลบ Draft"
+            cancelLabel="ยกเลิก"
+            icon={<Trash2 size={15} aria-hidden="true" />}
+            className={`${dangerActionClass} w-full`}
+          >
+            ลบ Draft
+          </SubmitConfirmButton>
+        </form>
+      ) : null}
+      {!isRevise ? (
+        <form action="/api/jr-requests" method="post">
+          <input type="hidden" name="draftId" value={draft.id} />
+          <span title={submitTitle} className="block h-full">
+            <SubmitConfirmButton
+              title="ยืนยันการส่ง JR"
+              message="ต้องการส่ง JR และแจ้งผู้อนุมัติทางอีเมลใช่หรือไม่?"
+              confirmLabel="ส่ง JR"
+              cancelLabel="ยกเลิก"
+              disabled={!canSubmit}
+              buttonTitle={submitTitle}
+              icon={<Send size={15} aria-hidden="true" />}
+              className={`${primaryActionClass} w-full`}
+            >
+              ส่งอนุมัติ
+            </SubmitConfirmButton>
+          </span>
+        </form>
+      ) : null}
     </div>
   );
 }
 
-function EmptyState({ text }: { text: string }) {
+function SubmittedActions({ jr, className }: { jr: MyJrSubmittedItem; className: string }) {
+  return (
+    <div className={className}>
+      <Link href={`/preview-jr?jrId=${encodeURIComponent(jr.id)}`} className={secondaryActionClass}>
+        <Eye size={15} aria-hidden="true" />
+        ดูเอกสาร
+      </Link>
+      {jr.status === "REVISE" ? (
+        <Link href={`/create-jr?jrId=${encodeURIComponent(jr.id)}`} className={primaryActionClass}>
+          <Edit3 size={15} aria-hidden="true" />
+          แก้ไข
+        </Link>
+      ) : null}
+    </div>
+  );
+}
+
+function StatusBadge({
+  status,
+  statusName,
+  statusColor,
+}: {
+  status: string;
+  statusName: string;
+  statusColor: string | null;
+}) {
+  return (
+    <span
+      className={[
+        "inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-xs font-bold",
+        getStatusClass(statusColor),
+      ].join(" ")}
+    >
+      <StatusIcon status={status} />
+      {statusName}
+    </span>
+  );
+}
+
+function StatusIcon({ status }: { status: string }) {
+  const normalized = status.toUpperCase();
+
+  if (normalized.includes("REJECT") || normalized.includes("CANCEL")) {
+    return <XCircle size={13} aria-hidden="true" />;
+  }
+
+  if (normalized.includes("REVISE") || normalized.includes("RECALL")) {
+    return <RotateCcw size={13} aria-hidden="true" />;
+  }
+
+  if (["APPROVED", "ACCEPTED", "CLOSED"].includes(normalized)) {
+    return <CheckCircle2 size={13} aria-hidden="true" />;
+  }
+
+  return <Clock3 size={13} aria-hidden="true" />;
+}
+
+function EmptyState({
+  text,
+  actionLabel,
+  actionHref,
+  onAction,
+}: {
+  text: string;
+  actionLabel?: string;
+  actionHref?: string;
+  onAction?: () => void;
+}) {
   return (
     <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 px-4 py-8 text-center">
       <FileText className="mx-auto mb-3 text-slate-400" size={34} />
       <div className="font-semibold text-[#111827]">{text}</div>
+      {actionLabel && actionHref ? (
+        <Link href={actionHref} className="mt-4 inline-flex h-11 items-center rounded-md bg-[#7f1d1d] px-4 text-sm font-bold text-white hover:bg-[#991b1b] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7f1d1d] focus-visible:ring-offset-2">
+          {actionLabel}
+        </Link>
+      ) : null}
+      {actionLabel && onAction ? (
+        <button type="button" onClick={onAction} className="mt-4 h-11 rounded-md border border-slate-300 bg-white px-4 text-sm font-bold text-[#111827] hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7f1d1d] focus-visible:ring-offset-2">
+          {actionLabel}
+        </button>
+      ) : null}
     </div>
   );
 }
+
+const secondaryActionClass =
+  "flex h-11 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-slate-300 bg-white px-3 text-xs font-bold text-[#111827] transition-colors hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7f1d1d] focus-visible:ring-offset-2";
+const primaryActionClass =
+  "flex h-11 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md bg-[#7f1d1d] px-3 text-xs font-bold text-white transition-colors hover:bg-[#991b1b] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7f1d1d] focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-600";
+const dangerActionClass =
+  "flex h-11 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md bg-red-700 px-3 text-xs font-bold text-white transition-colors hover:bg-red-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-700 focus-visible:ring-offset-2";
 
 function paginate<T>(items: T[], requestedPage: number) {
   const totalPages = Math.max(1, Math.ceil(items.length / PAGE_SIZE));
