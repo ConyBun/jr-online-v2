@@ -9,7 +9,6 @@ The system is used to create, approve, assign, and track maintenance and enginee
 ## Features
 
 * LDAP Login
-* Local Admin Login (Development)
 * Draft Management
 * JR Submission Workflow
 * Sequential Approval Workflow

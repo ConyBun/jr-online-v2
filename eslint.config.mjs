@@ -14,6 +14,9 @@ const eslintConfig = defineConfig([
     "next-env.d.ts",
     "app/generated/prisma/**",
     "generated/prisma/**",
+    ".agents/**",
+    ".impeccable/**",
+    "release/**",
   ]),
 ]);
 

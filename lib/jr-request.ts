@@ -2,7 +2,10 @@ import { formatJrNo, getBangkokDateKey } from "@/lib/jr-number";
 import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/db";
 import { getAuditUserId, type SessionUser } from "@/lib/session";
-import { moveTempAttachmentToJr } from "@/lib/attachments";
+import {
+  moveTempAttachmentToJr,
+  validateTempAttachmentSet,
+} from "@/lib/attachments";
 import { isAdminUser } from "@/lib/roles";
 import { ensureJrReferenceColumns } from "@/lib/jr-reference-columns";
 import {
@@ -112,6 +115,9 @@ export async function createJrRequest(input: JrRequestInput, user: SessionUser) 
   if (missingFields.length > 0) {
     throw new JrRequestValidationError(missingFields);
   }
+
+  const tempAttachmentIds = parseTempAttachmentIds(input.attachmentTempIds);
+  await validateRequestAttachments(tempAttachmentIds, user.id);
 
   const dateKey = getBangkokDateKey();
   const jrNoPrefix = user.plantCode ? `${user.plantCode.trim().toUpperCase()}-` : "";
@@ -246,10 +252,8 @@ export async function createJrRequest(input: JrRequestInput, user: SessionUser) 
         `;
       }
 
-      const tempAttachmentIds = parseTempAttachmentIds(input.attachmentTempIds);
-
       for (const tempId of tempAttachmentIds) {
-        const attachment = await moveTempAttachmentToJr(tempId, jrNo);
+        const attachment = await moveTempAttachmentToJr(tempId, jrNo, user.id);
 
         await tx.$executeRaw`
           INSERT INTO dbo.jr_attach (
@@ -329,6 +333,16 @@ export async function submitDraftJrRequest(
   if (!/^\d+$/.test(draftId)) {
     return await createJrRequest(input, user);
   }
+
+  const tempAttachmentIds = parseTempAttachmentIds(input.attachmentTempIds);
+  const existingDraftTempIds = isAdmin
+    ? await getDraftTempAttachmentIds(draftId)
+    : [];
+  await validateRequestAttachments(
+    tempAttachmentIds,
+    user.id,
+    existingDraftTempIds,
+  );
 
   await ensureJrRequestColumns();
 
@@ -430,10 +444,12 @@ export async function submitDraftJrRequest(
       `;
     }
 
-    const tempAttachmentIds = parseTempAttachmentIds(input.attachmentTempIds);
-
     for (const tempId of tempAttachmentIds) {
-      const attachment = await moveTempAttachmentToJr(tempId, jrNo);
+      const attachment = await moveTempAttachmentToJr(
+        tempId,
+        jrNo,
+        isAdmin ? undefined : user.id,
+      );
 
       await tx.$executeRaw`
         INSERT INTO dbo.jr_attach (
@@ -604,6 +620,9 @@ export async function resubmitRevisedJrRequest(
     throw new JrRequestValidationError(missingFields);
   }
 
+  const tempAttachmentIds = parseTempAttachmentIds(input.attachmentTempIds);
+  await validateRequestAttachments(tempAttachmentIds, user.id);
+
   return await prisma.$transaction(async (tx) => {
     const existingRows = await tx.$queryRaw<InsertedJrRow[]>`
       SELECT TOP (1)
@@ -703,10 +722,12 @@ export async function resubmitRevisedJrRequest(
       `;
     }
 
-    const tempAttachmentIds = parseTempAttachmentIds(input.attachmentTempIds);
-
     for (const tempId of tempAttachmentIds) {
-      const attachment = await moveTempAttachmentToJr(tempId, existing.jr_req_no);
+      const attachment = await moveTempAttachmentToJr(
+        tempId,
+        existing.jr_req_no,
+        user.id,
+      );
 
       await tx.$executeRaw`
         INSERT INTO dbo.jr_attach (
@@ -1015,6 +1036,78 @@ function parseTempAttachmentIds(value: string) {
     .split(",")
     .map((tempId) => tempId.trim())
     .filter(Boolean);
+}
+
+async function validateRequestAttachments(
+  tempIds: string[],
+  userId: string,
+  additionalAllowedTempIds: readonly string[] = [],
+) {
+  try {
+    await validateTempAttachmentSet(tempIds, userId, additionalAllowedTempIds);
+  } catch (error) {
+    const errorCode = error instanceof Error ? error.message : "";
+    const knownAttachmentErrors = new Set([
+      "ATTACHMENTS_TOO_LARGE",
+      "ATTACHMENT_FORBIDDEN",
+      "DUPLICATE_ATTACHMENTS",
+      "FILE_TYPE_MISMATCH",
+      "FILE_TYPE_NOT_ALLOWED",
+      "INVALID_ATTACHMENT_META",
+      "INVALID_ATTACHMENT_PATH",
+      "INVALID_FILE_SIGNATURE",
+      "INVALID_TEMP_ID",
+      "TEMP_FILE_NOT_FOUND",
+      "TOO_MANY_ATTACHMENTS",
+    ]);
+
+    if (knownAttachmentErrors.has(errorCode)) {
+      throw new JrRequestValidationError(["ไฟล์แนบไม่ถูกต้องหรือไม่มีสิทธิ์ใช้งาน"]);
+    }
+
+    throw error;
+  }
+}
+
+async function getDraftTempAttachmentIds(draftId: string) {
+  const rows = await prisma.$queryRaw<Array<{ jr_req_draft_data: string | null }>>`
+    SELECT TOP (1) jr_req_draft_data
+    FROM dbo.jr_req
+    WHERE CONVERT(varchar(30), jr_req_id) = ${draftId}
+      AND jr_req_status = ${JR_STATUS.DRAFT}
+  `;
+  const rawDraftData = rows[0]?.jr_req_draft_data;
+
+  if (!rawDraftData) {
+    throw new JrRequestValidationError(["Draft not found or forbidden"]);
+  }
+
+  try {
+    const draftData = JSON.parse(rawDraftData) as {
+      attachmentTempIds?: unknown;
+      attachmentMeta?: unknown;
+    };
+
+    if (typeof draftData.attachmentTempIds === "string") {
+      return parseTempAttachmentIds(draftData.attachmentTempIds);
+    }
+
+    if (typeof draftData.attachmentMeta === "string") {
+      const attachmentMeta = JSON.parse(draftData.attachmentMeta) as Array<{ tempId?: unknown }>;
+
+      if (Array.isArray(attachmentMeta)) {
+        return attachmentMeta
+          .map((attachment) =>
+            typeof attachment.tempId === "string" ? attachment.tempId.trim() : "",
+          )
+          .filter(Boolean);
+      }
+    }
+  } catch {
+    throw new JrRequestValidationError(["ข้อมูลไฟล์แนบใน Draft ไม่ถูกต้อง"]);
+  }
+
+  return [];
 }
 
 function getString(formData: FormData, name: string) {

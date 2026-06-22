@@ -4,6 +4,9 @@ import path from "path";
 
 export const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024;
 export const MAX_TOTAL_SIZE_BYTES = 50 * 1024 * 1024;
+export const MAX_ATTACHMENT_COUNT = 50;
+
+const TEMP_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 const UPLOAD_ROOT = path.join(process.cwd(), "uploads");
 const TEMP_ROOT = path.join(UPLOAD_ROOT, "tmp");
@@ -20,6 +23,10 @@ export type TempAttachmentMeta = {
 };
 
 export async function saveTempAttachment(file: File, uploadedBy: string) {
+  if (file.size <= 0) {
+    throw new Error("EMPTY_FILE");
+  }
+
   if (file.size > MAX_FILE_SIZE_BYTES) {
     throw new Error("FILE_TOO_LARGE");
   }
@@ -31,6 +38,7 @@ export async function saveTempAttachment(file: File, uploadedBy: string) {
   const storedName = `${tempId}-${originalName}`;
   const tempPath = path.join(TEMP_ROOT, storedName);
   const bytes = Buffer.from(await file.arrayBuffer());
+  const mimeType = detectAllowedFileType(originalName, file.type, bytes);
 
   await writeFile(tempPath, bytes);
 
@@ -38,7 +46,7 @@ export async function saveTempAttachment(file: File, uploadedBy: string) {
     tempId,
     originalName,
     storedName,
-    mimeType: file.type || getMimeFromName(originalName),
+    mimeType,
     fileSize: file.size,
     tempPath,
     uploadedBy,
@@ -60,8 +68,17 @@ export async function removeTempAttachment(tempId: string) {
   await unlink(getMetaPath(tempId)).catch(() => {});
 }
 
-export async function moveTempAttachmentToJr(tempId: string, jrNo: string) {
+export async function moveTempAttachmentToJr(
+  tempId: string,
+  jrNo: string,
+  expectedUploadedBy?: string,
+) {
   const meta = await readTempAttachment(tempId);
+
+  if (expectedUploadedBy && meta.uploadedBy !== expectedUploadedBy) {
+    throw new Error("ATTACHMENT_FORBIDDEN");
+  }
+
   const storageParts = getJrStorageParts(jrNo);
   const jrFolder = path.join(
     UPLOAD_ROOT,
@@ -90,14 +107,55 @@ export async function moveTempAttachmentToJr(tempId: string, jrNo: string) {
 export async function readTempAttachment(tempId: string) {
   const metaPath = getMetaPath(tempId);
   const rawMeta = await readFile(metaPath, "utf8");
-  const meta = JSON.parse(rawMeta) as TempAttachmentMeta;
+  const parsedMeta: unknown = JSON.parse(rawMeta);
+  const meta = validateTempAttachmentMeta(parsedMeta, tempId);
   const fileStat = await stat(meta.tempPath);
 
-  if (!fileStat.isFile()) {
+  if (!fileStat.isFile() || fileStat.size !== meta.fileSize) {
     throw new Error("TEMP_FILE_NOT_FOUND");
   }
 
   return meta;
+}
+
+export async function validateTempAttachmentSet(
+  tempIds: string[],
+  uploadedBy: string,
+  additionalAllowedTempIds: readonly string[] = [],
+) {
+  const uniqueTempIds = Array.from(new Set(tempIds));
+  const additionalAllowedTempIdSet = new Set(additionalAllowedTempIds);
+
+  if (uniqueTempIds.length !== tempIds.length) {
+    throw new Error("DUPLICATE_ATTACHMENTS");
+  }
+
+  if (uniqueTempIds.length > MAX_ATTACHMENT_COUNT) {
+    throw new Error("TOO_MANY_ATTACHMENTS");
+  }
+
+  let totalSize = 0;
+
+  for (const tempId of uniqueTempIds) {
+    const meta = await readTempAttachment(tempId);
+
+    if (meta.uploadedBy !== uploadedBy && !additionalAllowedTempIdSet.has(tempId)) {
+      throw new Error("ATTACHMENT_FORBIDDEN");
+    }
+
+    const bytes = await readFile(meta.tempPath);
+    const detectedMimeType = detectAllowedFileType(meta.originalName, meta.mimeType, bytes);
+
+    if (detectedMimeType !== meta.mimeType) {
+      throw new Error("FILE_TYPE_MISMATCH");
+    }
+
+    totalSize += meta.fileSize;
+  }
+
+  if (totalSize > MAX_TOTAL_SIZE_BYTES) {
+    throw new Error("ATTACHMENTS_TOO_LARGE");
+  }
 }
 
 function getJrStorageParts(jrNo: string) {
@@ -114,7 +172,11 @@ function getJrStorageParts(jrNo: string) {
 }
 
 function getMetaPath(tempId: string) {
-  return path.join(TEMP_ROOT, `${sanitizePathSegment(tempId)}.json`);
+  if (!TEMP_ID_PATTERN.test(tempId)) {
+    throw new Error("INVALID_TEMP_ID");
+  }
+
+  return path.join(TEMP_ROOT, `${tempId}.json`);
 }
 
 function sanitizeFileName(fileName: string) {
@@ -125,12 +187,101 @@ function sanitizePathSegment(value: string) {
   return value.replace(/[^a-zA-Z0-9._-]/g, "_");
 }
 
-function getMimeFromName(fileName: string) {
-  const extension = fileName.split(".").pop()?.toLowerCase();
+function detectAllowedFileType(fileName: string, reportedMimeType: string, bytes: Buffer) {
+  const extension = fileName.split(".").pop()?.toLowerCase() ?? "";
+  const normalizedMimeType = reportedMimeType.trim().toLowerCase();
+  const allowsReportedMimeType = (expectedMimeType: string) =>
+    !normalizedMimeType ||
+    normalizedMimeType === "application/octet-stream" ||
+    normalizedMimeType === expectedMimeType;
 
-  if (extension === "pdf") return "application/pdf";
-  if (["jpg", "jpeg"].includes(extension ?? "")) return "image/jpeg";
-  if (extension === "png") return "image/png";
+  if (extension === "pdf") {
+    if (!allowsReportedMimeType("application/pdf")) {
+      throw new Error("FILE_TYPE_MISMATCH");
+    }
 
-  return "application/octet-stream";
+    if (bytes.length < 5 || bytes.subarray(0, 5).toString("ascii") !== "%PDF-") {
+      throw new Error("INVALID_FILE_SIGNATURE");
+    }
+
+    return "application/pdf";
+  }
+
+  if (extension === "jpg" || extension === "jpeg") {
+    if (!allowsReportedMimeType("image/jpeg")) {
+      throw new Error("FILE_TYPE_MISMATCH");
+    }
+
+    if (
+      bytes.length < 4 ||
+      bytes[0] !== 0xff ||
+      bytes[1] !== 0xd8 ||
+      bytes[2] !== 0xff ||
+      bytes[bytes.length - 2] !== 0xff ||
+      bytes[bytes.length - 1] !== 0xd9
+    ) {
+      throw new Error("INVALID_FILE_SIGNATURE");
+    }
+
+    return "image/jpeg";
+  }
+
+  if (extension === "png") {
+    const pngSignature = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+    if (!allowsReportedMimeType("image/png")) {
+      throw new Error("FILE_TYPE_MISMATCH");
+    }
+
+    if (bytes.length < pngSignature.length || !bytes.subarray(0, 8).equals(pngSignature)) {
+      throw new Error("INVALID_FILE_SIGNATURE");
+    }
+
+    return "image/png";
+  }
+
+  throw new Error("FILE_TYPE_NOT_ALLOWED");
+}
+
+function validateTempAttachmentMeta(value: unknown, expectedTempId: string) {
+  if (!value || typeof value !== "object") {
+    throw new Error("INVALID_ATTACHMENT_META");
+  }
+
+  const meta = value as Partial<TempAttachmentMeta>;
+
+  if (
+    meta.tempId !== expectedTempId ||
+    typeof meta.originalName !== "string" ||
+    typeof meta.storedName !== "string" ||
+    typeof meta.mimeType !== "string" ||
+    typeof meta.fileSize !== "number" ||
+    !Number.isSafeInteger(meta.fileSize) ||
+    meta.fileSize <= 0 ||
+    meta.fileSize > MAX_FILE_SIZE_BYTES ||
+    typeof meta.tempPath !== "string" ||
+    typeof meta.uploadedBy !== "string" ||
+    typeof meta.uploadedAt !== "string"
+  ) {
+    throw new Error("INVALID_ATTACHMENT_META");
+  }
+
+  const resolvedTempPath = path.resolve(meta.tempPath);
+  const expectedTempPath = path.resolve(TEMP_ROOT, meta.storedName);
+
+  if (
+    !meta.storedName.startsWith(`${expectedTempId}-`) ||
+    path.basename(meta.storedName) !== meta.storedName ||
+    resolvedTempPath !== expectedTempPath ||
+    !isPathInside(TEMP_ROOT, resolvedTempPath)
+  ) {
+    throw new Error("INVALID_ATTACHMENT_PATH");
+  }
+
+  return meta as TempAttachmentMeta;
+}
+
+function isPathInside(root: string, target: string) {
+  const relative = path.relative(root, target);
+  return relative !== "" && !relative.startsWith("..") && !path.isAbsolute(relative);
 }

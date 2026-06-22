@@ -634,6 +634,8 @@ function normalizeSearch(value: string) {
   return value.trim().toLocaleLowerCase("th-TH");
 }
 
+// Retained for targeted production diagnostics when approval identity mapping is investigated.
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
 async function getApprovalDebugInfo(
   user: { id?: string | null; username?: string | null; email?: string | null },
   dateRange?: { startDate: string; endDate: string },

@@ -5,8 +5,10 @@ import { Eye, FileUp, Trash2 } from "lucide-react";
 
 const MAX_FILE_SIZE_MB = 10;
 const MAX_TOTAL_SIZE_MB = 50;
+const MAX_ATTACHMENT_COUNT = 50;
 const MAX_FILE_SIZE_BYTES = MAX_FILE_SIZE_MB * 1024 * 1024;
 const MAX_TOTAL_SIZE_BYTES = MAX_TOTAL_SIZE_MB * 1024 * 1024;
+const ALLOWED_FILE_EXTENSION_PATTERN = /\.(pdf|jpe?g|png)$/i;
 
 type Attachment = {
   tempId: string;
@@ -34,6 +36,20 @@ export default function AttachmentPicker({ initialAttachments = [] }: Attachment
     if (!files) return;
 
     const newFiles = Array.from(files);
+    const invalidType = newFiles.find((file) => !ALLOWED_FILE_EXTENSION_PATTERN.test(file.name));
+
+    if (invalidType) {
+      setError(`ไฟล์ ${invalidType.name} ไม่รองรับ กรุณาเลือก PDF, JPG หรือ PNG`);
+      clearInput();
+      return;
+    }
+
+    if (attachments.length + newFiles.length > MAX_ATTACHMENT_COUNT) {
+      setError(`แนบไฟล์ได้ไม่เกิน ${MAX_ATTACHMENT_COUNT} ไฟล์`);
+      clearInput();
+      return;
+    }
+
     const oversized = newFiles.find((file) => file.size > MAX_FILE_SIZE_BYTES);
 
     if (oversized) {
@@ -53,11 +69,27 @@ export default function AttachmentPicker({ initialAttachments = [] }: Attachment
     setError("");
     setIsUploading(true);
 
+    const uploaded: Attachment[] = [];
+
     try {
-      const uploaded = await Promise.all(newFiles.map(uploadTempFile));
+      for (const file of newFiles) {
+        uploaded.push(await uploadTempFile(file));
+      }
+
       setAttachments((current) => [...current, ...uploaded]);
-    } catch {
-      setError("Upload ไฟล์แนบไม่สำเร็จ กรุณาลองใหม่อีกครั้ง");
+    } catch (uploadError) {
+      await Promise.allSettled(
+        uploaded.map((attachment) =>
+          fetch(`/api/attachments/temp?id=${encodeURIComponent(attachment.tempId)}`, {
+            method: "DELETE",
+          }),
+        ),
+      );
+      setError(
+        uploadError instanceof Error
+          ? uploadError.message
+          : "Upload ไฟล์แนบไม่สำเร็จ กรุณาลองใหม่อีกครั้ง",
+      );
     } finally {
       setIsUploading(false);
       clearInput();
@@ -98,7 +130,7 @@ export default function AttachmentPicker({ initialAttachments = [] }: Attachment
         </label>
         <FileUp size={20} className="text-[#7f1d1d]" />
         <span className="text-[12px] text-slate-500">
-          รองรับหลายไฟล์, ไฟล์ละไม่เกิน {MAX_FILE_SIZE_MB} MB, รวมไม่เกิน {MAX_TOTAL_SIZE_MB} MB
+          รองรับ PDF, JPG และ PNG, ไฟล์ละไม่เกิน {MAX_FILE_SIZE_MB} MB, รวมไม่เกิน {MAX_TOTAL_SIZE_MB} MB
         </span>
       </div>
 
@@ -106,6 +138,7 @@ export default function AttachmentPicker({ initialAttachments = [] }: Attachment
         ref={inputRef}
         type="file"
         multiple
+        accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
         onChange={(event) => void selectFiles(event.target.files)}
         className="sr-only"
       />
@@ -223,18 +256,19 @@ async function uploadTempFile(file: File): Promise<Attachment> {
     body: formData,
   });
 
-  if (!response.ok) {
-    throw new Error("upload failed");
-  }
-
   const data = (await response.json()) as {
-    attachment: {
+    attachment?: {
       tempId: string;
       name: string;
       type: string;
       size: number;
     };
+    error?: string;
   };
+
+  if (!response.ok || !data.attachment) {
+    throw new Error(data.error || "Upload ไฟล์แนบไม่สำเร็จ กรุณาลองใหม่อีกครั้ง");
+  }
 
   return {
     tempId: data.attachment.tempId,

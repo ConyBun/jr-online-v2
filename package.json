@@ -2,32 +2,37 @@
   "name": "jronline",
   "version": "0.1.0",
   "private": true,
+  "engines": {
+    "node": ">=22.12.0"
+  },
   "scripts": {
     "dev": "next dev",
     "prebuild": "prisma generate",
     "build": "next build",
+    "prestart": "node scripts/validate-production-env.mjs",
     "start": "next start",
     "lint": "eslint"
   },
   "dependencies": {
+    "@next/env": "16.2.9",
     "@prisma/adapter-mssql": "^7.8.0",
     "@prisma/client": "^7.8.0",
     "jose": "^6.2.2",
     "ldapts": "^8.1.7",
     "lucide-react": "^1.11.0",
-    "next": "16.2.6",
-    "nodemailer": "^8.0.7",
+    "next": "16.2.9",
+    "nodemailer": "9.0.1",
     "react": "19.2.4",
     "react-dom": "19.2.4"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4",
     "@types/node": "^20",
-    "@types/nodemailer": "8.0.0",
+    "@types/nodemailer": "8.0.1",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",
-    "eslint-config-next": "16.2.6",
+    "eslint-config-next": "16.2.9",
     "prisma": "7.8.0",
     "tailwindcss": "^4",
     "typescript": "^5"

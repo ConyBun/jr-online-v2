@@ -41,7 +41,6 @@ Database
 Authentication
 
 * LDAP Authentication
-* Local Admin Fallback
 * JWT Cookie Session
 
 Email

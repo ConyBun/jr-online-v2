@@ -182,7 +182,7 @@ export async function getUserRoleAccess(
   user: Pick<SessionUser, "id" | "username"> | null | undefined,
 ): Promise<JrRoleAccess> {
   if (!user) return { isAdmin: false, roleCodes: [] };
-  if (isLocalAdmin(user.id) || isConfiguredAdmin(user)) {
+  if (isConfiguredAdmin(user)) {
     return { isAdmin: true, roleCodes: [] };
   }
 
@@ -230,7 +230,6 @@ export async function getRoleDebugInfo(
       identities: [],
       roles: [],
       configuredAdmin: false,
-      localAdmin: false,
     };
   }
 
@@ -242,7 +241,6 @@ export async function getRoleDebugInfo(
     identities: exactValues,
     roles: await getActiveRoleCodesForUser(user),
     configuredAdmin: isConfiguredAdmin(user),
-    localAdmin: isLocalAdmin(user.id),
   };
 }
 
@@ -337,7 +335,6 @@ export async function getRoleLogs(page = 1, pageSize = 10): Promise<JrRoleLogPag
 
   const safePageSize = Math.min(Math.max(pageSize, 1), 50);
   const safePage = Math.max(page, 1);
-  const offset = (safePage - 1) * safePageSize;
   const totalRows = await prisma.$queryRaw<Array<{ total: number }>>`
     SELECT COUNT(1) AS total
     FROM dbo.jr_role_log
@@ -712,10 +709,6 @@ function expandRoleGroups(roles: JrRole[]) {
   return Array.from(expanded);
 }
 
-
-function isLocalAdmin(userId: string) {
-  return userId === "LOCAL-ADMIN";
-}
 
 function isConfiguredAdmin(user: Pick<SessionUser, "id" | "username">) {
   const values = (process.env.JR_ADMIN_USERS ?? "")

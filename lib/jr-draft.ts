@@ -1,9 +1,11 @@
 import { randomUUID } from "crypto";
 import { prisma } from "@/lib/db";
 import {
+  MAX_ATTACHMENT_COUNT,
   MAX_FILE_SIZE_BYTES,
   MAX_TOTAL_SIZE_BYTES,
   removeTempAttachment,
+  validateTempAttachmentSet,
 } from "@/lib/attachments";
 import {
   ensureJrRequestColumns,
@@ -46,7 +48,6 @@ type JrReqDraftRow = {
 };
 
 const MAX_DRAFT_JSON_LENGTH = 50_000;
-const MAX_ATTACHMENT_COUNT = 50;
 const MAX_FIELD_LENGTHS: Partial<Record<keyof JrDraftData, number>> = {
   requesterId: 50,
   requesterName: 255,
@@ -77,6 +78,7 @@ export async function saveJrDraft(formData: FormData, user: SessionUser) {
   const draftId = getString(formData, "draftId") || randomUUID();
   const data = getJrDraftData(formData);
   validateJrDraftData(data);
+  await validateDraftAttachments(getDraftTempAttachmentIds(data), user.id);
   await ensureJrRequestColumns();
 
   const existing = await getJrDraft(draftId, user);
@@ -518,6 +520,14 @@ function getDraftTempAttachmentIds(data: JrDraftData) {
       .filter(Boolean);
   } catch {
     return [];
+  }
+}
+
+async function validateDraftAttachments(tempIds: string[], userId: string) {
+  try {
+    await validateTempAttachmentSet(tempIds, userId);
+  } catch {
+    throw new JrDraftValidationError(["INVALID_ATTACHMENTS"]);
   }
 }
 

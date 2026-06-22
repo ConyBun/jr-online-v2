@@ -33,11 +33,10 @@ export async function POST(request: Request) {
       },
     });
   } catch (error) {
-    const message = error instanceof Error && error.message === "FILE_TOO_LARGE"
-      ? "File too large"
-      : "Upload failed";
+    const errorCode = error instanceof Error ? error.message : "";
+    const message = getUploadErrorMessage(errorCode);
 
-    return Response.json({ success: false, message }, { status: 400 });
+    return Response.json({ success: false, error: message }, { status: 400 });
   }
 }
 
@@ -115,4 +114,14 @@ async function getUser() {
   if (!token) return null;
 
   return await verifySessionToken(token);
+}
+
+function getUploadErrorMessage(errorCode: string) {
+  if (errorCode === "EMPTY_FILE") return "ไฟล์ว่างเปล่า ไม่สามารถอัปโหลดได้";
+  if (errorCode === "FILE_TOO_LARGE") return "ไฟล์มีขนาดเกิน 10 MB";
+  if (errorCode === "FILE_TYPE_NOT_ALLOWED") return "รองรับเฉพาะไฟล์ PDF, JPG และ PNG";
+  if (errorCode === "FILE_TYPE_MISMATCH") return "นามสกุลและประเภทไฟล์ไม่ตรงกัน";
+  if (errorCode === "INVALID_FILE_SIGNATURE") return "เนื้อหาไฟล์ไม่ตรงกับประเภทไฟล์";
+
+  return "อัปโหลดไฟล์ไม่สำเร็จ";
 }

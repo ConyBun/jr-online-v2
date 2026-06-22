@@ -38,7 +38,6 @@ export async function POST(request: Request) {
       actorUsername: user.username,
       remark,
       requestOrigin: new URL(request.url).origin,
-      allowLocalAdmin: true,
       allowAdminOverride: isAdmin,
     });
   } catch (error) {

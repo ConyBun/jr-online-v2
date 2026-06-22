@@ -46,6 +46,8 @@ export async function sendMail(
     subject: input.subject,
     text: input.text,
     html: input.html,
+    disableFileAccess: true,
+    disableUrlAccess: true,
   });
 
   return {

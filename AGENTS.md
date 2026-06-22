@@ -10,7 +10,7 @@ JR Online is a Next.js App Router application for creating, approving, assigning
 
 Core areas:
 
-* Login via LDAP with a local admin fallback for development/testing.
+* Login via LDAP.
 * JR draft, submit, approval, revise/reject, assignment, technician acceptance, team member, attachment, PDF/email preview flows.
 * Microsoft SQL Server access through Prisma with `@prisma/adapter-mssql`.
 * SMTP email through Nodemailer.
@@ -22,7 +22,7 @@ Core areas:
 
 The following decisions are intentional and must not be changed without explicit user approval:
 
-* Authentication uses LDAP with local admin fallback.
+* Authentication uses LDAP.
 * Database is Microsoft SQL Server via Prisma.
 * App Router is mandatory.
 * Session authentication uses JWT stored in cookies.
@@ -37,7 +37,7 @@ Do not replace these technologies with alternatives.
 
 This is NOT the Next.js you know.
 
-This project uses Next.js `16.2.4`, which may include breaking changes compared with older Next.js versions.
+This project uses Next.js `16.2.9`, which may include breaking changes compared with older Next.js versions.
 
 Before writing code that touches routing, App Router pages, route handlers, config, server/client components, forms, or data loading, read the relevant guide in:
 
@@ -152,7 +152,6 @@ Prefer extending existing functionality instead of creating parallel implementat
 * LDAP credentials remain server-side.
 * SMTP credentials remain server-side.
 * Email approval tokens are secrets.
-* Local admin is development/testing only.
 * Log security-sensitive actions without logging passwords or tokens.
 
 ---

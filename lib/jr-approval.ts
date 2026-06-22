@@ -65,7 +65,6 @@ export async function processJrApproval({
   actorUsername,
   remark,
   requestOrigin,
-  allowLocalAdmin = false,
   allowAdminOverride = false,
   bypassActorCheck = false,
 }: {
@@ -75,7 +74,6 @@ export async function processJrApproval({
   actorUsername?: string;
   remark: string;
   requestOrigin?: string;
-  allowLocalAdmin?: boolean;
   allowAdminOverride?: boolean;
   bypassActorCheck?: boolean;
 }) {
@@ -90,7 +88,6 @@ export async function processJrApproval({
   if (
     !bypassActorCheck &&
     currentApprover.jr_appr_emp_no !== actorId &&
-    !(allowLocalAdmin && actorId === "LOCAL-ADMIN") &&
     !allowAdminOverride
   ) {
     throw new JrApprovalError("Approver is not allowed for this step", "FORBIDDEN");
