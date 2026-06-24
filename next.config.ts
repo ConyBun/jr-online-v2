@@ -49,8 +49,12 @@ const securityHeaders = [
       ]),
 ];
 
+const isProd = process.env.NODE_ENV === "production";
+
 const nextConfig: NextConfig = {
   allowedDevOrigins: ["192.168.8.91"],
+  basePath: isProd ? "/jronline" : "",
+  output: "standalone",
   async headers() {
     return [
       {

@@ -5,14 +5,14 @@
   "engines": {
     "node": ">=22.12.0"
   },
-  "scripts": {
-    "dev": "next dev",
-    "prebuild": "prisma generate",
-    "build": "next build",
-    "prestart": "node scripts/validate-production-env.mjs",
-    "start": "next start",
-    "lint": "eslint"
-  },
+   "scripts": {
+  "dev": "next dev -p 3099",
+  "prebuild": "prisma generate",
+  "build": "next build",
+  "prestart": "node scripts/validate-production-env.mjs",
+  "start": "node .next/standalone/server.js",
+  "lint": "eslint"
+},
   "dependencies": {
     "@next/env": "16.2.9",
     "@prisma/adapter-mssql": "^7.8.0",
