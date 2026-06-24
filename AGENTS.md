@@ -267,7 +267,7 @@ Never invent new status codes without approval.
 # Files Worth Knowing
 
 ```text
-app/api/login/route.ts
+appjronline/apilogin/route.ts
 lib/session.ts
 lib/jr-request.ts
 lib/jr-draft.ts

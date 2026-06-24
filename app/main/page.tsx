@@ -18,6 +18,7 @@ import {
   FileText,
   ShieldAlert,
 } from "lucide-react";
+import { withAppBasePath } from "@/lib/app-paths";
 
 type MainPageProps = {
   searchParams?: Promise<Record<string, string | string[] | undefined>>;
@@ -181,7 +182,7 @@ export default async function MainPage({ searchParams }: MainPageProps) {
                         </div>
                       </div>
                       <a
-                        href={`/api/attachments/${attachment.jr_attach_id.toString()}`}
+                        href={`${withAppBasePath("/api/attachments")}/${attachment.jr_attach_id.toString()}`}
                         target="_blank"
                         rel="noreferrer"
                         className="flex h-8 items-center justify-center gap-1 rounded-md bg-[#111827] text-xs font-semibold text-white hover:bg-black"
@@ -190,7 +191,7 @@ export default async function MainPage({ searchParams }: MainPageProps) {
                         ดู
                       </a>
                       <a
-                        href={`/api/attachments/${attachment.jr_attach_id.toString()}?download=1`}
+                        href={`${withAppBasePath("/api/attachments")}/${attachment.jr_attach_id.toString()}?download=1`}
                         className="flex h-8 items-center justify-center gap-1 rounded-md bg-[#7f1d1d] text-xs font-semibold text-white hover:bg-[#991b1b]"
                       >
                         <Download size={14} />

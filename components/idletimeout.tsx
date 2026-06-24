@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 import { usePathname, useRouter } from "next/navigation";
+import { withAppBasePath } from "@/lib/app-paths";
 
 const IDLE_TIMEOUT_MS = 30 * 60 * 1000;
 const ACTIVITY_EVENTS = ["mousemove", "keydown", "click", "scroll", "touchstart"];
@@ -24,7 +25,7 @@ export default function IdleTimeout() {
 
       isLoggingOut = true;
 
-      await fetch("/api/logout", {
+      await fetch(withAppBasePath("/api/logout"), {
         method: "POST",
       });
 

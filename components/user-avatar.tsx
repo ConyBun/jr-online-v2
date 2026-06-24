@@ -2,6 +2,7 @@
 
 import Image from "next/image";
 import { useState } from "react";
+import { withAppBasePath } from "@/lib/app-paths";
 
 type UserAvatarProps = {
   name: string;
@@ -24,7 +25,7 @@ export default function UserAvatar({ name, username, size = 44 }: UserAvatarProp
 
   return (
     <Image
-      src="/api/me/photo"
+      src={withAppBasePath("/api/me/photo")}
       alt={name || username}
       width={size}
       height={size}

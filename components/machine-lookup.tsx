@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Search, X } from "lucide-react";
 import LookupPagination from "@/components/lookup-pagination";
+import { withAppBasePath } from "@/lib/app-paths";
 
 type Machine = {
   code: string;
@@ -67,7 +68,7 @@ export default function MachineLookup({
         });
 
         const response = await fetch(
-          `/api/machines/search?${params.toString()}`
+          `${withAppBasePath("/api/machines/search")}?${params.toString()}`
         );
 
         if (!response.ok) {
@@ -123,7 +124,7 @@ export default function MachineLookup({
         pageSize: "5",
         fast: "1",
       });
-      const response = await fetch(`/api/machines/search?${params.toString()}`);
+      const response = await fetch(`${withAppBasePath("/api/machines/search")}?${params.toString()}`);
 
       if (!response.ok) {
         throw new Error("lookup failed");

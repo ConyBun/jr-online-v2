@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Search, X } from "lucide-react";
 import LookupPagination from "@/components/lookup-pagination";
+import { withAppBasePath } from "@/lib/app-paths";
 
 type Employee = {
   rowKey?: string;
@@ -62,7 +63,7 @@ export default function EmployeeRequesterLookup({
         pageSize: "10",
         fast: "1",
       });
-      const response = await fetch(`/api/employees/search?${params.toString()}`, {
+      const response = await fetch(`${withAppBasePath("/api/employees/search")}?${params.toString()}`, {
         signal: abortController.signal,
       });
 

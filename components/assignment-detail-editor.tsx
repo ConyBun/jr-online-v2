@@ -3,6 +3,7 @@
 import { CheckCircle2, Edit3, Loader2, Save, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { withAppBasePath } from "@/lib/app-paths";
 
 type AssignmentDetailEditorProps = {
   jrId: string;
@@ -52,7 +53,7 @@ export default function AssignmentDetailEditor({
     setMessage("");
 
     try {
-      const response = await fetch("/api/jr-assignments/detail", {
+      const response = await fetch(withAppBasePath("/api/jr-assignments/detail"), {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ jrId, detail: nextDetail }),

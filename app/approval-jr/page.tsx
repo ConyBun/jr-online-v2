@@ -16,6 +16,7 @@ import {
 } from "@/lib/jr-approval";
 import { verifySessionToken } from "@/lib/session";
 import { CheckCircle2, Eye, RotateCcw, Search, Stamp, XCircle } from "lucide-react";
+import { withAppBasePath } from "@/lib/app-paths";
 
 type ApprovalJrPageProps = {
   searchParams?: Promise<Record<string, string | string[] | undefined>>;
@@ -472,7 +473,7 @@ function ApprovalTokenButton({
   className: string;
 }) {
   return (
-    <form action="/api/jr-approval-link" method="post">
+    <form action={withAppBasePath("/api/jr-approval-link")} method="post">
       <input type="hidden" name="jrId" value={jrId} />
       <input type="hidden" name="action" value={action} />
       <SubmitConfirmButton

@@ -5,6 +5,12 @@ JR Online is an internal Job Request Management System built with Next.js App Ro
 The system is used to create, approve, assign, and track maintenance and engineering job requests.
 
 ---
+## run build
+
+*// "start": "node .next/standalone/server.js" เป็นการรันแบบ เอาเฉพาะ code และใน next.config.ts 
+ต้องมี const nextConfig: NextConfig = { output: "standalone",
+*"start": "next start -p 3099" เป็นการรันแบบเอาหมดไฟล์ และใน next.config.ts 
+const nextConfig: NextConfig = { ไม่มี output: "standalone",
 
 ## Features
 
@@ -189,7 +195,7 @@ IT Business Solution Team
 
 ## Pending CMMS Discussion
 
-พบว่าเมื่อ CMMS ส่งสถานะปิดงานกลับมาให้ JR Online ผ่าน `/api/cmms/status-sync`
+พบว่าเมื่อ CMMS ส่งสถานะปิดงานกลับมาให้ JR Online ผ่าน `jronline/apicmms/status-sync`
 ระบบ JR Online จะ update `dbo.jr_req` เป็น `CLOSED / 90 / 999` แล้ว
 
 แต่ฝั่ง CMMS table `dev_cmms2025.dbo.jrb_hist` หรือ `dev_cmms2025.dbo.jrp_hist`

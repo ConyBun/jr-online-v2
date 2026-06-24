@@ -6,6 +6,7 @@ import { Pencil, Search, UserCheck, UserX } from "lucide-react";
 import LookupPagination from "@/components/lookup-pagination";
 import SubmitConfirmButton from "@/components/submit-confirm-button";
 import type { JrRoleUserRow } from "@/lib/roles";
+import { withAppBasePath } from "@/lib/app-paths";
 
 type RoleGroupKey = "ALL" | "CENTER" | "MTN" | "UT" | "ENG" | "LEGACY";
 
@@ -236,7 +237,7 @@ export default function AdminRoleUserList({ roleUsers }: { roleUsers: JrRoleUser
                   Edit
                 </Link>
                 {roleUser.jr_role_status === "ACTIVE" ? (
-                  <form action="/api/admin/role-users" method="post">
+                  <form action={withAppBasePath("/api/admin/role-users")} method="post">
                     <input type="hidden" name="action" value="deactivate" />
                     <input type="hidden" name="roleId" value={roleUser.jr_role_id} />
                     <SubmitConfirmButton
@@ -251,7 +252,7 @@ export default function AdminRoleUserList({ roleUsers }: { roleUsers: JrRoleUser
                     </SubmitConfirmButton>
                   </form>
                 ) : (
-                  <form action="/api/admin/role-users" method="post">
+                  <form action={withAppBasePath("/api/admin/role-users")} method="post">
                     <input type="hidden" name="action" value="activate" />
                     <input type="hidden" name="roleId" value={roleUser.jr_role_id} />
                     <button className="flex h-9 items-center gap-1 rounded-md bg-green-600 px-3 text-xs font-bold text-white hover:bg-green-700">

@@ -17,6 +17,7 @@ import {
   UserRound,
 } from "lucide-react";
 import { saveViewModeCookie, type ViewMode } from "@/lib/view-mode";
+import { withAppBasePath } from "@/lib/app-paths";
 
 type LoginResponse = {
   success: boolean;
@@ -48,7 +49,7 @@ export default function LoginPage() {
     setLastLoginError("");
 
     try {
-      const response = await fetch("/api/login", {
+      const response = await fetch(withAppBasePath("/api/login"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

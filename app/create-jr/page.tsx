@@ -24,6 +24,7 @@ import Image from "next/image";
 import { verifySessionToken } from "@/lib/session";
 import { prisma } from "@/lib/db";
 import { CheckCircle2, Download, FileUp, RotateCcw, Trash2 } from "lucide-react";
+import { withAppBasePath } from "@/lib/app-paths";
 
 export const dynamic = "force-dynamic";
 
@@ -165,7 +166,7 @@ export default async function CreateJrPage({
       <AppSidebar active="create" />
 
       <form
-        action={isSubmitMode ? "/api/jr-requests" : "/api/jr-drafts"}
+        action={isSubmitMode ? withAppBasePath("/api/jr-requests") : withAppBasePath("/api/jr-drafts")}
         method="post"
         className="jr-create-form flex-1 space-y-5 bg-[#f4f4f5] px-4 py-5 sm:px-8 sm:py-6"
       >
@@ -357,8 +358,8 @@ export default async function CreateJrPage({
                 <SubmitConfirmButton
                   formAction={
                     isEditRevise
-                      ? "/api/jr-requests/save-revise"
-                      : "/api/jr-drafts/save-edit"
+                      ? withAppBasePath("/api/jr-requests/save-revise")
+                      : withAppBasePath("/api/jr-drafts/save-edit")
                   }
                   formNoValidate
                   title="ยืนยันการบันทึก"

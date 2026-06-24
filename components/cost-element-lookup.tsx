@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Search, X } from "lucide-react";
 import LookupPagination from "@/components/lookup-pagination";
+import { withAppBasePath } from "@/lib/app-paths";
 
 type CostElement = {
   code: string;
@@ -55,7 +56,7 @@ export default function CostElementLookup({
         pageSize: "10",
         fast: "1",
       });
-      const response = await fetch(`/api/cost-elements/search?${params.toString()}`);
+      const response = await fetch(`${withAppBasePath("/api/cost-elements/search")}?${params.toString()}`);
 
       if (!response.ok) {
         throw new Error("search failed");

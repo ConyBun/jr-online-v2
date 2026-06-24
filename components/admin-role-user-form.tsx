@@ -5,6 +5,7 @@ import Link from "next/link";
 import { ArrowRight, Pencil, Search, ShieldCheck, UserRound, X } from "lucide-react";
 import SubmitConfirmButton from "@/components/submit-confirm-button";
 import type { JrRole, JrRoleUserRow } from "@/lib/roles";
+import { withAppBasePath } from "@/lib/app-paths";
 
 type Employee = {
   rowKey?: string;
@@ -118,7 +119,7 @@ export default function AdminRoleUserForm({
         pageSize: "10",
         fast: "1",
       });
-      const response = await fetch(`/api/employees/search?${params.toString()}`, {
+      const response = await fetch(`${withAppBasePath("/api/employees/search")}?${params.toString()}`, {
         signal: abortController.signal,
       });
 
@@ -178,7 +179,7 @@ export default function AdminRoleUserForm({
 
   return (
     <>
-      <form action="/api/admin/role-users" method="post" className="space-y-4">
+      <form action={withAppBasePath("/api/admin/role-users")} method="post" className="space-y-4">
         <input type="hidden" name="action" value={isEditing ? "edit" : "save"} />
         {initialRoleUser ? (
           <input type="hidden" name="roleId" value={initialRoleUser.jr_role_id} />

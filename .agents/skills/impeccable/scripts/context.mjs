@@ -158,7 +158,7 @@ function compareSemver(a, b) {
 
 async function fetchLatestSkillVersion() {
   try {
-    const res = await fetch(`${UPDATE_HOST}/api/version`, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+    const res = await fetch(`${UPDATE_HOST}jronline/apiversion`, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
     if (!res.ok) return null;
     const data = await res.json();
     return typeof data?.skills === 'string' ? data.skills : null;

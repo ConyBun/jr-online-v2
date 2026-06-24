@@ -22,6 +22,7 @@ import {
   hasTechnicianRoleCode,
   type JrRoleAccess,
 } from "@/lib/roles";
+import { withAppBasePath } from "@/lib/app-paths";
 
 type ActiveMenu =
   | "home"
@@ -108,7 +109,7 @@ export default async function AppSidebar({ active }: AppSidebarProps) {
           />
         ))}
         {user ? (
-          <form action="/api/logout" method="post" className="mt-2 w-full px-2">
+          <form action={withAppBasePath("/api/logout")} method="post" className="mt-2 w-full px-2">
             <button
               type="submit"
               className="flex w-full flex-col items-center rounded-2xl border border-white/10 px-2 py-3 text-center text-slate-300 transition hover:border-red-900/50 hover:bg-[#7f1d1d] hover:text-white"

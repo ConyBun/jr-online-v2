@@ -6,6 +6,7 @@ import { prisma } from "@/lib/db";
 import { isAdminUser } from "@/lib/roles";
 import { verifySessionToken } from "@/lib/session";
 import { MailCheck, Send } from "lucide-react";
+import { withAppBasePath } from "@/lib/app-paths";
 
 type MailTestPageProps = {
   searchParams?: Promise<Record<string, string | string[] | undefined>>;
@@ -87,7 +88,7 @@ export default async function MailTestPage({ searchParams }: MailTestPageProps) 
             </div>
           </div>
 
-          <form action="/api/admin/mail-test" method="post" className="grid gap-4 md:grid-cols-[1fr_auto]">
+          <form action={withAppBasePath("/api/admin/mail-test")} method="post" className="grid gap-4 md:grid-cols-[1fr_auto]">
             <label>
               <span className="mb-1 block text-sm font-semibold text-slate-600">
                 เลือก JR

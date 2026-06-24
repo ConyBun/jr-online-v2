@@ -19,6 +19,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import LookupPagination from "@/components/lookup-pagination";
 import { WORK_TYPE_CHANGED_EVENT } from "@/components/ranking-select-gate";
+import { withAppBasePath } from "@/lib/app-paths";
 
 type Employee = {
   rowKey?: string;
@@ -126,7 +127,7 @@ export default function WorkTypeApprovalRule({
         fast: "1",
         includeManagers: "1",
       });
-      const response = await fetch(`/api/employees/search?${params.toString()}`);
+      const response = await fetch(`${withAppBasePath("/api/employees/search")}?${params.toString()}`);
 
       if (!response.ok) {
         throw new Error("manager lookup failed");
@@ -234,7 +235,7 @@ export default function WorkTypeApprovalRule({
         fast: "1",
         includeManagers: "1",
       });
-      const response = await fetch(`/api/employees/search?${params.toString()}`, {
+      const response = await fetch(`${withAppBasePath("/api/employees/search")}?${params.toString()}`, {
         signal: abortController.signal,
       });
 

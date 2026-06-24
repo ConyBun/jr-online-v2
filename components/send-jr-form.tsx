@@ -1,4 +1,5 @@
 import { Send } from "lucide-react";
+import { withAppBasePath } from "@/lib/app-paths";
 
 type SendJrFormProps = {
   data: Record<string, string>;
@@ -28,7 +29,7 @@ const fields = [
 
 export default function SendJrForm({ data, draftId = "" }: SendJrFormProps) {
   return (
-    <form action="/api/jr-requests" method="post">
+    <form action={withAppBasePath("/api/jr-requests")} method="post">
       <input type="hidden" name="draftId" value={draftId} />
       {fields.map((field) => (
         <input key={field} type="hidden" name={field} value={data[field] ?? ""} />

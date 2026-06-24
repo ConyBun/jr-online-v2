@@ -287,7 +287,7 @@ All secrets remain server-side.
 
 Authentication
 
-* app/api/login/route.ts
+* appjronline/apilogin/route.ts
 * lib/session.ts
 
 JR Management

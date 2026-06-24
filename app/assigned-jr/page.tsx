@@ -24,6 +24,7 @@ import {
   hasDispatcherRoleCode,
 } from "@/lib/roles";
 import { verifySessionToken, type SessionUser } from "@/lib/session";
+import { withAppBasePath } from "@/lib/app-paths";
 
 type AssignedJrPageProps = {
   searchParams?: Promise<Record<string, string | string[] | undefined>>;
@@ -454,7 +455,7 @@ function AttachmentList({ attachments }: { attachments: AttachmentRow[] }) {
                 </div>
               </div>
               <a
-                href={`/api/attachments/${attachment.jr_attach_id}`}
+                href={`${withAppBasePath("/api/attachments")}/${attachment.jr_attach_id}`}
                 target="_blank"
                 rel="noreferrer"
                 className="flex h-8 items-center justify-center gap-1 rounded-md bg-[#111827] text-xs font-semibold text-white hover:bg-black"
@@ -463,7 +464,7 @@ function AttachmentList({ attachments }: { attachments: AttachmentRow[] }) {
                 ดู
               </a>
               <a
-                href={`/api/attachments/${attachment.jr_attach_id}?download=1`}
+                href={`${withAppBasePath("/api/attachments")}/${attachment.jr_attach_id}?download=1`}
                 className="flex h-8 items-center justify-center gap-1 rounded-md bg-[#7f1d1d] text-xs font-semibold text-white hover:bg-[#991b1b]"
               >
                 <Download size={14} />

@@ -3,6 +3,7 @@
 import { CheckCircle2, XCircle } from "lucide-react";
 import { useState } from "react";
 import SubmitConfirmButton from "@/components/submit-confirm-button";
+import { withAppBasePath } from "@/lib/app-paths";
 
 type TechnicianAssignmentActionsProps = {
   assignmentId: string;
@@ -20,7 +21,7 @@ export default function TechnicianAssignmentActions({
     <>
       {showAccept ? (
 
-        <form action="/api/jr-assignments/accept" method="post">
+        <form action={withAppBasePath("/api/jr-assignments/accept")} method="post">
         <input type="hidden" name="assignmentId" value={assignmentId} />
         <SubmitConfirmButton
           title="ยืนยันการรับงาน"
@@ -50,7 +51,7 @@ export default function TechnicianAssignmentActions({
             role="dialog"
             aria-modal="true"
             aria-labelledby="reject-assignment-title"
-            action="/api/jr-assignments/reject"
+            action={withAppBasePath("/api/jr-assignments/reject")}
             method="post"
             className="w-full max-w-lg rounded-xl bg-white p-5 text-[#111827] shadow-2xl"
           >

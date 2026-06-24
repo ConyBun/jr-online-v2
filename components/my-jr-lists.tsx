@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import LookupPagination from "@/components/lookup-pagination";
 import SubmitConfirmButton from "@/components/submit-confirm-button";
+import { withAppBasePath } from "@/lib/app-paths";
 
 export type MyJrDraftItem = {
   id: string;
@@ -568,7 +569,7 @@ function DraftActions({
         แก้ไข
       </Link>
       {!isRevise ? (
-        <form action="/api/jr-drafts/delete" method="post">
+        <form action={withAppBasePath("/api/jr-drafts/delete")} method="post">
           <input type="hidden" name="draftId" value={draft.id} />
           <SubmitConfirmButton
             title="ยืนยันการลบ Draft"
@@ -583,7 +584,7 @@ function DraftActions({
         </form>
       ) : null}
       {!isRevise ? (
-        <form action="/api/jr-requests" method="post">
+        <form action={withAppBasePath("/api/jr-requests")} method="post">
           <input type="hidden" name="draftId" value={draft.id} />
           <span title={submitTitle} className="block h-full">
             <SubmitConfirmButton

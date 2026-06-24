@@ -2,6 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getApprovalAction } from "@/lib/jr-approval";
 import { getApprovalToken } from "@/lib/jr-approval-token";
+import { withAppBasePath } from "@/lib/app-paths";
 
 type EmailApprovalPageProps = {
   searchParams?: Promise<Record<string, string | string[] | undefined>>;
@@ -64,7 +65,7 @@ export default async function EmailApprovalPage({
           </div>
         ) : null}
 
-        <form action="/api/email-approval" method="post" className="mt-5 space-y-4">
+        <form action={withAppBasePath("/api/email-approval")} method="post" className="mt-5 space-y-4">
           <input type="hidden" name="token" value={token} />
           <input type="hidden" name="action" value={approvalAction} />
           <input type="hidden" name="returnTo" value={returnTo} />

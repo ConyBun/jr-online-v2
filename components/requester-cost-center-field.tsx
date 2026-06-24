@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Search, X } from "lucide-react";
 import LookupPagination from "@/components/lookup-pagination";
+import { withAppBasePath } from "@/lib/app-paths";
 
 type CostCenter = {
   code: string;
@@ -60,7 +61,7 @@ export default function RequesterCostCenterField({
         pageSize: "10",
         fast: "1",
       });
-      const response = await fetch(`/api/cost-centers/search?${params.toString()}`);
+      const response = await fetch(`${withAppBasePath("/api/cost-centers/search")}?${params.toString()}`);
 
       if (!response.ok) {
         throw new Error("search failed");
@@ -110,7 +111,7 @@ export default function RequesterCostCenterField({
         pageSize: "5",
         fast: "1",
       });
-      const response = await fetch(`/api/cost-centers/search?${params.toString()}`);
+      const response = await fetch(`${withAppBasePath("/api/cost-centers/search")}?${params.toString()}`);
 
       if (!response.ok) {
         throw new Error("lookup failed");

@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import { Eye, FileUp, Trash2 } from "lucide-react";
+import { withAppBasePath } from "@/lib/app-paths";
 
 const MAX_FILE_SIZE_MB = 10;
 const MAX_TOTAL_SIZE_MB = 50;
@@ -80,7 +81,7 @@ export default function AttachmentPicker({ initialAttachments = [] }: Attachment
     } catch (uploadError) {
       await Promise.allSettled(
         uploaded.map((attachment) =>
-          fetch(`/api/attachments/temp?id=${encodeURIComponent(attachment.tempId)}`, {
+          fetch(`${withAppBasePath("/api/attachments/temp")}?id=${encodeURIComponent(attachment.tempId)}`, {
             method: "DELETE",
           }),
         ),
@@ -100,7 +101,7 @@ export default function AttachmentPicker({ initialAttachments = [] }: Attachment
     const removed = attachments[removeIndex];
 
     if (removed) {
-      void fetch(`/api/attachments/temp?id=${encodeURIComponent(removed.tempId)}`, {
+      void fetch(`${withAppBasePath("/api/attachments/temp")}?id=${encodeURIComponent(removed.tempId)}`, {
         method: "DELETE",
       });
     }
@@ -203,7 +204,7 @@ export default function AttachmentPicker({ initialAttachments = [] }: Attachment
               </div>
               <div className="border-r border-slate-200 px-2 py-1 text-center">
                 <a
-                  href={`/api/attachments/temp?id=${encodeURIComponent(file.tempId)}`}
+                  href={`${withAppBasePath("/api/attachments/temp")}?id=${encodeURIComponent(file.tempId)}`}
                   target="_blank"
                   rel="noreferrer"
                   className="inline-flex h-6 w-8 items-center justify-center rounded-sm bg-[#7f1d1d] text-white hover:bg-[#991b1b]"
@@ -251,7 +252,7 @@ async function uploadTempFile(file: File): Promise<Attachment> {
   const formData = new FormData();
   formData.append("file", file);
 
-  const response = await fetch("/api/attachments/temp", {
+  const response = await fetch(withAppBasePath("/api/attachments/temp"), {
     method: "POST",
     body: formData,
   });

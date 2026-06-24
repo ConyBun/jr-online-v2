@@ -19,6 +19,7 @@ import {
   Paperclip,
   RotateCcw,
 } from "lucide-react";
+import { withAppBasePath } from "@/lib/app-paths";
 
 type PreviewJrPageProps = {
   searchParams?: Promise<Record<string, string | string[] | undefined>>;
@@ -669,7 +670,7 @@ function ApprovalActions({
 
   return (
     <form
-      action="/api/jr-approvals"
+      action={withAppBasePath("/api/jr-approvals")}
       method="post"
       className="mr-auto w-full max-w-5xl rounded-xl border border-slate-300 bg-white shadow-2xl"
     >
@@ -774,7 +775,7 @@ function JrSideActions({
       <div className="space-y-2">
         {canRequesterManageApproval ? (
           <>
-            <form action="/api/jr-requests/remind-approval" method="post">
+            <form action={withAppBasePath("/api/jr-requests/remind-approval")} method="post">
               <input type="hidden" name="jrId" value={jrId} />
               <SubmitConfirmButton
                 title="ยืนยันการส่งเมลย้ำ"
@@ -787,7 +788,7 @@ function JrSideActions({
               </SubmitConfirmButton>
             </form>
 
-            <form action="/api/jr-requests/recall" method="post">
+            <form action={withAppBasePath("/api/jr-requests/recall")} method="post">
               <input type="hidden" name="jrId" value={jrId} />
               <SubmitConfirmButton
                 title="ยืนยันการดึง JR กลับ"
@@ -868,7 +869,7 @@ function AttachmentPreview({
               </div>
             </div>
             <a
-              href={`/api/attachments/${attachment.jr_attach_id}`}
+              href={`${withAppBasePath("/api/attachments")}/${attachment.jr_attach_id}`}
               target="_blank"
               rel="noreferrer"
               className="no-print flex h-8 items-center justify-center gap-1 rounded-md bg-[#111827] text-xs font-semibold text-white hover:bg-black"
@@ -877,7 +878,7 @@ function AttachmentPreview({
               ดู
             </a>
             <a
-              href={`/api/attachments/${attachment.jr_attach_id}?download=1`}
+              href={`${withAppBasePath("/api/attachments")}/${attachment.jr_attach_id}?download=1`}
               className="no-print flex h-8 items-center justify-center gap-1 rounded-md bg-[#7f1d1d] text-xs font-semibold text-white hover:bg-[#991b1b]"
             >
               <Download size={14} />

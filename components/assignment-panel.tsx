@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertTriangle, Building2, CheckCircle2, Clock3, Search, Send, UserRound, X } from "lucide-react";
 import LookupPagination from "@/components/lookup-pagination";
 import SubmitConfirmButton from "@/components/submit-confirm-button";
+import { withAppBasePath } from "@/lib/app-paths";
 
 type Employee = {
   rowKey?: string;
@@ -171,7 +172,7 @@ export default function AssignmentPanel({
         pageSize: "10",
         fast: "1",
       });
-      const response = await fetch(`/api/technicians/search?${params.toString()}`, {
+      const response = await fetch(`${withAppBasePath("/api/technicians/search")}?${params.toString()}`, {
         signal: abortController.signal,
       });
 
@@ -283,7 +284,7 @@ export default function AssignmentPanel({
   return (
     <>
       <form
-        action="/api/jr-assignments"
+        action={withAppBasePath("/api/jr-assignments")}
         method="post"
         className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"
       >

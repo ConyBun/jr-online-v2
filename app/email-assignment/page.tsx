@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getAssignmentToken } from "@/lib/jr-assignment-token";
+import { withAppBasePath } from "@/lib/app-paths";
 
 type EmailAssignmentPageProps = {
   searchParams?: Promise<Record<string, string | string[] | undefined>>;
@@ -44,7 +45,7 @@ export default async function EmailAssignmentPage({
           </div>
         ) : null}
 
-        <form action="/api/email-assignment" method="post" className="mt-5 space-y-4">
+        <form action={withAppBasePath("/api/email-assignment")} method="post" className="mt-5 space-y-4">
           <input type="hidden" name="token" value={token} />
           <input type="hidden" name="action" value={action} />
           {isAccept ? (
