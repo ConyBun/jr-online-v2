@@ -101,7 +101,7 @@ export default function LoginPage() {
         <div className="relative z-10 grid grid-cols-1 lg:min-h-[660px] lg:grid-cols-[1fr_520px]">
           <section className="relative min-h-[300px] overflow-hidden px-6 pt-7 text-white sm:min-h-[420px] sm:px-12 sm:pt-10 lg:min-h-0 lg:pt-16">
             <Image
-              src="/login-chibi-technician.png"
+              src={withAppBasePath("/login-chibi-technician.png")}
               alt=""
               fill
               priority

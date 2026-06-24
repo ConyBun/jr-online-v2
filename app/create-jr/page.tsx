@@ -187,7 +187,7 @@ export default async function CreateJrPage({
           </div>
           <div className="flex justify-end">
             <Image
-              src="/logo_scg.png"
+              src={withAppBasePath("/logo_scg.png")}
               alt="SCG Decor"
               width={180}
               height={64}

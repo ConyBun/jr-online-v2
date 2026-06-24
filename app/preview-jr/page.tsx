@@ -239,7 +239,7 @@ export default async function PreviewJrPage({ searchParams }: PreviewJrPageProps
         <div className="print-compact-header relative z-10 mb-5 grid grid-cols-[1fr_auto_1fr] items-center gap-5 border-b-2 border-[#111827] pb-4">
           <div className="flex items-center">
             <Image
-              src="/logo_scg.png"
+              src={withAppBasePath("/logo_scg.png")}
               alt="SCG Decor"
               width={170}
               height={60}
