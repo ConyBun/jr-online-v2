@@ -7,6 +7,7 @@ import {
 } from "@/lib/jr-approval";
 import { isAdminUser } from "@/lib/roles";
 import { verifySessionToken } from "@/lib/session";
+import { withAppBasePath } from "@/lib/app-paths";
 
 export const runtime = "nodejs";
 
@@ -15,7 +16,7 @@ export async function POST(request: Request) {
   const token = cookieStore.get("session")?.value;
 
   if (!token) {
-    redirect("/login");
+    redirect(withAppBasePath("/login"));
   }
 
   const user = await verifySessionToken(token);
@@ -27,7 +28,7 @@ export async function POST(request: Request) {
   const returnTo = normalizeReturnTo(getString(formData, "returnTo"));
 
   if (!jrId || !action) {
-    redirect("/my-jr");
+    redirect(withAppBasePath("/my-jr"));
   }
 
   try {
@@ -52,11 +53,13 @@ export async function POST(request: Request) {
 
   if (returnTo) {
     redirect(
-      `/email-approval/result?status=${action.toLowerCase()}&returnTo=${encodeURIComponent(returnTo)}`,
+      withAppBasePath(
+        `/email-approval/result?status=${action.toLowerCase()}&returnTo=${encodeURIComponent(returnTo)}`,
+      ),
     );
   }
 
-  redirect(`/preview-jr?jrId=${encodeURIComponent(jrId)}&approval=${action.toLowerCase()}`);
+  redirect(withAppBasePath(`/preview-jr?jrId=${encodeURIComponent(jrId)}&approval=${action.toLowerCase()}`));
 }
 
 function getString(formData: FormData, name: string) {

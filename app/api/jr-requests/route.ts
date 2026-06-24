@@ -10,6 +10,7 @@ import {
   submitDraftJrRequest,
 } from "@/lib/jr-request";
 import { verifySessionToken } from "@/lib/session";
+import { withAppBasePath } from "@/lib/app-paths";
 
 export const runtime = "nodejs";
 
@@ -18,7 +19,7 @@ export async function POST(request: Request) {
   const token = cookieStore.get("session")?.value;
 
   if (!token) {
-    redirect("/login");
+    redirect(withAppBasePath("/login"));
   }
 
   const user = await verifySessionToken(token);
@@ -62,7 +63,7 @@ export async function POST(request: Request) {
     console.error("[mail] submit notification failed", error);
   });
 
-  redirect(`/my-jr?submittedJrNo=${encodeURIComponent(result.jrNo)}`);
+  redirect(withAppBasePath(`/my-jr?submittedJrNo=${encodeURIComponent(result.jrNo)}`));
 }
 
 function getString(formData: FormData, name: string) {

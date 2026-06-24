@@ -10,6 +10,7 @@ import {
   updateRoleUser,
 } from "@/lib/roles";
 import { verifySessionToken } from "@/lib/session";
+import { withAppBasePath } from "@/lib/app-paths";
 
 export const runtime = "nodejs";
 
@@ -18,7 +19,7 @@ export async function POST(request: Request) {
   const token = cookieStore.get("session")?.value;
 
   if (!token) {
-    redirect("/login");
+    redirect(withAppBasePath("/login"));
   }
 
   const user = await verifySessionToken(token);
@@ -63,7 +64,7 @@ export async function POST(request: Request) {
     redirectTo = `/admin/users?error=${encodeURIComponent(message)}`;
   }
 
-  redirect(redirectTo);
+  redirect(withAppBasePath(redirectTo));
 }
 
 function getString(formData: FormData, name: string) {

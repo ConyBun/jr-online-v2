@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { JrRecallError, recallJrForRevision } from "@/lib/jr-recall";
 import { verifySessionToken } from "@/lib/session";
+import { withAppBasePath } from "@/lib/app-paths";
 
 export const runtime = "nodejs";
 
@@ -10,7 +11,7 @@ export async function POST(request: Request) {
   const token = cookieStore.get("session")?.value;
 
   if (!token) {
-    redirect("/login");
+    redirect(withAppBasePath("/login"));
   }
 
   const user = await verifySessionToken(token);
@@ -18,7 +19,7 @@ export async function POST(request: Request) {
   const jrId = getString(formData, "jrId");
 
   if (!jrId) {
-    redirect("/my-jr");
+    redirect(withAppBasePath("/my-jr"));
   }
 
   try {
@@ -37,7 +38,7 @@ export async function POST(request: Request) {
     throw error;
   }
 
-  redirect(`/create-jr?jrId=${encodeURIComponent(jrId)}&recalled=1`);
+  redirect(withAppBasePath(`/create-jr?jrId=${encodeURIComponent(jrId)}&recalled=1`));
 }
 
 function getString(formData: FormData, name: string) {

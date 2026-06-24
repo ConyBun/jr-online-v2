@@ -8,6 +8,7 @@ import {
 } from "@/lib/jr-approval";
 import { createApprovalTokens } from "@/lib/jr-approval-token";
 import { verifySessionToken } from "@/lib/session";
+import { withAppBasePath } from "@/lib/app-paths";
 
 export const runtime = "nodejs";
 
@@ -21,7 +22,7 @@ export async function POST(request: Request) {
   const token = cookieStore.get("session")?.value;
 
   if (!token) {
-    redirect("/login");
+    redirect(withAppBasePath("/login"));
   }
 
   const user = await verifySessionToken(token);
@@ -30,19 +31,19 @@ export async function POST(request: Request) {
   const action = getApprovalAction(getString(formData, "action"));
 
   if (!jrId || !action) {
-    redirect("/approval-jr");
+    redirect(withAppBasePath("/approval-jr"));
   }
 
   const currentApproval = await getCurrentApprovalForToken(jrId);
 
   if (!currentApproval?.jr_appr_emp_no) {
-    redirect("/approval-jr");
+    redirect(withAppBasePath("/approval-jr"));
   }
 
   const viewerIds = await getApprovalViewerIds(user);
 
   if (!viewerIds.includes(currentApproval.jr_appr_emp_no.trim().toUpperCase())) {
-    redirect("/approval-jr");
+    redirect(withAppBasePath("/approval-jr"));
   }
 
   const tokens = await createApprovalTokens({
@@ -54,7 +55,9 @@ export async function POST(request: Request) {
   const actionToken = tokens[action as ApprovalAction];
 
   redirect(
-    `/email-approval?token=${encodeURIComponent(actionToken)}&action=${encodeURIComponent(action)}&returnTo=${encodeURIComponent("/approval-jr")}`,
+    withAppBasePath(
+      `/email-approval?token=${encodeURIComponent(actionToken)}&action=${encodeURIComponent(action)}&returnTo=${encodeURIComponent("/approval-jr")}`,
+    ),
   );
 }
 

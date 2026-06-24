@@ -5,6 +5,7 @@ import { sendJrApprovalEmailFromRequest } from "@/lib/jr-email";
 import { ensureJrReferenceColumns } from "@/lib/jr-reference-columns";
 import { isAdminUser } from "@/lib/roles";
 import { verifySessionToken } from "@/lib/session";
+import { withAppBasePath } from "@/lib/app-paths";
 
 export const runtime = "nodejs";
 
@@ -18,7 +19,7 @@ export async function POST(request: Request) {
   const token = cookieStore.get("session")?.value;
 
   if (!token) {
-    redirect("/login");
+    redirect(withAppBasePath("/login"));
   }
 
   const user = await verifySessionToken(token);
@@ -28,7 +29,7 @@ export async function POST(request: Request) {
   const jrId = getString(formData, "jrId");
 
   if (!jrId) {
-    redirect("/my-jr");
+    redirect(withAppBasePath("/my-jr"));
   }
 
   const rows = await prisma.$queryRaw<RemindableJrRow[]>`
@@ -80,7 +81,7 @@ export async function POST(request: Request) {
     )
   `;
 
-  redirect(`/preview-jr?jrId=${encodeURIComponent(jrId)}&reminded=1`);
+  redirect(withAppBasePath(`/preview-jr?jrId=${encodeURIComponent(jrId)}&reminded=1`));
 }
 
 function getString(formData: FormData, name: string) {

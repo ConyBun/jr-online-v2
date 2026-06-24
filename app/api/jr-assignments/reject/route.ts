@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { rejectJrAssignment } from "@/lib/jr-assignment";
 import { sendJrAssignmentRejectedEmailFromAssignment } from "@/lib/jr-email";
 import { verifySessionToken } from "@/lib/session";
+import { withAppBasePath } from "@/lib/app-paths";
 
 export const runtime = "nodejs";
 
@@ -11,7 +12,7 @@ export async function POST(request: Request) {
   const token = cookieStore.get("session")?.value;
 
   if (!token) {
-    redirect("/login");
+    redirect(withAppBasePath("/login"));
   }
 
   const user = await verifySessionToken(token);
@@ -20,7 +21,7 @@ export async function POST(request: Request) {
   const remark = getString(formData, "remark");
 
   if (!assignmentId) {
-    redirect("/technician-jr");
+    redirect(withAppBasePath("/technician-jr"));
   }
 
   try {
@@ -35,10 +36,10 @@ export async function POST(request: Request) {
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Reject failed";
-    redirect(`/technician-jr?error=${encodeURIComponent(message)}`);
+    redirect(withAppBasePath(`/technician-jr?error=${encodeURIComponent(message)}`));
   }
 
-  redirect("/technician-jr?rejected=1");
+  redirect(withAppBasePath("/technician-jr?rejected=1"));
 }
 
 function getString(formData: FormData, name: string) {

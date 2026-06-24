@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { deleteJrDraft } from "@/lib/jr-draft";
 import { verifySessionToken } from "@/lib/session";
+import { withAppBasePath } from "@/lib/app-paths";
 
 export const runtime = "nodejs";
 
@@ -10,7 +11,7 @@ export async function POST(request: Request) {
   const token = cookieStore.get("session")?.value;
 
   if (!token) {
-    redirect("/login");
+    redirect(withAppBasePath("/login"));
   }
 
   const user = await verifySessionToken(token);
@@ -21,7 +22,7 @@ export async function POST(request: Request) {
     await deleteJrDraft(draftId, user);
   }
 
-  redirect("/my-jr?deleted=1");
+  redirect(withAppBasePath("/my-jr?deleted=1"));
 }
 
 function getString(formData: FormData, name: string) {

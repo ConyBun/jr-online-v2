@@ -14,6 +14,7 @@ import {
 } from "@/lib/jr-email";
 import type { SessionUser } from "@/lib/session";
 import { syncJrWhoCanReadForAssignmentId } from "@/lib/jr-who-can-read";
+import { withAppBasePath } from "@/lib/app-paths";
 
 export const runtime = "nodejs";
 
@@ -26,12 +27,14 @@ export async function POST(request: Request) {
   const tokenRow = token ? await getAssignmentToken(token) : null;
 
   if (!tokenRow) {
-    redirect("/email-assignment/result?status=invalid");
+    redirect(withAppBasePath("/email-assignment/result?status=invalid"));
   }
 
   if (action === "REJECT" && !remark) {
     redirect(
-      `/email-assignment?token=${encodeURIComponent(token)}&action=REJECT&error=remark`,
+      withAppBasePath(
+        `/email-assignment?token=${encodeURIComponent(token)}&action=REJECT&error=remark`,
+      ),
     );
   }
 
@@ -85,12 +88,16 @@ export async function POST(request: Request) {
   } catch (error) {
     const message = error instanceof Error ? error.message : "Assignment action failed";
     redirect(
-      `/email-assignment/result?status=failed&message=${encodeURIComponent(message)}`,
+      withAppBasePath(
+        `/email-assignment/result?status=failed&message=${encodeURIComponent(message)}`,
+      ),
     );
   }
 
   redirect(
-    `/email-assignment/result?status=${resultStatus}&jrNo=${encodeURIComponent(tokenRow.jr_atok_req_no || "")}`,
+    withAppBasePath(
+      `/email-assignment/result?status=${resultStatus}&jrNo=${encodeURIComponent(tokenRow.jr_atok_req_no || "")}`,
+    ),
   );
 }
 

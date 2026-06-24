@@ -379,13 +379,13 @@ function formatThaiDateTime(date: Date) {
 }
 
 function getSafeNextPath() {
-  if (typeof window === "undefined") return "/main";
+  if (typeof window === "undefined") return withAppBasePath("/main");
 
   const next = new URLSearchParams(window.location.search).get("next");
 
   if (!next || !next.startsWith("/") || next.startsWith("//")) {
-    return "/main";
+    return withAppBasePath("/main");
   }
 
-  return next;
+  return withAppBasePath(next as `/${string}`);
 }

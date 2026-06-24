@@ -9,8 +9,7 @@
     "dev": "next dev -p 3099",
     "prebuild": "prisma generate",
     "build": "next build",
-    "prestart": "node scripts/validate-production-env.mjs",
-    "start": "next start -p 3099",
+    "start": "set PORT=3099&& set HOSTNAME=0.0.0.0&& node server.js",
     "lint": "eslint"
   },
   "dependencies": {

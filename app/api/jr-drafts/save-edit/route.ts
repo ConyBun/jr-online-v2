@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { JrDraftValidationError, saveJrDraft } from "@/lib/jr-draft";
 import { verifySessionToken } from "@/lib/session";
+import { withAppBasePath } from "@/lib/app-paths";
 
 export const runtime = "nodejs";
 
@@ -10,7 +11,7 @@ export async function POST(request: Request) {
   const token = cookieStore.get("session")?.value;
 
   if (!token) {
-    redirect("/login");
+    redirect(withAppBasePath("/login"));
   }
 
   const user = await verifySessionToken(token);
@@ -24,17 +25,21 @@ export async function POST(request: Request) {
   } catch (error) {
     if (error instanceof JrDraftValidationError) {
       redirect(
-        `/create-jr${currentDraftId ? `?draftId=${encodeURIComponent(currentDraftId)}&` : "?"}error=invalid_draft`,
+        withAppBasePath(
+          `/create-jr${currentDraftId ? `?draftId=${encodeURIComponent(currentDraftId)}&` : "?"}error=invalid_draft`,
+        ),
       );
     }
 
     console.error("[jr-drafts/save-edit] failed", error);
     redirect(
-      `/create-jr${currentDraftId ? `?draftId=${encodeURIComponent(currentDraftId)}&` : "?"}error=save_failed`,
+      withAppBasePath(
+        `/create-jr${currentDraftId ? `?draftId=${encodeURIComponent(currentDraftId)}&` : "?"}error=save_failed`,
+      ),
     );
   }
 
-  redirect(`/my-jr?saved=1&draftId=${encodeURIComponent(savedDraftId)}`);
+  redirect(withAppBasePath(`/my-jr?saved=1&draftId=${encodeURIComponent(savedDraftId)}`));
 }
 
 function getString(formData: FormData, name: string) {

@@ -6,6 +6,7 @@ import {
   saveRevisedJrRequest,
 } from "@/lib/jr-request";
 import { verifySessionToken } from "@/lib/session";
+import { withAppBasePath } from "@/lib/app-paths";
 
 export const runtime = "nodejs";
 
@@ -14,7 +15,7 @@ export async function POST(request: Request) {
   const token = cookieStore.get("session")?.value;
 
   if (!token) {
-    redirect("/login");
+    redirect(withAppBasePath("/login"));
   }
 
   const user = await verifySessionToken(token);
@@ -22,7 +23,7 @@ export async function POST(request: Request) {
   const jrId = getString(formData, "jrId");
 
   if (!jrId) {
-    redirect("/my-jr");
+    redirect(withAppBasePath("/my-jr"));
   }
 
   try {
@@ -35,7 +36,7 @@ export async function POST(request: Request) {
     throw error;
   }
 
-  redirect(`/my-jr?saved=1&jrId=${encodeURIComponent(jrId)}`);
+  redirect(withAppBasePath(`/my-jr?saved=1&jrId=${encodeURIComponent(jrId)}`));
 }
 
 function getString(formData: FormData, name: string) {

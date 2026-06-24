@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { sendJrApprovalEmailFromRequest } from "@/lib/jr-email";
 import { isAdminUser } from "@/lib/roles";
 import { verifySessionToken } from "@/lib/session";
+import { withAppBasePath } from "@/lib/app-paths";
 
 export const runtime = "nodejs";
 
@@ -11,7 +12,7 @@ export async function POST(request: Request) {
   const token = cookieStore.get("session")?.value;
 
   if (!token) {
-    redirect("/login");
+    redirect(withAppBasePath("/login"));
   }
 
   const user = await verifySessionToken(token);
@@ -24,7 +25,7 @@ export async function POST(request: Request) {
   const jrId = getString(formData, "jrId");
 
   if (!jrId) {
-    redirect("/admin/mail-test?error=missing");
+    redirect(withAppBasePath("/admin/mail-test?error=missing"));
   }
 
   const result = await sendJrApprovalEmailFromRequest(
@@ -40,10 +41,10 @@ export async function POST(request: Request) {
   });
 
   if (result.status === "sent") {
-    redirect("/admin/mail-test?sent=1");
+    redirect(withAppBasePath("/admin/mail-test?sent=1"));
   }
 
-  redirect(`/admin/mail-test?error=${encodeURIComponent(result.reason)}`);
+  redirect(withAppBasePath(`/admin/mail-test?error=${encodeURIComponent(result.reason)}`));
 }
 
 function getString(formData: FormData, name: string) {

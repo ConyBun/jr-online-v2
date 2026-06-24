@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { getApprovalToken, markApprovalTokenUsed } from "@/lib/jr-approval-token";
 import { getApprovalAction, JrApprovalError, processJrApproval } from "@/lib/jr-approval";
+import { withAppBasePath } from "@/lib/app-paths";
 
 export const runtime = "nodejs";
 
@@ -12,7 +13,7 @@ export async function GET(request: Request) {
   const approvalAction = action || tokenRow?.jr_tok_action;
 
   if (!tokenRow || approvalAction !== "APPROVED") {
-    redirect("/email-approval/result?status=invalid");
+    redirect(withAppBasePath("/email-approval/result?status=invalid"));
   }
 
   try {
@@ -27,13 +28,13 @@ export async function GET(request: Request) {
     await markApprovalTokenUsed(token, tokenRow.jr_tok_emp_no);
   } catch (error) {
     if (error instanceof JrApprovalError) {
-      redirect(`/email-approval/result?status=failed&message=${encodeURIComponent(error.message)}`);
+      redirect(withAppBasePath(`/email-approval/result?status=failed&message=${encodeURIComponent(error.message)}`));
     }
 
     throw error;
   }
 
-  redirect(`/email-approval/result?status=approved&jrNo=${encodeURIComponent(tokenRow.jr_req_no)}`);
+  redirect(withAppBasePath(`/email-approval/result?status=approved&jrNo=${encodeURIComponent(tokenRow.jr_req_no)}`));
 }
 
 export async function POST(request: Request) {
@@ -47,12 +48,14 @@ export async function POST(request: Request) {
   const approvalAction = action || tokenRow?.jr_tok_action;
 
   if (!tokenRow || !approvalAction) {
-    redirect("/email-approval/result?status=invalid");
+    redirect(withAppBasePath("/email-approval/result?status=invalid"));
   }
 
   if (approvalAction !== "APPROVED" && !remark) {
     redirect(
-      `/email-approval?token=${encodeURIComponent(token)}&action=${encodeURIComponent(approvalAction)}&error=remark${returnTo ? `&returnTo=${encodeURIComponent(returnTo)}` : ""}`,
+      withAppBasePath(
+        `/email-approval?token=${encodeURIComponent(token)}&action=${encodeURIComponent(approvalAction)}&error=remark${returnTo ? `&returnTo=${encodeURIComponent(returnTo)}` : ""}`,
+      ),
     );
   }
 
@@ -68,14 +71,16 @@ export async function POST(request: Request) {
     await markApprovalTokenUsed(token, tokenRow.jr_tok_emp_no);
   } catch (error) {
     if (error instanceof JrApprovalError) {
-      redirect(`/email-approval/result?status=failed&message=${encodeURIComponent(error.message)}`);
+      redirect(withAppBasePath(`/email-approval/result?status=failed&message=${encodeURIComponent(error.message)}`));
     }
 
     throw error;
   }
 
   redirect(
-    `/email-approval/result?status=${approvalAction.toLowerCase()}&jrNo=${encodeURIComponent(tokenRow.jr_req_no)}${returnTo ? `&returnTo=${encodeURIComponent(returnTo)}` : ""}`,
+    withAppBasePath(
+      `/email-approval/result?status=${approvalAction.toLowerCase()}&jrNo=${encodeURIComponent(tokenRow.jr_req_no)}${returnTo ? `&returnTo=${encodeURIComponent(returnTo)}` : ""}`,
+    ),
   );
 }
 

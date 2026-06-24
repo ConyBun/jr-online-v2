@@ -5,6 +5,7 @@ import { acceptJrAssignment, addJrAssignmentTeamMembers } from "@/lib/jr-assignm
 import { sendJrAssignmentAcceptedEmailFromAssignment } from "@/lib/jr-email";
 import { verifySessionToken } from "@/lib/session";
 import { syncJrWhoCanReadForAssignmentId } from "@/lib/jr-who-can-read";
+import { withAppBasePath } from "@/lib/app-paths";
 
 export const runtime = "nodejs";
 
@@ -21,7 +22,7 @@ export async function POST(request: Request) {
   const token = cookieStore.get("session")?.value;
 
   if (!token) {
-    redirect("/login");
+    redirect(withAppBasePath("/login"));
   }
 
   const user = await verifySessionToken(token);
@@ -30,7 +31,7 @@ export async function POST(request: Request) {
   const teamMembersText = getString(formData, "teamMembers");
 
   if (!assignmentId) {
-    redirect("/technician-jr");
+    redirect(withAppBasePath("/technician-jr"));
   }
 
   try {
@@ -75,10 +76,10 @@ export async function POST(request: Request) {
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Accept failed";
-    redirect(`/technician-jr?error=${encodeURIComponent(message)}`);
+    redirect(withAppBasePath(`/technician-jr?error=${encodeURIComponent(message)}`));
   }
 
-  redirect("/technician-jr?accepted=1");
+  redirect(withAppBasePath("/technician-jr?accepted=1"));
 }
 
 function getString(formData: FormData, name: string) {

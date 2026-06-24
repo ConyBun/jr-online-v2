@@ -1,5 +1,6 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { withAppBasePath } from "@/lib/app-paths";
 
 export async function POST() {
   const cookieStore = await cookies();
@@ -12,5 +13,5 @@ export async function POST() {
   });
 
   // กลับไปหน้า login
-  redirect("/login");
+  redirect(withAppBasePath("/login"));
 }
