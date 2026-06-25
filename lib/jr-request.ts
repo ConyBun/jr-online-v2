@@ -79,7 +79,10 @@ type RevisableApproverRow = {
 };
 
 type AttachmentNameRow = {
+  jr_attach_id: string;
   jr_attach_org_name: string | null;
+  jr_attach_type: string | null;
+  jr_attach_size: string | null;
 };
 
 type RequesterIdentityRow = {
@@ -558,7 +561,11 @@ export async function getRevisableJrRequest(jrId: string, user: SessionUser) {
       ORDER BY jr_appr_seq ASC
     `,
     prisma.$queryRaw<AttachmentNameRow[]>`
-      SELECT jr_attach_org_name
+      SELECT
+        CONVERT(varchar(30), jr_attach_id) AS jr_attach_id,
+        jr_attach_org_name,
+        jr_attach_type,
+        CONVERT(varchar(30), jr_attach_size) AS jr_attach_size
       FROM dbo.jr_attach
       WHERE jr_attach_req_id = ${jrId}
       ORDER BY jr_attach_id ASC
@@ -598,7 +605,17 @@ export async function getRevisableJrRequest(jrId: string, user: SessionUser) {
         .filter(Boolean)
         .join(", "),
       attachmentCount: attachments.length.toString(),
-      attachmentMeta: "",
+      attachmentMeta: JSON.stringify(
+        attachments
+          .map((attachment) => ({
+            id: attachment.jr_attach_id,
+            name: attachment.jr_attach_org_name || "",
+            type: attachment.jr_attach_type || "",
+            size: Number(attachment.jr_attach_size || 0),
+            source: "existing" as const,
+          }))
+          .filter((attachment) => attachment.id && attachment.name),
+      ),
       jrNo: jr.jr_req_no,
     },
   };
@@ -792,7 +809,9 @@ export async function saveRevisedJrRequest(
 ) {
   const isAdmin = await isAdminUser(user);
   const auditUserId = getAuditUserId(user);
+  const tempAttachmentIds = parseTempAttachmentIds(input.attachmentTempIds);
   await ensureJrRequestColumns();
+  await validateRequestAttachments(tempAttachmentIds, user.id);
 
   const result = await prisma.$executeRaw`
     UPDATE dbo.jr_req
@@ -840,6 +859,45 @@ export async function saveRevisedJrRequest(
     WHERE jr_req_id = ${jrId}
   `;
   const jrNo = jrRows[0]?.jr_req_no ?? null;
+
+  if (tempAttachmentIds.length > 0) {
+    if (!jrNo) {
+      throw new JrRequestValidationError(["JR No."]);
+    }
+
+    for (const tempId of tempAttachmentIds) {
+      const attachment = await moveTempAttachmentToJr(
+        tempId,
+        jrNo,
+        user.id,
+      );
+
+      await prisma.$executeRaw`
+        INSERT INTO dbo.jr_attach (
+          jr_attach_req_id,
+          jr_attach_req_no,
+          jr_attach_name,
+          jr_attach_org_name,
+          jr_attach_path,
+          jr_attach_type,
+          jr_attach_size,
+          jr_attach_by,
+          jr_attach_dt
+        )
+        VALUES (
+          ${jrId},
+          ${jrNo},
+          ${attachment.storedName},
+          ${attachment.originalName},
+          ${attachment.filePath},
+          ${attachment.mimeType},
+          ${attachment.fileSize},
+          ${user.id},
+          SYSDATETIME()
+        )
+      `;
+    }
+  }
 
   await prisma.$executeRaw`
     INSERT INTO dbo.jr_log (

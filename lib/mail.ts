@@ -1,4 +1,6 @@
 import nodemailer from "nodemailer";
+import type SMTPTransport from "nodemailer/lib/smtp-transport";
+import { getAppBasePath } from "@/lib/app-paths";
 
 type SendMailInput = {
   to: string;
@@ -11,19 +13,49 @@ type MailResult =
   | { status: "sent"; messageId: string }
   | { status: "skipped"; reason: string };
 
+type SmtpTransportOptions = SMTPTransport.Options & {
+  forceAuth?: boolean;
+};
+
 export async function sendMail(
   input: SendMailInput
 ): Promise<MailResult> {
   const config = getSmtpConfig();
+  const debugEnabled = getBooleanEnv(
+    "SMTP_DEBUG",
+    false
+  );
+
+  if (debugEnabled) {
+    console.log("[mail] config", {
+      hasConfig: Boolean(config),
+      host: config?.host,
+      port: config?.port,
+      secure: config?.secure,
+      from: config?.from,
+      rejectUnauthorized:
+        config?.rejectUnauthorized,
+      hasUser: Boolean(config?.user),
+      hasPass: Boolean(config?.pass),
+      to: input.to,
+      subject: input.subject,
+    });
+  }
 
   if (!config) {
+    if (debugEnabled) {
+      console.log(
+        "[mail] skipped: SMTP is not configured"
+      );
+    }
+
     return {
       status: "skipped",
       reason: "SMTP is not configured",
     };
   }
 
-  const transporter = nodemailer.createTransport({
+  const transportOptions: SmtpTransportOptions = {
     host: config.host,
     port: config.port,
     secure: config.secure,
@@ -32,34 +64,65 @@ export async function sendMail(
         ? {
             user: config.user,
             pass: config.pass,
-          }
+        }
         : undefined,
+    forceAuth: Boolean(
+      config.user && config.pass
+    ),
+    logger: debugEnabled,
+    debug: debugEnabled,
     tls: {
       rejectUnauthorized:
         config.rejectUnauthorized,
     },
-  });
-
-  const result = await transporter.sendMail({
-    from: config.from,
-    to: input.to,
-    subject: input.subject,
-    text: input.text,
-    html: input.html,
-    disableFileAccess: true,
-    disableUrlAccess: true,
-  });
-
-  return {
-    status: "sent",
-    messageId: result.messageId,
   };
+
+  const transporter = nodemailer.createTransport(
+    transportOptions
+  );
+
+  try {
+    if (debugEnabled) {
+      console.log("[mail] sending", {
+        from: config.from,
+        to: input.to,
+        subject: input.subject,
+      });
+    }
+
+    const result = await transporter.sendMail({
+      from: config.from,
+      to: input.to,
+      subject: input.subject,
+      text: input.text,
+      html: input.html,
+      disableFileAccess: true,
+      disableUrlAccess: true,
+    });
+
+    if (debugEnabled) {
+      console.log("[mail] sent", {
+        messageId: result.messageId,
+        accepted: result.accepted,
+        rejected: result.rejected,
+        response: result.response,
+      });
+    }
+
+    return {
+      status: "sent",
+      messageId: result.messageId,
+    };
+  } catch (error) {
+    console.error("[mail] send failed", error);
+    throw error;
+  }
 }
 
 export function getAppBaseUrl(
   requestOrigin?: string
 ) {
-  return (
+  return withConfiguredBasePath(
     normalizeBaseUrl(
       process.env.APP_BASE_URL
     ) ||
@@ -69,6 +132,39 @@ export function getAppBaseUrl(
     requestOrigin ||
     "http://localhost:3000"
   );
+}
+
+function withConfiguredBasePath(baseUrl: string) {
+  const basePath = getAppBasePath();
+
+  if (!basePath) {
+    return baseUrl;
+  }
+
+  try {
+    const url = new URL(baseUrl);
+
+    if (
+      url.pathname === basePath ||
+      url.pathname.startsWith(`${basePath}/`)
+    ) {
+      return url.toString().replace(/\/+$/, "");
+    }
+
+    url.pathname = `${basePath}${url.pathname === "/" ? "" : url.pathname}`;
+
+    return url.toString().replace(/\/+$/, "");
+  } catch {
+    if (
+      baseUrl === basePath ||
+      baseUrl.includes(`${basePath}/`) ||
+      baseUrl.endsWith(basePath)
+    ) {
+      return baseUrl.replace(/\/+$/, "");
+    }
+
+    return `${baseUrl.replace(/\/+$/, "")}${basePath}`;
+  }
 }
 
 function getSmtpConfig() {

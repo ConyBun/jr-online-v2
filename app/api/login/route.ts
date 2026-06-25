@@ -4,6 +4,7 @@ import { createSessionToken } from "@/lib/session";
 import { cacheUserPhoto, fetchLdapUserPhoto } from "@/lib/ldap-photo";
 import { prisma } from "@/lib/db";
 import { mapPlantCodeToCompanyCode } from "@/lib/roles";
+import { authenticateLocalLogin } from "@/lib/local-login";
 
 export const runtime = "nodejs";
 
@@ -47,6 +48,39 @@ export async function POST(req: Request) {
       { success: false, error: "กรุณาเลือกโรงงานที่ถูกต้อง" },
       { status: 400 },
     );
+  }
+
+  const localSessionUser = await authenticateLocalLogin({
+    username: loginName,
+    password: rawPassword,
+    plantCode: selectedPlantCode,
+    fallbackCompanyCode: mapPlantCodeToCompanyCode(selectedPlantCode),
+  }).catch((error) => {
+    console.log("[login] local login lookup failed", getErrorDetail(error));
+    return null;
+  });
+
+  if (localSessionUser) {
+    const token = await createSessionToken(localSessionUser);
+    const cookieStore = await cookies();
+
+    cookieStore.set("session", token, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "lax",
+      path: "/",
+      maxAge: 60 * 60 * 8,
+    });
+
+    console.log("[login] local login completed", {
+      username: localSessionUser.username,
+      id: localSessionUser.id,
+    });
+
+    return Response.json({
+      success: true,
+      user: localSessionUser,
+    });
   }
 
   const ldapUrl = process.env.LDAP_URL?.trim();

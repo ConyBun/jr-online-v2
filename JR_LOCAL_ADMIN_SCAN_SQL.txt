@@ -1,0 +1,116 @@
+-- JR Online local scan admin setup SQL
+-- ใช้สำหรับรันบน SQL Server database: JR_Online
+-- Username: jrscan_admin
+-- Password: JrScan!i7Y$S9gVtw5-YGC
+-- หมายเหตุ: เก็บรหัสนี้ไว้นอก Git และปิด user หลัง scan เสร็จ
+
+IF OBJECT_ID(N'dbo.jr_local_user', N'U') IS NULL
+BEGIN
+  CREATE TABLE dbo.jr_local_user (
+    jr_local_user_id bigint IDENTITY(1,1) NOT NULL PRIMARY KEY,
+    username nvarchar(100) NOT NULL,
+    password_hash nvarchar(255) NOT NULL,
+    mapped_emp_no nvarchar(50) NOT NULL,
+    mapped_username nvarchar(255) NOT NULL,
+    display_name nvarchar(255) NULL,
+    email nvarchar(255) NULL,
+    department nvarchar(255) NULL,
+    cost_center nvarchar(50) NULL,
+    company_code nvarchar(50) NULL,
+    status nvarchar(20) NOT NULL,
+    expires_at datetime2 NULL,
+    cr_by nvarchar(50) NULL,
+    cr_dt datetime2 NOT NULL,
+    upd_by nvarchar(50) NULL,
+    upd_dt datetime2 NOT NULL
+  );
+
+  CREATE UNIQUE INDEX UX_jr_local_user_username
+    ON dbo.jr_local_user (username);
+END;
+
+IF OBJECT_ID(N'dbo.jr_role_user', N'U') IS NULL
+BEGIN
+  CREATE TABLE dbo.jr_role_user (
+    jr_role_id bigint IDENTITY(1,1) NOT NULL PRIMARY KEY,
+    jr_role_emp_no nvarchar(50) NOT NULL,
+    jr_role_username nvarchar(255) NULL,
+    jr_role_name nvarchar(255) NULL,
+    jr_role_email nvarchar(255) NULL,
+    jr_role_role nvarchar(30) NOT NULL,
+    jr_role_status nvarchar(20) NOT NULL,
+    jr_role_cr_by nvarchar(50) NULL,
+    jr_role_cr_dt datetime2 NOT NULL,
+    jr_role_disabled_by nvarchar(50) NULL,
+    jr_role_disabled_dt datetime2 NULL,
+    jr_role_upd_by nvarchar(50) NULL,
+    jr_role_upd_dt datetime2 NOT NULL
+  );
+
+  CREATE UNIQUE INDEX UX_jr_role_user_emp_role
+    ON dbo.jr_role_user (jr_role_emp_no, jr_role_role);
+
+  CREATE INDEX IX_jr_role_user_status
+    ON dbo.jr_role_user (jr_role_status, jr_role_role);
+END;
+
+MERGE dbo.jr_local_user AS target
+USING (
+  SELECT N'jrscan_admin' AS username
+) AS source
+ON UPPER(LTRIM(RTRIM(target.username))) = UPPER(LTRIM(RTRIM(source.username)))
+WHEN MATCHED THEN
+  UPDATE SET
+    password_hash = N'pbkdf2_sha256$310000$fWGN6KL_e8drdGF_XKUQtku3$32$hldJwXgklNAE2INgIJaW4eoqJhbDUkJm0HiwuL7Smvs=',
+    mapped_emp_no = N'0650-800728',
+    mapped_username = N'PHONGPWI',
+    display_name = N'ITone Scan Admin',
+    email = NULL,
+    status = 'ACTIVE',
+    expires_at = NULL,
+    upd_by = 'SYSTEM',
+    upd_dt = SYSDATETIME()
+WHEN NOT MATCHED THEN
+  INSERT (username, password_hash, mapped_emp_no, mapped_username, display_name, email, department, cost_center, company_code, status, expires_at, cr_by, cr_dt, upd_by, upd_dt)
+  VALUES (N'jrscan_admin', N'pbkdf2_sha256$310000$fWGN6KL_e8drdGF_XKUQtku3$32$hldJwXgklNAE2INgIJaW4eoqJhbDUkJm0HiwuL7Smvs=', N'0650-800728', N'PHONGPWI', N'ITone Scan Admin', NULL, NULL, NULL, NULL, 'ACTIVE', NULL, 'SYSTEM', SYSDATETIME(), 'SYSTEM', SYSDATETIME());
+
+MERGE dbo.jr_role_user AS target
+USING (
+  SELECT N'0650-800728' AS jr_role_emp_no, 'ADMIN' AS jr_role_role
+) AS source
+ON target.jr_role_emp_no = source.jr_role_emp_no
+AND target.jr_role_role = source.jr_role_role
+WHEN MATCHED THEN
+  UPDATE SET
+    jr_role_username = N'PHONGPWI',
+    jr_role_name = N'ITone Scan Admin',
+    jr_role_email = NULL,
+    jr_role_status = 'ACTIVE',
+    jr_role_disabled_by = NULL,
+    jr_role_disabled_dt = NULL,
+    jr_role_upd_by = 'SYSTEM',
+    jr_role_upd_dt = SYSDATETIME()
+WHEN NOT MATCHED THEN
+  INSERT (jr_role_emp_no, jr_role_username, jr_role_name, jr_role_email, jr_role_role, jr_role_status, jr_role_cr_by, jr_role_cr_dt, jr_role_disabled_by, jr_role_disabled_dt, jr_role_upd_by, jr_role_upd_dt)
+  VALUES (N'0650-800728', N'PHONGPWI', N'ITone Scan Admin', NULL, 'ADMIN', 'ACTIVE', 'SYSTEM', SYSDATETIME(), NULL, NULL, 'SYSTEM', SYSDATETIME());
+
+-- เช็คหลังรัน
+SELECT username, mapped_emp_no, mapped_username, status, expires_at
+FROM dbo.jr_local_user
+WHERE username = N'jrscan_admin';
+
+SELECT jr_role_emp_no, jr_role_username, jr_role_role, jr_role_status
+FROM dbo.jr_role_user
+WHERE jr_role_emp_no = N'0650-800728'
+  AND jr_role_role = N'ADMIN';
+
+-- Disable after scan
+-- หลัง scan เสร็จ ให้เอา comment ออกจาก 2 คำสั่งด้านล่างแล้วรันเพื่อปิด local admin
+
+-- UPDATE dbo.jr_local_user
+-- SET status = 'INACTIVE', upd_by = 'SYSTEM', upd_dt = SYSDATETIME()
+-- WHERE username = N'jrscan_admin';
+
+-- UPDATE dbo.jr_role_user
+-- SET jr_role_status = 'INACTIVE', jr_role_disabled_by = 'SYSTEM', jr_role_disabled_dt = SYSDATETIME(), jr_role_upd_by = 'SYSTEM', jr_role_upd_dt = SYSDATETIME()
+-- WHERE jr_role_emp_no = N'0650-800728' AND jr_role_role = 'ADMIN';

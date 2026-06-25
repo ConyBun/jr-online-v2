@@ -777,14 +777,16 @@ function parseAttachmentMeta(value: string) {
 
   try {
     const attachments = JSON.parse(value) as Array<{
-      tempId: string;
+      tempId?: string;
+      id?: string;
       name: string;
       type: string;
       size: number;
+      source?: "temp" | "existing";
     }>;
 
     return attachments.filter(
-      (attachment) => attachment.tempId && attachment.name,
+      (attachment) => (attachment.tempId || attachment.id) && attachment.name,
     );
   } catch {
     return [];

@@ -9,6 +9,7 @@
     "dev": "next dev -p 3099",
     "prebuild": "prisma generate",
     "build": "next build",
+    "local-admin:sql": "node scripts/create-local-admin-sql.mjs",
     "start": "set PORT=3099&& set HOSTNAME=0.0.0.0&& node server.js",
     "lint": "eslint"
   },

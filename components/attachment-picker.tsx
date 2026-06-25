@@ -12,10 +12,12 @@ const MAX_TOTAL_SIZE_BYTES = MAX_TOTAL_SIZE_MB * 1024 * 1024;
 const ALLOWED_FILE_EXTENSION_PATTERN = /\.(pdf|jpe?g|png)$/i;
 
 type Attachment = {
-  tempId: string;
+  tempId?: string;
+  id?: string;
   name: string;
   type: string;
   size: number;
+  source?: "temp" | "existing";
 };
 
 type AttachmentPickerProps = {
@@ -30,7 +32,11 @@ export default function AttachmentPicker({ initialAttachments = [] }: Attachment
   const [error, setError] = useState("");
 
   const attachmentNames = attachments.map((file) => file.name).join(", ");
-  const attachmentTempIds = attachments.map((file) => file.tempId).join(",");
+  const attachmentTempIds = attachments
+    .filter((file) => file.source !== "existing")
+    .map((file) => file.tempId)
+    .filter((tempId): tempId is string => Boolean(tempId))
+    .join(",");
   const attachmentMeta = JSON.stringify(attachments);
 
   const selectFiles = async (files: FileList | null) => {
@@ -80,11 +86,14 @@ export default function AttachmentPicker({ initialAttachments = [] }: Attachment
       setAttachments((current) => [...current, ...uploaded]);
     } catch (uploadError) {
       await Promise.allSettled(
-        uploaded.map((attachment) =>
-          fetch(`${withAppBasePath("/api/attachments/temp")}?id=${encodeURIComponent(attachment.tempId)}`, {
-            method: "DELETE",
-          }),
-        ),
+        uploaded
+          .map((attachment) => attachment.tempId)
+          .filter((tempId): tempId is string => Boolean(tempId))
+          .map((tempId) =>
+            fetch(`${withAppBasePath("/api/attachments/temp")}?id=${encodeURIComponent(tempId)}`, {
+              method: "DELETE",
+            }),
+          ),
       );
       setError(
         uploadError instanceof Error
@@ -100,7 +109,7 @@ export default function AttachmentPicker({ initialAttachments = [] }: Attachment
   const removeFile = (removeIndex: number) => {
     const removed = attachments[removeIndex];
 
-    if (removed) {
+    if (removed?.source !== "existing" && removed?.tempId) {
       void fetch(`${withAppBasePath("/api/attachments/temp")}?id=${encodeURIComponent(removed.tempId)}`, {
         method: "DELETE",
       });
@@ -204,7 +213,11 @@ export default function AttachmentPicker({ initialAttachments = [] }: Attachment
               </div>
               <div className="border-r border-slate-200 px-2 py-1 text-center">
                 <a
-                  href={`${withAppBasePath("/api/attachments/temp")}?id=${encodeURIComponent(file.tempId)}`}
+                  href={
+                    file.source === "existing" && file.id
+                      ? `${withAppBasePath("/api/attachments")}/${encodeURIComponent(file.id)}`
+                      : `${withAppBasePath("/api/attachments/temp")}?id=${encodeURIComponent(file.tempId ?? "")}`
+                  }
                   target="_blank"
                   rel="noreferrer"
                   className="inline-flex h-6 w-8 items-center justify-center rounded-sm bg-[#7f1d1d] text-white hover:bg-[#991b1b]"
@@ -214,14 +227,18 @@ export default function AttachmentPicker({ initialAttachments = [] }: Attachment
                 </a>
               </div>
               <div className="px-2 py-1 text-center">
-                <button
-                  type="button"
-                  onClick={() => removeFile(index)}
-                  className="inline-flex h-6 w-8 items-center justify-center rounded-sm bg-[#111827] text-white hover:bg-[#7f1d1d]"
-                  title={`ลบ ${file.name}`}
-                >
-                  <Trash2 size={13} />
-                </button>
+                {file.source === "existing" ? (
+                  <span className="inline-flex h-6 w-8 items-center justify-center text-slate-400">-</span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => removeFile(index)}
+                    className="inline-flex h-6 w-8 items-center justify-center rounded-sm bg-[#111827] text-white hover:bg-[#7f1d1d]"
+                    title={`ลบ ${file.name}`}
+                  >
+                    <Trash2 size={13} />
+                  </button>
+                )}
               </div>
             </div>
           ))
@@ -276,5 +293,6 @@ async function uploadTempFile(file: File): Promise<Attachment> {
     name: data.attachment.name,
     type: data.attachment.type || getFileExtension(data.attachment.name),
     size: data.attachment.size,
+    source: "temp",
   };
 }
