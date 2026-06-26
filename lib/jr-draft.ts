@@ -14,7 +14,8 @@ import {
 } from "@/lib/jr-request";
 import { getDefaultStatusSeq, getDefaultStatusSeqSup, JR_STATUS } from "@/lib/jr-status";
 import { isAdminUser } from "@/lib/roles";
-import { getAuditUserId, type SessionUser } from "@/lib/session";
+import { getAuditUserId } from "@/lib/audit-user";
+import type { SessionUser } from "@/lib/session";
 
 export type JrDraftData = JrRequestInput & {
   jrNo?: string;
@@ -85,7 +86,7 @@ export async function saveJrDraft(formData: FormData, user: SessionUser) {
   const isAdmin = await isAdminUser(user);
   const draftStatusSeq = getDefaultStatusSeq(JR_STATUS.DRAFT);
   const draftStatusSeqSup = getDefaultStatusSeqSup(JR_STATUS.DRAFT);
-  const auditUserId = getAuditUserId(user);
+  const auditUserId = await getAuditUserId(user);
 
   if (existing) {
     const isAdminEditingOtherDraft = isAdmin && existing.employeeNo !== user.id;
@@ -295,7 +296,7 @@ export async function getJrDraft(draftId: string, user: SessionUser) {
 
 export async function markJrDraftConverted(draftId: string, user: SessionUser) {
   const isAdmin = await isAdminUser(user);
-  const auditUserId = getAuditUserId(user);
+  const auditUserId = await getAuditUserId(user);
 
   await prisma.$executeRaw`
     UPDATE dbo.jr_req

@@ -9,7 +9,8 @@ import {
   isAdminUser,
 } from "@/lib/roles";
 import { JR_STATUS } from "@/lib/jr-status";
-import { getAuditUserId, type SessionUser } from "@/lib/session";
+import { getAuditUserId } from "@/lib/audit-user";
+import type { SessionUser } from "@/lib/session";
 import { ensureJrWhoCanReadColumn, syncJrWhoCanReadUsers } from "@/lib/jr-who-can-read";
 
 export type AssignmentUnitCode = "M" | "UT" | "ENG";
@@ -224,7 +225,7 @@ export async function assignJrToTechnicians(
 
   await ensureJrAssignTable();
   await ensureJrWhoCanReadColumn();
-  const auditUserId = getAuditUserId(user);
+  const auditUserId = await getAuditUserId(user);
 
   if (input.assignments.length === 0) {
     throw new Error("กรุณาเลือกหน่วยงานและพนักงานรับผิดชอบอย่างน้อย 1 รายการ");
@@ -395,7 +396,7 @@ export async function updateAssignedJrDetail(input: {
   const detail = input.detail.trim();
   const isAdmin = await isAdminUser(input.user);
   const canDispatch = await hasRoleUser(input.user, ["DISPATCHER"]);
-  const auditUserId = getAuditUserId(input.user);
+  const auditUserId = await getAuditUserId(input.user);
 
   if (!isAdmin && !canDispatch) {
     throw new Error("You do not have permission to edit JR detail.");
@@ -487,7 +488,7 @@ export async function acceptJrAssignment(
   await ensureJrAssignTable();
   await ensureJrWhoCanReadColumn();
   const isAdmin = await isAdminUser(user);
-  const auditUserId = getAuditUserId(user);
+  const auditUserId = await getAuditUserId(user);
 
   return await prisma.$transaction(async (tx) => {
     const assignmentRows = await tx.$queryRaw<
@@ -612,7 +613,7 @@ export async function rejectJrAssignment({
 
   const reason = remark.trim();
   const isAdmin = await isAdminUser(user);
-  const auditUserId = getAuditUserId(user);
+  const auditUserId = await getAuditUserId(user);
 
   if (!reason) {
     throw new Error("กรุณาระบุเหตุผลที่ไม่รับงาน");

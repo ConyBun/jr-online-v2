@@ -16,6 +16,7 @@ type AssignmentTokenRow = {
   jr_asg_emp_no: string | null;
   jr_asg_emp_name: string | null;
   jr_asg_email: string | null;
+  jr_asg_emp_user_id: string | null;
   jr_req_status: string | null;
 };
 
@@ -121,12 +122,26 @@ export async function getAssignmentToken(token: string) {
       a.jr_asg_emp_no,
       a.jr_asg_emp_name,
       a.jr_asg_email,
+      technician.emp_user_id AS jr_asg_emp_user_id,
       r.jr_req_status
     FROM dbo.jr_assign_token t
     JOIN dbo.jr_assign a
       ON a.jr_asg_id = t.jr_atok_asg_id
     JOIN dbo.jr_req r
       ON r.jr_req_id = t.jr_atok_req_id
+    OUTER APPLY (
+      SELECT TOP (1) emp_user_id
+      FROM dbo.emp_mstr emp
+      WHERE emp.emp_person_num = a.jr_asg_emp_no
+         OR emp.emp_scg_emp_id = a.jr_asg_emp_no
+         OR emp.emp_user_id = a.jr_asg_emp_no
+      ORDER BY
+        CASE
+          WHEN emp.emp_user_id = a.jr_asg_emp_no THEN 0
+          WHEN emp.emp_scg_emp_id = a.jr_asg_emp_no THEN 1
+          ELSE 2
+        END ASC
+    ) technician
     WHERE t.jr_atok_hash = ${hashToken(token)}
       AND t.jr_atok_status = ${"ACTIVE"}
       AND t.jr_atok_used_dt IS NULL

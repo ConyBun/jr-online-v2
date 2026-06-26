@@ -4,7 +4,8 @@ import { sendJrRecallNotificationEmailFromRequest } from "@/lib/jr-email";
 import { ensureJrReferenceColumns } from "@/lib/jr-reference-columns";
 import { isAdminUser } from "@/lib/roles";
 import { getDefaultStatusSeq, getDefaultStatusSeqSup, JR_STATUS } from "@/lib/jr-status";
-import { getAuditUserId, type SessionUser } from "@/lib/session";
+import { getAuditUserId } from "@/lib/audit-user";
+import type { SessionUser } from "@/lib/session";
 
 type RecallableJrRow = {
   jr_req_id: string;
@@ -35,7 +36,7 @@ export async function recallJrForRevision({
   requestOrigin?: string;
 }) {
   const isAdmin = await isAdminUser(user);
-  const auditUserId = getAuditUserId(user);
+  const auditUserId = await getAuditUserId(user);
   await ensureJrReferenceColumns();
 
   const recalled = await prisma.$transaction(async (tx) => {

@@ -102,9 +102,11 @@ export async function POST(request: Request) {
 }
 
 function buildAssignmentActor(tokenRow: NonNullable<Awaited<ReturnType<typeof getAssignmentToken>>>): SessionUser {
+  const username = tokenRow.jr_asg_emp_user_id || tokenRow.jr_atok_emp_no;
+
   return {
     id: tokenRow.jr_atok_emp_no,
-    username: tokenRow.jr_atok_emp_no,
+    username,
     name: tokenRow.jr_asg_emp_name || tokenRow.jr_atok_emp_no,
     email: tokenRow.jr_asg_email,
     department: null,

@@ -1,7 +1,8 @@
 import { formatJrNo, getBangkokDateKey } from "@/lib/jr-number";
 import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/db";
-import { getAuditUserId, type SessionUser } from "@/lib/session";
+import { getAuditUserId } from "@/lib/audit-user";
+import type { SessionUser } from "@/lib/session";
 import {
   moveTempAttachmentToJr,
   validateTempAttachmentSet,
@@ -126,7 +127,7 @@ export async function createJrRequest(input: JrRequestInput, user: SessionUser) 
   const jrNoPrefix = user.plantCode ? `${user.plantCode.trim().toUpperCase()}-` : "";
   const waitApproveSeq = getDefaultStatusSeq(JR_STATUS.WAIT_APPROVE);
   const waitApproveSeqSup = getDefaultStatusSeqSup(JR_STATUS.WAIT_APPROVE);
-  const auditUserId = getAuditUserId(user);
+  const auditUserId = await getAuditUserId(user);
 
   await ensureJrRequestColumns();
 
@@ -331,7 +332,7 @@ export async function submitDraftJrRequest(
   const jrNoPrefix = user.plantCode ? `${user.plantCode.trim().toUpperCase()}-` : "";
   const waitApproveSeq = getDefaultStatusSeq(JR_STATUS.WAIT_APPROVE);
   const waitApproveSeqSup = getDefaultStatusSeqSup(JR_STATUS.WAIT_APPROVE);
-  const auditUserId = getAuditUserId(user);
+  const auditUserId = await getAuditUserId(user);
 
   if (!/^\d+$/.test(draftId)) {
     return await createJrRequest(input, user);
@@ -630,7 +631,7 @@ export async function resubmitRevisedJrRequest(
   const missingFields = validateJrRequestInput(input);
   const waitApproveSeq = getDefaultStatusSeq(JR_STATUS.WAIT_APPROVE);
   const waitApproveSeqSup = getDefaultStatusSeqSup(JR_STATUS.WAIT_APPROVE);
-  const auditUserId = getAuditUserId(user);
+  const auditUserId = await getAuditUserId(user);
   await ensureJrRequestColumns();
 
   if (missingFields.length > 0) {
@@ -808,7 +809,7 @@ export async function saveRevisedJrRequest(
   user: SessionUser,
 ) {
   const isAdmin = await isAdminUser(user);
-  const auditUserId = getAuditUserId(user);
+  const auditUserId = await getAuditUserId(user);
   const tempAttachmentIds = parseTempAttachmentIds(input.attachmentTempIds);
   await ensureJrRequestColumns();
   await validateRequestAttachments(tempAttachmentIds, user.id);

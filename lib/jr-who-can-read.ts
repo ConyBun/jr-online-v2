@@ -1,4 +1,5 @@
 import { Prisma } from "@/generated/prisma/client";
+import { isServiceUserId } from "@/lib/audit-user";
 import { prisma } from "@/lib/db";
 
 type DbClient = Prisma.TransactionClient | typeof prisma;
@@ -210,12 +211,9 @@ async function resolveEmpUserIds(
   `;
   const mappedUserIds = rows
     .map((row) => row.emp_user_id?.trim().toUpperCase())
-    .filter((value): value is string => Boolean(value));
-  const directUserIds = values
-    .filter((value) => /^[a-z][a-z0-9._-]*$/i.test(value))
-    .map((value) => value.toUpperCase());
+    .filter((value): value is string => Boolean(value) && !isServiceUserId(value));
 
-  return Array.from(new Set([...mappedUserIds, ...directUserIds]));
+  return Array.from(new Set(mappedUserIds));
 }
 
 async function replaceJrWhoCanReadUsers(

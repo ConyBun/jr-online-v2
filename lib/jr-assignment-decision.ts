@@ -4,7 +4,8 @@ import { sendJrRequesterDecisionEmailFromRequest } from "@/lib/jr-email";
 import { getDefaultStatusSeq, getDefaultStatusSeqSup, JR_STATUS } from "@/lib/jr-status";
 import { syncJrWhoCanReadUsers } from "@/lib/jr-who-can-read";
 import { hasRoleUser } from "@/lib/roles";
-import { getAuditUserId, type SessionUser } from "@/lib/session";
+import { getAuditUserId } from "@/lib/audit-user";
+import type { SessionUser } from "@/lib/session";
 
 export type AssignmentDecisionAction = "REVISE" | "REJECTED";
 
@@ -49,7 +50,7 @@ export async function decideJrFromAssignment({
   }
 
   const canDecide = await hasRoleUser(user, ["ADMIN", "DISPATCHER"]);
-  const auditUserId = getAuditUserId(user);
+  const auditUserId = await getAuditUserId(user);
 
   if (!canDecide) {
     throw new JrAssignmentDecisionError("คุณไม่มีสิทธิ์ดำเนินการกับ JR นี้", "FORBIDDEN");

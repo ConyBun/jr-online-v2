@@ -25,7 +25,3 @@ export async function verifySessionToken(token: string) {
   const { payload } = await jwtVerify(token, secret);
   return payload as SessionUser;
 }
-
-export function getAuditUserId(user: Pick<SessionUser, "id" | "username">) {
-  return user.username?.trim() || user.id;
-}

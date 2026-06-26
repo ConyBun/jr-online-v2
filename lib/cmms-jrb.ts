@@ -6,6 +6,7 @@ type CmmsJrbSourceRow = {
   jr_req_no: string | null;
   jr_req_rank: string | null;
   jr_req_emp_no: string | null;
+  jr_req_cmms_user_id: string | null;
   jr_req_need_date: string | null;
   jr_req_date: string | null;
   jr_req_time: string | null;
@@ -16,10 +17,12 @@ type CmmsJrbSourceRow = {
   jr_req_detail: string | null;
   jr_req_op_status: string | null;
   jr_asg_emp_no: string | null;
+  jr_asg_cmms_user_id: string | null;
 };
 
 type CmmsJrbMemberRow = {
   emp_no: string | null;
+  cmms_user_id: string | null;
 };
 
 type NextIdRow = {
@@ -39,6 +42,7 @@ export async function syncAcceptedJrToCmmsHist({
       r.jr_req_no,
       r.jr_req_rank,
       r.jr_req_emp_no,
+      requester.emp_user_id AS jr_req_cmms_user_id,
       CONVERT(varchar(8), r.jr_req_need_dt, 112) AS jr_req_need_date,
       CONVERT(varchar(8), r.jr_req_cr_dt, 112) AS jr_req_date,
       REPLACE(CONVERT(varchar(5), r.jr_req_cr_dt, 108), ':', '.') AS jr_req_time,
@@ -48,10 +52,37 @@ export async function syncAcceptedJrToCmmsHist({
       r.jr_req_pbm_code,
       r.jr_req_detail,
       r.jr_req_op_status,
-      a.jr_asg_emp_no
+      a.jr_asg_emp_no,
+      technician.emp_user_id AS jr_asg_cmms_user_id
     FROM dbo.jr_assign a
     JOIN dbo.jr_req r
       ON r.jr_req_id = a.jr_asg_req_id
+    OUTER APPLY (
+      SELECT TOP (1) emp_user_id
+      FROM dbo.emp_mstr emp
+      WHERE emp.emp_person_num = r.jr_req_emp_no
+         OR emp.emp_scg_emp_id = r.jr_req_emp_no
+         OR emp.emp_user_id = r.jr_req_emp_no
+      ORDER BY
+        CASE
+          WHEN emp.emp_user_id = r.jr_req_emp_no THEN 0
+          WHEN emp.emp_scg_emp_id = r.jr_req_emp_no THEN 1
+          ELSE 2
+        END ASC
+    ) requester
+    OUTER APPLY (
+      SELECT TOP (1) emp_user_id
+      FROM dbo.emp_mstr emp
+      WHERE emp.emp_person_num = a.jr_asg_emp_no
+         OR emp.emp_scg_emp_id = a.jr_asg_emp_no
+         OR emp.emp_user_id = a.jr_asg_emp_no
+      ORDER BY
+        CASE
+          WHEN emp.emp_user_id = a.jr_asg_emp_no THEN 0
+          WHEN emp.emp_scg_emp_id = a.jr_asg_emp_no THEN 1
+          ELSE 2
+        END ASC
+    ) technician
     WHERE a.jr_asg_id = ${assignmentId}
   `;
 
@@ -73,20 +104,50 @@ export async function syncAcceptedJrToCmmsHist({
   const plant = mapCmmsPlantCode(rawPlant);
 
   const memberRows = await prisma.$queryRaw<CmmsJrbMemberRow[]>`
-    SELECT a.jr_asg_emp_no AS emp_no
+    SELECT
+      a.jr_asg_emp_no AS emp_no,
+      technician.emp_user_id AS cmms_user_id
     FROM dbo.jr_assign a
+    OUTER APPLY (
+      SELECT TOP (1) emp_user_id
+      FROM dbo.emp_mstr emp
+      WHERE emp.emp_person_num = a.jr_asg_emp_no
+         OR emp.emp_scg_emp_id = a.jr_asg_emp_no
+         OR emp.emp_user_id = a.jr_asg_emp_no
+      ORDER BY
+        CASE
+          WHEN emp.emp_user_id = a.jr_asg_emp_no THEN 0
+          WHEN emp.emp_scg_emp_id = a.jr_asg_emp_no THEN 1
+          ELSE 2
+        END ASC
+    ) technician
     WHERE a.jr_asg_req_id = ${source.jr_req_id}
       AND a.jr_asg_status = ${"ACCEPTED"}
 
     UNION
 
-    SELECT t.jr_team_emp_no AS emp_no
+    SELECT
+      t.jr_team_emp_no AS emp_no,
+      team_member.emp_user_id AS cmms_user_id
     FROM dbo.jr_assign_team t
+    OUTER APPLY (
+      SELECT TOP (1) emp_user_id
+      FROM dbo.emp_mstr emp
+      WHERE emp.emp_person_num = t.jr_team_emp_no
+         OR emp.emp_scg_emp_id = t.jr_team_emp_no
+         OR emp.emp_user_id = t.jr_team_emp_no
+      ORDER BY
+        CASE
+          WHEN emp.emp_user_id = t.jr_team_emp_no THEN 0
+          WHEN emp.emp_scg_emp_id = t.jr_team_emp_no THEN 1
+          ELSE 2
+        END ASC
+    ) team_member
     WHERE t.jr_team_req_id = ${source.jr_req_id}
       AND t.jr_team_status = ${"ACTIVE"}
   `;
 
-  const memberText = uniqueValues(memberRows.map((row) => row.emp_no))
+  const memberText = uniqueValues(memberRows.map((row) => row.cmms_user_id || row.emp_no))
     .map((value) => value.toUpperCase())
     .slice(0, 20)
     .join(",");
@@ -95,10 +156,9 @@ export async function syncAcceptedJrToCmmsHist({
 
   const problemCode = source.jr_req_pbm_code || getProblemCodeFromDetail(detail);
 
-  const actor = truncate(
-    (user.username || user.id)?.toUpperCase(),
-    30,
-  );
+  const requesterCmmsUserId = source.jr_req_cmms_user_id || source.jr_req_emp_no;
+  const technicianCmmsUserId = source.jr_asg_cmms_user_id || source.jr_asg_emp_no;
+  const actor = truncate((await resolveCmmsUserId(user.username || user.id))?.toUpperCase(), 30);
 
   if (!isBreakdownWorkType(source.jr_req_work_type)) {
     const jrpId = await getNextJrpId(plant);
@@ -116,7 +176,7 @@ export async function syncAcceptedJrToCmmsHist({
           ${truncate(source.jr_req_rank, 8)} AS jrp_rank_code,
 
           ${truncate(
-            source.jr_req_emp_no?.toUpperCase(),
+            requesterCmmsUserId?.toUpperCase(),
             30,
           )} AS jrp_inform_by,
 
@@ -133,7 +193,7 @@ export async function syncAcceptedJrToCmmsHist({
           ${truncate(problemCode, 8)} AS jrp_pbm_code,
 
           ${truncate(
-            source.jr_asg_emp_no?.toUpperCase(),
+            technicianCmmsUserId?.toUpperCase(),
             30,
           )} AS jrp_eng_response_by,
 
@@ -240,7 +300,7 @@ export async function syncAcceptedJrToCmmsHist({
         ${truncate(source.jr_req_rank, 8)} AS jrb_rank_code,
 
         ${truncate(
-          source.jr_req_emp_no?.toUpperCase(),
+          requesterCmmsUserId?.toUpperCase(),
           30,
         )} AS jrb_inform_by,
 
@@ -263,7 +323,7 @@ export async function syncAcceptedJrToCmmsHist({
         ${truncate(problemCode, 8)} AS jrb_pbm_code,
 
         ${truncate(
-          source.jr_asg_emp_no?.toUpperCase(),
+          technicianCmmsUserId?.toUpperCase(),
           30,
         )} AS jrb_eng_response_by,
 
@@ -426,6 +486,31 @@ function uniqueValues(values: Array<string | null>) {
         .filter((value): value is string => Boolean(value)),
     ),
   );
+}
+
+async function resolveCmmsUserId(value: string | null | undefined) {
+  const trimmedValue = value?.trim();
+
+  if (!trimmedValue) {
+    return null;
+  }
+
+  const rows = await prisma.$queryRaw<Array<{ emp_user_id: string | null }>>`
+    SELECT TOP (1) emp_user_id
+    FROM dbo.emp_mstr
+    WHERE emp_person_num = ${trimmedValue}
+       OR emp_scg_emp_id = ${trimmedValue}
+       OR emp_user_id = ${trimmedValue}
+       OR emp_email_bus = ${trimmedValue}
+    ORDER BY
+      CASE
+        WHEN emp_user_id = ${trimmedValue} THEN 0
+        WHEN emp_scg_emp_id = ${trimmedValue} THEN 1
+        ELSE 2
+      END ASC
+  `;
+
+  return rows[0]?.emp_user_id?.trim() || trimmedValue;
 }
 
 function getPlantFromJrNo(jrNo: string) {
