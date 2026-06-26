@@ -723,7 +723,7 @@ export async function getJrAssignmentTeamMembers(assignmentIds: string[]) {
     return [];
   }
 
-  return await prisma.$queryRawUnsafe<JrAssignmentTeamMember[]>(`
+  return await prisma.$queryRaw<JrAssignmentTeamMember[]>`
     SELECT
       CONVERT(varchar(30), jr_team_id) AS jr_team_id,
       CONVERT(varchar(30), jr_team_asg_id) AS jr_team_asg_id,
@@ -734,10 +734,10 @@ export async function getJrAssignmentTeamMembers(assignmentIds: string[]) {
       jr_team_cc,
       jr_team_email
     FROM dbo.jr_assign_team
-    WHERE jr_team_asg_id IN (${idList.join(",")})
-      AND jr_team_status = 'ACTIVE'
+    WHERE jr_team_asg_id IN (${Prisma.join(idList)})
+      AND jr_team_status = ${"ACTIVE"}
     ORDER BY jr_team_cr_dt ASC, jr_team_id ASC
-  `);
+  `;
 }
 
 export async function addJrAssignmentTeamMembers({
