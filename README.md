@@ -96,6 +96,10 @@ SMTP_PORT=
 SMTP_USER=
 SMTP_PASSWORD=
 
+# Optional but recommended for production/standalone deployments.
+# Must point to the persistent uploads folder that the Node.js service can write to.
+JR_UPLOAD_ROOT=D:\JR_Online\jronline\uploads
+
 ---
 
 ## Install

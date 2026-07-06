@@ -10,6 +10,7 @@ import {
   Home,
   LogOut,
   MessageCircleQuestion,
+  Radio,
   ShieldCheck,
   Stamp,
   Users,
@@ -26,6 +27,7 @@ import { withAppBasePath } from "@/lib/app-paths";
 
 type ActiveMenu =
   | "home"
+  | "breakdown"
   | "create"
   | "list"
   | "approval"
@@ -40,6 +42,7 @@ type AppSidebarProps = {
 
 const menuItems = [
   { key: "home", href: "/main", label: "หน้าหลัก", icon: <Home size={34} /> },
+  { key: "breakdown", href: "/jr-breakdown", label: "JR Breakdown", icon: <Radio size={34} /> },
   { key: "create", href: "/create-jr", label: "Create Request", icon: <FilePlus2 size={34} /> },
   { key: "list", href: "/my-jr", label: "My JR", icon: <ClipboardList size={34} /> },
   { key: "approval", href: "/approval-jr", label: "รออนุมัติ", icon: <Stamp size={34} /> },

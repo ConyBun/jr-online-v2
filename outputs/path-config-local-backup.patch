@@ -1,0 +1,75 @@
+﻿diff --git a/lib/app-paths.ts b/lib/app-paths.ts
+index ea8ea08..6f79ec1 100644
+--- a/lib/app-paths.ts
++++ b/lib/app-paths.ts
+@@ -1,7 +1,28 @@
+-const PRODUCTION_BASE_PATH = "/jronline";
++const DEFAULT_PRODUCTION_BASE_PATH = "/jronline";
++
++function normalizeBasePath(value: string | undefined) {
++  const trimmedValue = value?.trim();
++
++  if (!trimmedValue) {
++    return "";
++  }
++
++  const basePath = trimmedValue.startsWith("/")
++    ? trimmedValue
++    : `/${trimmedValue}`;
++
++  return basePath === "/" ? "" : basePath.replace(/\/+$/, "");
++}
+ 
+ export function getAppBasePath() {
+-  return process.env.NODE_ENV === "production" ? PRODUCTION_BASE_PATH : "";
++  const configuredBasePath = normalizeBasePath(
++    process.env.NEXT_PUBLIC_APP_BASE_PATH
++  );
++
++  return (
++    configuredBasePath ||
++    (process.env.NODE_ENV === "production" ? DEFAULT_PRODUCTION_BASE_PATH : "")
++  );
+ }
+ 
+ export function withAppBasePath(path: string) {
+diff --git a/next.config.ts b/next.config.ts
+index cc2467e..b9da805 100644
+--- a/next.config.ts
++++ b/next.config.ts
+@@ -50,10 +50,34 @@ const securityHeaders = [
+ ];
+ 
+ const isProd = process.env.NODE_ENV === "production";
++const DEFAULT_PRODUCTION_BASE_PATH = "/jronline";
++
++function normalizeBasePath(value: string | undefined) {
++  const trimmedValue = value?.trim();
++
++  if (!trimmedValue) {
++    return "";
++  }
++
++  const basePath = trimmedValue.startsWith("/")
++    ? trimmedValue
++    : `/${trimmedValue}`;
++
++  return basePath === "/" ? "" : basePath.replace(/\/+$/, "");
++}
++
++const configuredBasePath = normalizeBasePath(
++  process.env.NEXT_PUBLIC_APP_BASE_PATH ?? process.env.APP_BASE_PATH
++);
++const appBasePath =
++  configuredBasePath || (isProd ? DEFAULT_PRODUCTION_BASE_PATH : "");
+ 
+ const nextConfig: NextConfig = {
+   allowedDevOrigins: ["192.168.8.91"],
+-  basePath: isProd ? "/jronline" : "",
++  basePath: appBasePath,
++  env: {
++    NEXT_PUBLIC_APP_BASE_PATH: appBasePath,
++  },
+   output: "standalone",
+   async headers() {
+     return [

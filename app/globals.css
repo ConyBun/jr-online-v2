@@ -169,8 +169,89 @@ html[data-view-mode="mobile"] .view-mode-switcher-mobile {
   background-color: #fef2f2;
 }
 
+.jr-breakdown-form [data-jr-breakdown-field] {
+  transition: outline-color 150ms ease, background-color 150ms ease;
+}
+
+.jr-breakdown-form [data-jr-breakdown-field][data-jr-invalid="true"] {
+  outline: 2px solid #dc2626;
+  outline-offset: 3px;
+  background-color: #fef2f2;
+}
+
+@media (max-width: 767px) {
+  html[data-view-mode="auto"] .jr-breakdown-page {
+    display: block;
+  }
+
+  html[data-view-mode="auto"] .jr-breakdown-content {
+    padding: 12px;
+  }
+
+  html[data-view-mode="auto"] .jr-breakdown-form {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+
+  html[data-view-mode="auto"] .jr-breakdown-form > section,
+  html[data-view-mode="auto"] .jr-breakdown-submit-panel {
+    border-radius: 12px;
+    padding: 14px;
+  }
+
+  html[data-view-mode="auto"] .jr-breakdown-form input,
+  html[data-view-mode="auto"] .jr-breakdown-form select,
+  html[data-view-mode="auto"] .jr-breakdown-form textarea {
+    font-size: 16px;
+  }
+
+  html[data-view-mode="auto"] .jr-breakdown-voice-button {
+    min-height: 56px;
+    font-size: 15px;
+  }
+
+  html[data-view-mode="auto"] .jr-breakdown-submit-panel {
+    box-shadow: none;
+  }
+}
+
+html[data-view-mode="mobile"] .jr-breakdown-page {
+  display: block;
+}
+
+html[data-view-mode="mobile"] .jr-breakdown-content {
+  padding: 12px;
+}
+
+html[data-view-mode="mobile"] .jr-breakdown-form {
+  grid-template-columns: 1fr;
+  gap: 12px;
+}
+
+html[data-view-mode="mobile"] .jr-breakdown-form > section,
+html[data-view-mode="mobile"] .jr-breakdown-submit-panel {
+  border-radius: 12px;
+  padding: 14px;
+}
+
+html[data-view-mode="mobile"] .jr-breakdown-form input,
+html[data-view-mode="mobile"] .jr-breakdown-form select,
+html[data-view-mode="mobile"] .jr-breakdown-form textarea {
+  font-size: 16px;
+}
+
+html[data-view-mode="mobile"] .jr-breakdown-voice-button {
+  min-height: 56px;
+  font-size: 15px;
+}
+
+html[data-view-mode="mobile"] .jr-breakdown-submit-panel {
+  box-shadow: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .jr-create-form [data-jr-field] {
+  .jr-create-form [data-jr-field],
+  .jr-breakdown-form [data-jr-breakdown-field] {
     transition: none;
   }
 }

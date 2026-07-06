@@ -213,11 +213,7 @@ export default function AttachmentPicker({ initialAttachments = [] }: Attachment
               </div>
               <div className="border-r border-slate-200 px-2 py-1 text-center">
                 <a
-                  href={
-                    file.source === "existing" && file.id
-                      ? `${withAppBasePath("/api/attachments")}/${encodeURIComponent(file.id)}`
-                      : `${withAppBasePath("/api/attachments/temp")}?id=${encodeURIComponent(file.tempId ?? "")}`
-                  }
+                  href={getAttachmentPreviewUrl(file) ?? "#"}
                   target="_blank"
                   rel="noreferrer"
                   className="inline-flex h-6 w-8 items-center justify-center rounded-sm bg-[#7f1d1d] text-white hover:bg-[#991b1b]"
@@ -263,6 +259,18 @@ function formatFileSize(size: number) {
 function getFileExtension(fileName: string) {
   const extension = fileName.split(".").pop();
   return extension ? `.${extension}` : "";
+}
+
+function getAttachmentPreviewUrl(file: Attachment) {
+  if (file.source === "existing") {
+    return file.id
+      ? `${withAppBasePath("/api/attachments")}/${encodeURIComponent(file.id)}`
+      : null;
+  }
+
+  return file.tempId
+    ? `${withAppBasePath("/api/attachments/temp")}?id=${encodeURIComponent(file.tempId)}`
+    : null;
 }
 
 async function uploadTempFile(file: File): Promise<Attachment> {

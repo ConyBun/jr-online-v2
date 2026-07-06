@@ -147,7 +147,7 @@ export async function syncAcceptedJrToCmmsHist({
       AND t.jr_team_status = ${"ACTIVE"}
   `;
 
-  const memberText = uniqueValues(memberRows.map((row) => row.cmms_user_id || row.emp_no))
+  const memberText = uniqueValues(memberRows.map((row) => row.emp_no || row.cmms_user_id))
     .map((value) => value.toUpperCase())
     .slice(0, 20)
     .join(",");
@@ -156,8 +156,8 @@ export async function syncAcceptedJrToCmmsHist({
 
   const problemCode = source.jr_req_pbm_code || getProblemCodeFromDetail(detail);
 
-  const requesterCmmsUserId = source.jr_req_cmms_user_id || source.jr_req_emp_no;
-  const technicianCmmsUserId = source.jr_asg_cmms_user_id || source.jr_asg_emp_no;
+  const requesterInformBy = source.jr_req_emp_no || source.jr_req_cmms_user_id;
+  const technicianResponseBy = source.jr_asg_emp_no || source.jr_asg_cmms_user_id;
   const actor = truncate((await resolveCmmsUserId(user.username || user.id))?.toUpperCase(), 30);
 
   if (!isBreakdownWorkType(source.jr_req_work_type)) {
@@ -176,7 +176,7 @@ export async function syncAcceptedJrToCmmsHist({
           ${truncate(source.jr_req_rank, 8)} AS jrp_rank_code,
 
           ${truncate(
-            requesterCmmsUserId?.toUpperCase(),
+            requesterInformBy?.toUpperCase(),
             30,
           )} AS jrp_inform_by,
 
@@ -193,7 +193,7 @@ export async function syncAcceptedJrToCmmsHist({
           ${truncate(problemCode, 8)} AS jrp_pbm_code,
 
           ${truncate(
-            technicianCmmsUserId?.toUpperCase(),
+            technicianResponseBy?.toUpperCase(),
             30,
           )} AS jrp_eng_response_by,
 
@@ -300,7 +300,7 @@ export async function syncAcceptedJrToCmmsHist({
         ${truncate(source.jr_req_rank, 8)} AS jrb_rank_code,
 
         ${truncate(
-          requesterCmmsUserId?.toUpperCase(),
+          requesterInformBy?.toUpperCase(),
           30,
         )} AS jrb_inform_by,
 
@@ -323,7 +323,7 @@ export async function syncAcceptedJrToCmmsHist({
         ${truncate(problemCode, 8)} AS jrb_pbm_code,
 
         ${truncate(
-          technicianCmmsUserId?.toUpperCase(),
+          technicianResponseBy?.toUpperCase(),
           30,
         )} AS jrb_eng_response_by,
 

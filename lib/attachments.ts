@@ -1,6 +1,7 @@
 import { randomUUID } from "crypto";
 import { mkdir, readFile, rename, stat, unlink, writeFile } from "fs/promises";
 import path from "path";
+import { getUploadRoot, isPathInside, toStoredUploadPath } from "@/lib/upload-paths";
 
 export const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024;
 export const MAX_TOTAL_SIZE_BYTES = 50 * 1024 * 1024;
@@ -8,7 +9,7 @@ export const MAX_ATTACHMENT_COUNT = 50;
 
 const TEMP_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-const UPLOAD_ROOT = path.join(process.cwd(), "uploads");
+const UPLOAD_ROOT = getUploadRoot();
 const TEMP_ROOT = path.join(UPLOAD_ROOT, "tmp");
 
 export type TempAttachmentMeta = {
@@ -100,7 +101,7 @@ export async function moveTempAttachmentToJr(
   return {
     ...meta,
     storedName: finalName,
-    filePath: finalPath,
+    filePath: toStoredUploadPath(finalPath),
   };
 }
 
@@ -190,10 +191,10 @@ function sanitizePathSegment(value: string) {
 function detectAllowedFileType(fileName: string, reportedMimeType: string, bytes: Buffer) {
   const extension = fileName.split(".").pop()?.toLowerCase() ?? "";
   const normalizedMimeType = reportedMimeType.trim().toLowerCase();
-  const allowsReportedMimeType = (expectedMimeType: string) =>
+  const allowsReportedMimeType = (...expectedMimeTypes: string[]) =>
     !normalizedMimeType ||
     normalizedMimeType === "application/octet-stream" ||
-    normalizedMimeType === expectedMimeType;
+    expectedMimeTypes.includes(normalizedMimeType);
 
   if (extension === "pdf") {
     if (!allowsReportedMimeType("application/pdf")) {
@@ -208,7 +209,7 @@ function detectAllowedFileType(fileName: string, reportedMimeType: string, bytes
   }
 
   if (extension === "jpg" || extension === "jpeg") {
-    if (!allowsReportedMimeType("image/jpeg")) {
+    if (!allowsReportedMimeType("image/jpeg", "image/jpg", "image/pjpeg")) {
       throw new Error("FILE_TYPE_MISMATCH");
     }
 
@@ -279,9 +280,4 @@ function validateTempAttachmentMeta(value: unknown, expectedTempId: string) {
   }
 
   return meta as TempAttachmentMeta;
-}
-
-function isPathInside(root: string, target: string) {
-  const relative = path.relative(root, target);
-  return relative !== "" && !relative.startsWith("..") && !path.isAbsolute(relative);
 }

@@ -1,9 +1,9 @@
 import { readFile, stat } from "fs/promises";
-import path from "path";
 import { cookies } from "next/headers";
 import { prisma } from "@/lib/db";
 import { isAdminUser } from "@/lib/roles";
 import { verifySessionToken } from "@/lib/session";
+import { resolveUploadPath } from "@/lib/upload-paths";
 
 export const runtime = "nodejs";
 
@@ -26,8 +26,6 @@ type AssignmentTableRow = {
 type AccessFlagRow = {
   has_access: number;
 };
-
-const UPLOAD_ROOT = path.resolve(process.cwd(), "uploads");
 
 export async function GET(
   request: Request,
@@ -83,9 +81,11 @@ export async function GET(
     return new Response("Forbidden", { status: 403 });
   }
 
-  const filePath = path.resolve(attachment.jr_attach_path);
+  let filePath: string;
 
-  if (!isInsideUploadRoot(filePath)) {
+  try {
+    filePath = resolveUploadPath(attachment.jr_attach_path);
+  } catch {
     return new Response("Invalid attachment path", { status: 403 });
   }
 
@@ -190,9 +190,4 @@ async function canAccessAssignedAttachment(
   `;
 
   return rows.length > 0;
-}
-
-function isInsideUploadRoot(filePath: string) {
-  const relative = path.relative(UPLOAD_ROOT, filePath);
-  return relative !== "" && !relative.startsWith("..") && !path.isAbsolute(relative);
 }

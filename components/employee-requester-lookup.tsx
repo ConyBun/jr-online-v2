@@ -25,10 +25,12 @@ type Pagination = {
 
 type EmployeeRequesterLookupProps = {
   initialEmployee: Employee;
+  mobileStack?: boolean;
 };
 
 export default function EmployeeRequesterLookup({
   initialEmployee,
+  mobileStack = false,
 }: EmployeeRequesterLookupProps) {
   const [selectedEmployee, setSelectedEmployee] = useState(initialEmployee);
   const [department, setDepartment] = useState(initialEmployee.department ?? "");
@@ -67,6 +69,10 @@ export default function EmployeeRequesterLookup({
         signal: abortController.signal,
       });
 
+      if (response.status === 401) {
+        throw new Error("unauthorized");
+      }
+
       if (!response.ok) {
         throw new Error("search failed");
       }
@@ -90,7 +96,11 @@ export default function EmployeeRequesterLookup({
     } catch (error) {
       if (error instanceof Error && error.name === "AbortError") return;
       if (requestId === searchRequestId.current) {
-        setError("ค้นหาพนักงานไม่สำเร็จ");
+        setError(
+          error instanceof Error && error.message === "unauthorized"
+            ? "Session หมดอายุ กรุณาเข้าสู่ระบบใหม่"
+            : "ค้นหาพนักงานไม่สำเร็จ",
+        );
       }
     } finally {
       if (requestId === searchRequestId.current) {
@@ -142,7 +152,12 @@ export default function EmployeeRequesterLookup({
   };
 
   return (
-    <div className="col-span-2 grid grid-cols-2 gap-x-5 gap-y-3">
+    <div
+      className={[
+        "col-span-2 grid gap-x-5 gap-y-3",
+        mobileStack ? "grid-cols-1 sm:grid-cols-2" : "grid-cols-2",
+      ].join(" ")}
+    >
       <div>
         <FieldLabel required>ชื่อผู้แจ้งงาน</FieldLabel>
         <div className="flex h-8">

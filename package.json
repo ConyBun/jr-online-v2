@@ -6,7 +6,7 @@
     "node": ">=22.12.0"
   },
   "scripts": {
-    "dev": "next dev -p 3099",
+    "dev": "next dev -p 3000",
     "prebuild": "prisma generate",
     "build": "next build",
     "local-admin:sql": "node scripts/create-local-admin-sql.mjs",

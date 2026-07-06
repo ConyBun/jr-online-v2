@@ -785,9 +785,12 @@ function parseAttachmentMeta(value: string) {
       source?: "temp" | "existing";
     }>;
 
-    return attachments.filter(
-      (attachment) => (attachment.tempId || attachment.id) && attachment.name,
-    );
+    return attachments
+      .filter((attachment) => (attachment.tempId || attachment.id) && attachment.name)
+      .map((attachment) => ({
+        ...attachment,
+        source: attachment.source ?? (attachment.id ? "existing" : "temp"),
+      }));
   } catch {
     return [];
   }
