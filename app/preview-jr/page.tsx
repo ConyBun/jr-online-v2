@@ -243,8 +243,7 @@ export default async function PreviewJrPage({ searchParams }: PreviewJrPageProps
               alt="SCG Decor"
               width={170}
               height={60}
-              className="object-contain print:w-[120px]"
-              style={{ width: "170px", height: "auto" }}
+              className="h-auto w-[170px] object-contain print:w-[120px]"
               priority
             />
           </div>

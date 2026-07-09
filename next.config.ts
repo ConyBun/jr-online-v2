@@ -1,28 +1,8 @@
 import type { NextConfig } from "next";
 
 const isDevelopment = process.env.NODE_ENV === "development";
-const contentSecurityPolicy = `
-  default-src 'self';
-  script-src 'self' 'unsafe-inline'${isDevelopment ? " 'unsafe-eval'" : ""};
-  style-src 'self' 'unsafe-inline';
-  img-src 'self' blob: data:;
-  font-src 'self' data:;
-  connect-src 'self';
-  object-src 'none';
-  base-uri 'self';
-  form-action 'self';
-  frame-ancestors 'none';
-  worker-src 'self' blob:;
-  ${isDevelopment ? "" : "upgrade-insecure-requests;"}
-`
-  .replace(/\s{2,}/g, " ")
-  .trim();
 
 const securityHeaders = [
-  {
-    key: "Content-Security-Policy",
-    value: contentSecurityPolicy,
-  },
   {
     key: "Referrer-Policy",
     value: "strict-origin-when-cross-origin",
@@ -37,14 +17,18 @@ const securityHeaders = [
   },
   {
     key: "Permissions-Policy",
-    value: "camera=(), geolocation=(), payment=(), usb=()",
+    value: "camera=(), microphone=(), geolocation=(), payment=(), usb=(), browsing-topics=()",
+  },
+  {
+    key: "Cross-Origin-Opener-Policy",
+    value: "same-origin",
   },
   ...(isDevelopment
     ? []
     : [
         {
           key: "Strict-Transport-Security",
-          value: "max-age=31536000",
+          value: "max-age=31536000; includeSubDomains",
         },
       ]),
 ];
@@ -52,9 +36,10 @@ const securityHeaders = [
 const isProd = process.env.NODE_ENV === "production";
 
 const nextConfig: NextConfig = {
-  allowedDevOrigins: ["192.168.8.91", "192.168.8.91:3099"],
-  basePath: isProd ? "/uat/jronline" : "",
+  allowedDevOrigins: ["192.168.8.91"],
+  basePath: isProd ? "/jronline" : "",
   output: "standalone",
+  poweredByHeader: false,
   async headers() {
     return [
       {

@@ -8,21 +8,17 @@ import { authenticateLocalLogin } from "@/lib/local-login";
 
 export const runtime = "nodejs";
 
+type LoginRequestBody = Record<string, unknown>;
+
 const LDAP_CONNECT_TIMEOUT_MS = getNumberEnv("LDAP_CONNECT_TIMEOUT_MS", 10_000);
 const LDAP_OPERATION_TIMEOUT_MS = getNumberEnv("LDAP_OPERATION_TIMEOUT_MS", 10_000);
 const LDAP_FETCH_PHOTO_ON_LOGIN = process.env.LDAP_FETCH_PHOTO_ON_LOGIN !== "false";
 export async function POST(req: Request) {
   const startedAt = Date.now();
-  let body: Record<string, unknown>;
+  let body: LoginRequestBody;
 
   try {
-    const parsedBody: unknown = await req.json();
-
-    if (!parsedBody || typeof parsedBody !== "object" || Array.isArray(parsedBody)) {
-      throw new Error("Invalid request body");
-    }
-
-    body = parsedBody as Record<string, unknown>;
+    body = await readLoginRequestBody(req);
   } catch {
     return Response.json(
       { success: false, error: "ข้อมูลเข้าสู่ระบบไม่ถูกต้อง" },
@@ -226,6 +222,41 @@ export async function POST(req: Request) {
     await ldap.unbind().catch(() => {});
     console.log(`[login] total completed in ${Date.now() - startedAt}ms`);
   }
+}
+
+async function readLoginRequestBody(req: Request): Promise<LoginRequestBody> {
+  const contentType = req.headers.get("content-type")?.toLowerCase() ?? "";
+
+  if (contentType.includes("application/json")) {
+    const parsedBody: unknown = await req.json();
+
+    if (!parsedBody || typeof parsedBody !== "object" || Array.isArray(parsedBody)) {
+      throw new Error("Invalid request body");
+    }
+
+    return parsedBody as LoginRequestBody;
+  }
+
+  if (
+    contentType.includes("application/x-www-form-urlencoded") ||
+    contentType.includes("multipart/form-data")
+  ) {
+    const formData = await req.formData();
+
+    return {
+      username: getFormString(formData, "username"),
+      password: getFormString(formData, "password"),
+      plantCode: getFormString(formData, "plantCode"),
+    };
+  }
+
+  throw new Error("Unsupported request body");
+}
+
+function getFormString(formData: FormData, name: string) {
+  const value = formData.get(name);
+
+  return typeof value === "string" ? value : "";
 }
 
 function normalizeLoginName(username: string) {

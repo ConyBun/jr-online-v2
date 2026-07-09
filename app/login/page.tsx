@@ -138,6 +138,8 @@ export default function LoginPage() {
 
           <form
             onSubmit={handleLogin}
+            action={withAppBasePath("/api/login")}
+            method="post"
             noValidate
             className="relative z-20 mx-4 mb-5 self-center overflow-hidden rounded-xl bg-[#0f1115]/95 shadow-2xl sm:mx-8 sm:mb-7 lg:mx-10 lg:mb-0"
           >
@@ -349,8 +351,9 @@ export default function LoginPage() {
 }
 
 function buildSupportMailHref(username: string, loginError: string) {
+  const supportEmail = ["phongpwi", "scg.com"].join("@");
   const readableParams = new URLSearchParams({
-    to: "phongpwi@scg.com",
+    to: supportEmail,
     subject: "[JR Online] แจ้งปัญหา",
     body: [
       "เรียน ทีมผู้ดูแลระบบ,",

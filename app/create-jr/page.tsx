@@ -191,8 +191,7 @@ export default async function CreateJrPage({
               alt="SCG Decor"
               width={180}
               height={64}
-              className="object-contain"
-              style={{ width: "180px", height: "auto" }}
+              className="h-auto w-[180px] object-contain"
             />
           </div>
         </div>
