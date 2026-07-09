@@ -332,6 +332,7 @@ export default async function CreateJrPage({
                   initialAttachments={parseAttachmentMeta(
                     draftData.attachmentMeta,
                   )}
+                  allowRemoveExisting={isEditRevise}
                 />
               </div>
             </div>

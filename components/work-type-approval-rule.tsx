@@ -545,7 +545,7 @@ function WorkTypeOption({
         featured ? "sm:col-span-2" : ""
       } ${
         checked
-          ? "border-[#7f1d1d] bg-red-50 text-[#7f1d1d]"
+          ? "border-blue-600 bg-blue-50 text-blue-900"
           : "border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50"
       }`}
     >
@@ -559,7 +559,7 @@ function WorkTypeOption({
       <span
         className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-md ${
           checked
-            ? "bg-[#7f1d1d] text-white"
+            ? "bg-blue-600 text-white"
             : "bg-slate-100 text-slate-500 group-hover:bg-slate-200"
         }`}
       >
@@ -569,7 +569,7 @@ function WorkTypeOption({
       <span
         className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border ${
           checked
-            ? "border-[#7f1d1d] bg-[#7f1d1d] text-white"
+            ? "border-blue-600 bg-blue-600 text-white"
             : "border-slate-300 bg-white text-transparent"
         }`}
         aria-hidden="true"

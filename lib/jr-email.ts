@@ -146,6 +146,7 @@ export async function sendJrApprovalEmailFromRequest(
       workDetail: request.jr_req_detail || "",
       operationStatus: request.jr_req_op_status || "",
       attachmentTempIds: "",
+      attachmentMeta: "",
     },
     requester: {
       id: request.jr_req_cr_by || request.jr_req_emp_no || "",
@@ -1404,6 +1405,7 @@ function buildRequestInputFromEmailRow(row: JrEmailRequestRow): JrRequestInput {
     workDetail: row.jr_req_detail || "",
     operationStatus: row.jr_req_op_status || "",
     attachmentTempIds: "",
+    attachmentMeta: "",
   };
 }
 

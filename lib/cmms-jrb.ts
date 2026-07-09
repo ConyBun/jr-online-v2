@@ -532,7 +532,40 @@ function isBreakdownWorkType(value: string | null) {
 }
 
 function mapProjectJobType(value: string | null) {
-  return value || "JR";
+  const workType = value?.trim();
+
+  if (!workType) {
+    return "OTHER";
+  }
+
+  const upperWorkType = workType.toUpperCase();
+
+  if (
+    upperWorkType === "CAPEX" ||
+    upperWorkType === "IMPRV" ||
+    upperWorkType === "OTHER" ||
+    upperWorkType === "RECON"
+  ) {
+    return upperWorkType;
+  }
+
+  if (workType.includes("งานงบประมาณ") || workType.includes("งานโครงการ")) {
+    return "CAPEX";
+  }
+
+  if (workType.includes("งานปรับปรุง") || workType.includes("งานความปลอดภัย")) {
+    return "IMPRV";
+  }
+
+  if (workType.includes("งานแจ้งซ่อม") || workType.includes("งานเร่งด่วน")) {
+    return "RECON";
+  }
+
+  if (workType.includes("งานอื่น") || workType.includes("อื่น")) {
+    return "OTHER";
+  }
+
+  return "OTHER";
 }
 
 function mapOperationStatus(value: string | null) {

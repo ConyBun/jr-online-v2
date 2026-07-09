@@ -1,0 +1,189 @@
+﻿diff --git a/app/create-jr/page.tsx b/app/create-jr/page.tsx
+index 84ccb0e1..f5aa3528 100644
+--- a/app/create-jr/page.tsx
++++ b/app/create-jr/page.tsx
+@@ -333,6 +333,7 @@ export default async function CreateJrPage({
+                   initialAttachments={parseAttachmentMeta(
+                     draftData.attachmentMeta,
+                   )}
++                  allowRemoveExisting={isEditRevise}
+                 />
+               </div>
+             </div>
+diff --git a/components/attachment-picker.tsx b/components/attachment-picker.tsx
+index 82a7141d..61854817 100644
+--- a/components/attachment-picker.tsx
++++ b/components/attachment-picker.tsx
+@@ -22,9 +22,13 @@ type Attachment = {
+ 
+ type AttachmentPickerProps = {
+   initialAttachments?: Attachment[];
++  allowRemoveExisting?: boolean;
+ };
+ 
+-export default function AttachmentPicker({ initialAttachments = [] }: AttachmentPickerProps) {
++export default function AttachmentPicker({
++  initialAttachments = [],
++  allowRemoveExisting = false,
++}: AttachmentPickerProps) {
+   const inputRef = useRef<HTMLInputElement>(null);
+   const [attachments, setAttachments] = useState<Attachment[]>(initialAttachments);
+   const [isDragging, setIsDragging] = useState(false);
+@@ -223,7 +227,7 @@ export default function AttachmentPicker({ initialAttachments = [] }: Attachment
+                 </a>
+               </div>
+               <div className="px-2 py-1 text-center">
+-                {file.source === "existing" ? (
++                {file.source === "existing" && !allowRemoveExisting ? (
+                   <span className="inline-flex h-6 w-8 items-center justify-center text-slate-400">-</span>
+                 ) : (
+                   <button
+diff --git a/lib/jr-email.ts b/lib/jr-email.ts
+index 46ae70f1..6b0394a9 100644
+--- a/lib/jr-email.ts
++++ b/lib/jr-email.ts
+@@ -146,6 +146,7 @@ export async function sendJrApprovalEmailFromRequest(
+       workDetail: request.jr_req_detail || "",
+       operationStatus: request.jr_req_op_status || "",
+       attachmentTempIds: "",
++      attachmentMeta: "",
+     },
+     requester: {
+       id: request.jr_req_cr_by || request.jr_req_emp_no || "",
+@@ -1404,6 +1405,7 @@ function buildRequestInputFromEmailRow(row: JrEmailRequestRow): JrRequestInput {
+     workDetail: row.jr_req_detail || "",
+     operationStatus: row.jr_req_op_status || "",
+     attachmentTempIds: "",
++    attachmentMeta: "",
+   };
+ }
+ 
+diff --git a/lib/jr-request.ts b/lib/jr-request.ts
+index 85da35a4..c8616129 100644
+--- a/lib/jr-request.ts
++++ b/lib/jr-request.ts
+@@ -40,6 +40,7 @@ export type JrRequestInput = {
+   workDetail: string;
+   operationStatus: string;
+   attachmentTempIds: string;
++  attachmentMeta: string;
+ };
+ 
+ type JrNoRow = {
+@@ -86,6 +87,10 @@ type AttachmentNameRow = {
+   jr_attach_size: string | null;
+ };
+ 
++type RemovedAttachmentRow = {
++  jr_attach_id: bigint;
++};
++
+ type RequesterIdentityRow = {
+   emp_person_num: string | null;
+   emp_scg_emp_id: string | null;
+@@ -639,6 +644,7 @@ export async function resubmitRevisedJrRequest(
+   }
+ 
+   const tempAttachmentIds = parseTempAttachmentIds(input.attachmentTempIds);
++  const retainedExistingAttachmentIds = parseExistingAttachmentIds(input.attachmentMeta);
+   await validateRequestAttachments(tempAttachmentIds, user.id);
+ 
+   return await prisma.$transaction(async (tx) => {
+@@ -692,6 +698,7 @@ export async function resubmitRevisedJrRequest(
+ 
+     const whoCanReadCandidates = await getWhoCanReadCandidates(tx, input, user);
+     await syncJrWhoCanReadUsers(tx, jrId, [...whoCanReadCandidates]);
++    await removeDeletedExistingAttachments(tx, jrId, retainedExistingAttachmentIds);
+ 
+     await tx.$executeRaw`
+       DELETE FROM dbo.jr_appr_token
+@@ -811,6 +818,7 @@ export async function saveRevisedJrRequest(
+   const isAdmin = await isAdminUser(user);
+   const auditUserId = await getAuditUserId(user);
+   const tempAttachmentIds = parseTempAttachmentIds(input.attachmentTempIds);
++  const retainedExistingAttachmentIds = parseExistingAttachmentIds(input.attachmentMeta);
+   await ensureJrRequestColumns();
+   await validateRequestAttachments(tempAttachmentIds, user.id);
+ 
+@@ -852,6 +860,7 @@ export async function saveRevisedJrRequest(
+   await prisma.$transaction(async (tx) => {
+     const whoCanReadCandidates = await getWhoCanReadCandidates(tx, input, user);
+     await syncJrWhoCanReadUsers(tx, jrId, [...whoCanReadCandidates]);
++    await removeDeletedExistingAttachments(tx, jrId, retainedExistingAttachmentIds);
+   });
+ 
+   const jrRows = await prisma.$queryRaw<Array<{ jr_req_no: string | null }>>`
+@@ -1032,6 +1041,7 @@ export function getJrRequestInput(formData: FormData): JrRequestInput {
+     workDetail: getString(formData, "workDetail"),
+     operationStatus: getString(formData, "operationStatus"),
+     attachmentTempIds: getString(formData, "attachmentTempIds"),
++    attachmentMeta: getString(formData, "attachmentMeta"),
+   };
+ }
+ 
+@@ -1097,6 +1107,65 @@ function parseTempAttachmentIds(value: string) {
+     .filter(Boolean);
+ }
+ 
++function parseExistingAttachmentIds(value: string) {
++  if (!value) return [];
++
++  try {
++    const parsed: unknown = JSON.parse(value);
++
++    if (!Array.isArray(parsed)) {
++      throw new Error("INVALID_ATTACHMENT_META");
++    }
++
++    const ids = parsed
++      .map((attachment) => {
++        if (!attachment || typeof attachment !== "object") return null;
++
++        const id = (attachment as { id?: unknown }).id;
++        const numericId = typeof id === "number" ? id : Number(typeof id === "string" ? id.trim() : NaN);
++
++        return Number.isSafeInteger(numericId) && numericId > 0 ? numericId : null;
++      })
++      .filter((id): id is number => id !== null);
++
++    return Array.from(new Set(ids));
++  } catch {
++    throw new JrRequestValidationError(["ไฟล์แนบไม่ถูกต้อง"]);
++  }
++}
++
++async function removeDeletedExistingAttachments(
++  tx: Prisma.TransactionClient,
++  jrId: string,
++  retainedAttachmentIds: readonly number[],
++) {
++  if (retainedAttachmentIds.length > 0) {
++    const removedRows = await tx.$queryRaw<RemovedAttachmentRow[]>`
++      SELECT jr_attach_id
++      FROM dbo.jr_attach
++      WHERE jr_attach_req_id = ${jrId}
++        AND jr_attach_id NOT IN (${Prisma.join(retainedAttachmentIds)})
++    `;
++
++    if (removedRows.length === 0) {
++      return;
++    }
++
++    await tx.$executeRaw`
++      DELETE FROM dbo.jr_attach
++      WHERE jr_attach_req_id = ${jrId}
++        AND jr_attach_id NOT IN (${Prisma.join(retainedAttachmentIds)})
++    `;
++
++    return;
++  }
++
++  await tx.$executeRaw`
++    DELETE FROM dbo.jr_attach
++    WHERE jr_attach_req_id = ${jrId}
++  `;
++}
++
+ async function validateRequestAttachments(
+   tempIds: string[],
+   userId: string,

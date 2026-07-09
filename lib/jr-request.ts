@@ -40,6 +40,7 @@ export type JrRequestInput = {
   workDetail: string;
   operationStatus: string;
   attachmentTempIds: string;
+  attachmentMeta: string;
 };
 
 type JrNoRow = {
@@ -84,6 +85,10 @@ type AttachmentNameRow = {
   jr_attach_org_name: string | null;
   jr_attach_type: string | null;
   jr_attach_size: string | null;
+};
+
+type RemovedAttachmentRow = {
+  jr_attach_id: bigint;
 };
 
 type RequesterIdentityRow = {
@@ -639,6 +644,7 @@ export async function resubmitRevisedJrRequest(
   }
 
   const tempAttachmentIds = parseTempAttachmentIds(input.attachmentTempIds);
+  const retainedExistingAttachmentIds = parseExistingAttachmentIds(input.attachmentMeta);
   await validateRequestAttachments(tempAttachmentIds, user.id);
 
   return await prisma.$transaction(async (tx) => {
@@ -692,6 +698,7 @@ export async function resubmitRevisedJrRequest(
 
     const whoCanReadCandidates = await getWhoCanReadCandidates(tx, input, user);
     await syncJrWhoCanReadUsers(tx, jrId, [...whoCanReadCandidates]);
+    await removeDeletedExistingAttachments(tx, jrId, retainedExistingAttachmentIds);
 
     await tx.$executeRaw`
       DELETE FROM dbo.jr_appr_token
@@ -811,6 +818,7 @@ export async function saveRevisedJrRequest(
   const isAdmin = await isAdminUser(user);
   const auditUserId = await getAuditUserId(user);
   const tempAttachmentIds = parseTempAttachmentIds(input.attachmentTempIds);
+  const retainedExistingAttachmentIds = parseExistingAttachmentIds(input.attachmentMeta);
   await ensureJrRequestColumns();
   await validateRequestAttachments(tempAttachmentIds, user.id);
 
@@ -852,6 +860,7 @@ export async function saveRevisedJrRequest(
   await prisma.$transaction(async (tx) => {
     const whoCanReadCandidates = await getWhoCanReadCandidates(tx, input, user);
     await syncJrWhoCanReadUsers(tx, jrId, [...whoCanReadCandidates]);
+    await removeDeletedExistingAttachments(tx, jrId, retainedExistingAttachmentIds);
   });
 
   const jrRows = await prisma.$queryRaw<Array<{ jr_req_no: string | null }>>`
@@ -1032,6 +1041,7 @@ export function getJrRequestInput(formData: FormData): JrRequestInput {
     workDetail: getString(formData, "workDetail"),
     operationStatus: getString(formData, "operationStatus"),
     attachmentTempIds: getString(formData, "attachmentTempIds"),
+    attachmentMeta: getString(formData, "attachmentMeta"),
   };
 }
 
@@ -1095,6 +1105,65 @@ function parseTempAttachmentIds(value: string) {
     .split(",")
     .map((tempId) => tempId.trim())
     .filter(Boolean);
+}
+
+function parseExistingAttachmentIds(value: string) {
+  if (!value) return [];
+
+  try {
+    const parsed: unknown = JSON.parse(value);
+
+    if (!Array.isArray(parsed)) {
+      throw new Error("INVALID_ATTACHMENT_META");
+    }
+
+    const ids = parsed
+      .map((attachment) => {
+        if (!attachment || typeof attachment !== "object") return null;
+
+        const id = (attachment as { id?: unknown }).id;
+        const numericId = typeof id === "number" ? id : Number(typeof id === "string" ? id.trim() : NaN);
+
+        return Number.isSafeInteger(numericId) && numericId > 0 ? numericId : null;
+      })
+      .filter((id): id is number => id !== null);
+
+    return Array.from(new Set(ids));
+  } catch {
+    throw new JrRequestValidationError(["ไฟล์แนบไม่ถูกต้อง"]);
+  }
+}
+
+async function removeDeletedExistingAttachments(
+  tx: Prisma.TransactionClient,
+  jrId: string,
+  retainedAttachmentIds: readonly number[],
+) {
+  if (retainedAttachmentIds.length > 0) {
+    const removedRows = await tx.$queryRaw<RemovedAttachmentRow[]>`
+      SELECT jr_attach_id
+      FROM dbo.jr_attach
+      WHERE jr_attach_req_id = ${jrId}
+        AND jr_attach_id NOT IN (${Prisma.join(retainedAttachmentIds)})
+    `;
+
+    if (removedRows.length === 0) {
+      return;
+    }
+
+    await tx.$executeRaw`
+      DELETE FROM dbo.jr_attach
+      WHERE jr_attach_req_id = ${jrId}
+        AND jr_attach_id NOT IN (${Prisma.join(retainedAttachmentIds)})
+    `;
+
+    return;
+  }
+
+  await tx.$executeRaw`
+    DELETE FROM dbo.jr_attach
+    WHERE jr_attach_req_id = ${jrId}
+  `;
 }
 
 async function validateRequestAttachments(

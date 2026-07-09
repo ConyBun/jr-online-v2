@@ -22,9 +22,13 @@ type Attachment = {
 
 type AttachmentPickerProps = {
   initialAttachments?: Attachment[];
+  allowRemoveExisting?: boolean;
 };
 
-export default function AttachmentPicker({ initialAttachments = [] }: AttachmentPickerProps) {
+export default function AttachmentPicker({
+  initialAttachments = [],
+  allowRemoveExisting = false,
+}: AttachmentPickerProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [attachments, setAttachments] = useState<Attachment[]>(initialAttachments);
   const [isDragging, setIsDragging] = useState(false);
@@ -223,7 +227,7 @@ export default function AttachmentPicker({ initialAttachments = [] }: Attachment
                 </a>
               </div>
               <div className="px-2 py-1 text-center">
-                {file.source === "existing" ? (
+                {file.source === "existing" && !allowRemoveExisting ? (
                   <span className="inline-flex h-6 w-8 items-center justify-center text-slate-400">-</span>
                 ) : (
                   <button
