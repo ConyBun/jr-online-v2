@@ -4,6 +4,7 @@ import { sendJrApprovalEmailFromRequest } from "@/lib/jr-email";
 import { isAdminUser } from "@/lib/roles";
 import { verifySessionToken } from "@/lib/session";
 import { withAppBasePath } from "@/lib/app-paths";
+import { getRequestBaseUrl } from "@/lib/request-base-url";
 
 export const runtime = "nodejs";
 
@@ -30,7 +31,7 @@ export async function POST(request: Request) {
 
   const result = await sendJrApprovalEmailFromRequest(
     jrId,
-    new URL(request.url).origin,
+    getRequestBaseUrl(request),
   ).catch((error) => {
     console.error("[mail-test] failed", error);
 

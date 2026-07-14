@@ -3,8 +3,10 @@ import { prisma } from "@/lib/db";
 import { withFreshDb } from "@/lib/db-fresh";
 import {
   sendJrApprovalEmailFromRequest,
+  sendJrReadyForAssignmentEmailFromRequest,
   sendJrRequesterDecisionEmailFromRequest,
 } from "@/lib/jr-email";
+import { clearJrAssignmentsForNewApprovalRound } from "@/lib/jr-assignment";
 import { ensureJrReferenceColumns } from "@/lib/jr-reference-columns";
 import { getDefaultStatusSeq, getDefaultStatusSeqSup, JR_STATUS } from "@/lib/jr-status";
 
@@ -67,6 +69,7 @@ export async function processJrApproval({
   requestOrigin,
   allowAdminOverride = false,
   bypassActorCheck = false,
+  awaitNotifications = true,
 }: {
   jrId: string;
   action: ApprovalAction;
@@ -76,6 +79,7 @@ export async function processJrApproval({
   requestOrigin?: string;
   allowAdminOverride?: boolean;
   bypassActorCheck?: boolean;
+  awaitNotifications?: boolean;
 }) {
   await ensureJrReferenceColumns();
 
@@ -102,31 +106,95 @@ export async function processJrApproval({
     await closeRequestWithDecision(currentApprover, action, actorId, auditActorId, remark);
   }
 
-  if (action === "APPROVED" && nextSeq) {
-    await sendJrApprovalEmailFromRequest(
-      currentApprover.jr_req_id,
-      requestOrigin,
-      nextSeq,
-    ).catch((error) => {
-      console.error("[mail] next approver notification failed", error);
-    });
-  }
-
-  await sendJrRequesterDecisionEmailFromRequest({
+  const notificationTask = sendApprovalNotifications({
     jrReqId: currentApprover.jr_req_id,
+    jrNo: currentApprover.jr_req_no,
     action,
     remark,
     requestOrigin,
     nextSeq,
-  }).catch((error) => {
-    console.error("[mail] requester approval notification failed", error);
   });
+
+  if (awaitNotifications) {
+    await notificationTask;
+  } else {
+    void notificationTask;
+  }
 
   return {
     jrReqId: currentApprover.jr_req_id,
     jrNo: currentApprover.jr_req_no,
     nextSeq,
   };
+}
+
+async function sendApprovalNotifications({
+  jrReqId,
+  jrNo,
+  action,
+  remark,
+  requestOrigin,
+  nextSeq,
+}: {
+  jrReqId: string;
+  jrNo: string;
+  action: ApprovalAction;
+  remark: string;
+  requestOrigin?: string;
+  nextSeq: number | null;
+}) {
+  const startedAt = Date.now();
+  const tasks: Array<Promise<unknown>> = [];
+
+  if (action === "APPROVED" && nextSeq) {
+    tasks.push(
+      sendJrApprovalEmailFromRequest(jrReqId, requestOrigin, nextSeq).catch((error) => {
+        console.error("[mail] next approver notification failed", {
+          jrNo,
+          nextSeq,
+          error,
+        });
+      }),
+    );
+  }
+
+  if (action === "APPROVED" && !nextSeq) {
+    tasks.push(
+      sendJrReadyForAssignmentEmailFromRequest({
+        jrReqId,
+        requestOrigin,
+      }).catch((error) => {
+        console.error("[mail] center assignment notification failed", {
+          jrNo,
+          error,
+        });
+      }),
+    );
+  }
+
+  tasks.push(
+    sendJrRequesterDecisionEmailFromRequest({
+      jrReqId,
+      action,
+      remark,
+      requestOrigin,
+      nextSeq,
+    }).catch((error) => {
+      console.error("[mail] requester approval notification failed", {
+        jrNo,
+        error,
+      });
+    }),
+  );
+
+  await Promise.allSettled(tasks);
+
+  console.log("[mail] approval notification tasks finished", {
+    jrNo,
+    action,
+    nextSeq,
+    elapsedMs: Date.now() - startedAt,
+  });
 }
 
 async function approveCurrentStep(
@@ -157,6 +225,8 @@ async function approveCurrentStep(
     const nextSeq = nextRows[0]?.jr_appr_seq ?? null;
 
     if (!nextSeq) {
+      await clearJrAssignmentsForNewApprovalRound(tx, currentApprover.jr_req_id);
+
       await tx.$executeRaw`
         UPDATE dbo.jr_req
         SET jr_req_status = ${JR_STATUS.WAIT_ASSIGN},

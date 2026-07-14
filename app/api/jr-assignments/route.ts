@@ -2,7 +2,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { assignJrToTechnicians, type AssignmentUnitCode } from "@/lib/jr-assignment";
 import { verifySessionToken } from "@/lib/session";
-import { withAppBasePath } from "@/lib/app-paths";
+import { getRequestBaseUrl, withRequestBasePath } from "@/lib/request-base-url";
 
 export const runtime = "nodejs";
 
@@ -13,7 +13,7 @@ export async function POST(request: Request) {
   const token = cookieStore.get("session")?.value;
 
   if (!token) {
-    redirect(withAppBasePath("/login"));
+    redirect(withRequestBasePath(request, "/login"));
   }
 
   const user = await verifySessionToken(token);
@@ -21,7 +21,7 @@ export async function POST(request: Request) {
   const jrId = getString(formData, "jrId");
 
   if (!jrId) {
-    redirect(withAppBasePath("/assigned-jr"));
+    redirect(withRequestBasePath(request, "/assigned-jr"));
   }
 
   const assignments = unitCodes
@@ -51,14 +51,19 @@ export async function POST(request: Request) {
         assignments,
       },
       user,
-      new URL(request.url).origin,
+      getRequestBaseUrl(request),
     );
   } catch (error) {
     const message = error instanceof Error ? error.message : "Assign failed";
-    redirect(withAppBasePath(`/assigned-jr?jrId=${encodeURIComponent(jrId)}&error=${encodeURIComponent(message)}`));
+    redirect(
+      withRequestBasePath(
+        request,
+        `/assigned-jr?jrId=${encodeURIComponent(jrId)}&error=${encodeURIComponent(message)}`,
+      ),
+    );
   }
 
-  redirect(withAppBasePath(`/assigned-jr?jrId=${encodeURIComponent(jrId)}&assigned=1`));
+  redirect(withRequestBasePath(request, `/assigned-jr?jrId=${encodeURIComponent(jrId)}&assigned=1`));
 }
 
 function getString(formData: FormData, name: string) {

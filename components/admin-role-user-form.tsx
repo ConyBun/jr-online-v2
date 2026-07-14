@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, Pencil, Search, ShieldCheck, UserRound, X } from "lucide-react";
 import SubmitConfirmButton from "@/components/submit-confirm-button";
+import { PLANT_OPTIONS } from "@/lib/plant-codes";
 import type { JrRole, JrRoleUserRow } from "@/lib/roles";
 import { withAppBasePath } from "@/lib/app-paths";
 
@@ -38,28 +39,22 @@ const roleOptionGroups: readonly RoleOptionGroup[] = [
     description: "ทีมรับเรื่องและมอบหมายงาน แยกตามโรงงาน",
     options: [
       { value: "C_ADMIN", label: "C_ADMIN · Center Admin (ทุกทีม)" },
-      { value: "C_NE1", label: "C_NE1 · Center NKIE" },
-      { value: "C_HK1", label: "C_HK1 · Center HK" },
-      { value: "C_NK1", label: "C_NK1 · Center NK1" },
-      { value: "C_NK2", label: "C_NK2 · Center NK2" },
+      ...PLANT_OPTIONS.map((plant) => ({
+        value: `C_${plant.teamCode}`,
+        label: `C_${plant.teamCode} · Center ${plant.label}`,
+      })),
     ],
   },
   {
     label: "TECHNICIAN · ทีมช่าง",
     description: "ทีมช่าง Maintenance, Utility และ Engineering แยกตามโรงงาน",
     options: [
-      { value: "MTN_NE1", label: "MTN_NE1 · Maintenance · NKIE" },
-      { value: "MTN_HK1", label: "MTN_HK1 · Maintenance · HK" },
-      { value: "MTN_NK1", label: "MTN_NK1 · Maintenance · NK1" },
-      { value: "MTN_NK2", label: "MTN_NK2 · Maintenance · NK2" },
-      { value: "UT_NE1", label: "UT_NE1 · Utility · NKIE" },
-      { value: "UT_HK1", label: "UT_HK1 · Utility · HK" },
-      { value: "UT_NK1", label: "UT_NK1 · Utility · NK1" },
-      { value: "UT_NK2", label: "UT_NK2 · Utility · NK2" },
-      { value: "ENG_NE1", label: "ENG_NE1 · Engineering · NKIE" },
-      { value: "ENG_HK1", label: "ENG_HK1 · Engineering · HK" },
-      { value: "ENG_NK1", label: "ENG_NK1 · Engineering · NK1" },
-      { value: "ENG_NK2", label: "ENG_NK2 · Engineering · NK2" },
+      ...["MTN", "UT", "ENG"].flatMap((rolePrefix) =>
+        PLANT_OPTIONS.map((plant) => ({
+          value: `${rolePrefix}_${plant.teamCode}`,
+          label: `${rolePrefix}_${plant.teamCode} · ${formatRolePrefixLabel(rolePrefix)} · ${plant.label}`,
+        })),
+      ),
     ],
   },
   {
@@ -73,6 +68,18 @@ const roleOptionGroups: readonly RoleOptionGroup[] = [
   },
 ];
 
+function formatRolePrefixLabel(rolePrefix: string) {
+  switch (rolePrefix) {
+    case "MTN":
+      return "Maintenance";
+    case "UT":
+      return "Utility";
+    case "ENG":
+      return "Engineering";
+    default:
+      return rolePrefix;
+  }
+}
 export default function AdminRoleUserForm({
   initialRoleUser,
 }: {
@@ -463,7 +470,6 @@ export default function AdminRoleUserForm({
     </>
   );
 }
-
 function ReadOnlyLine({ label, value }: { label: string; value: string | null }) {
   return (
     <div className="grid grid-cols-[110px_1fr] gap-3">

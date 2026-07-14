@@ -1,9 +1,10 @@
 import { cookies } from "next/headers";
-import Link from "next/link";
 import { unstable_noStore as noStore } from "next/cache";
 import { redirect } from "next/navigation";
 import AppSidebar from "@/components/app-sidebar";
 import AttachmentPicker from "@/components/attachment-picker";
+import CancelConfirmLink from "@/components/cancel-confirm-link";
+import CapexBudgetField from "@/components/capex-budget-field";
 import CostElementLookup from "@/components/cost-element-lookup";
 import DateInputField from "@/components/date-input-field";
 import EmployeeRequesterLookup from "@/components/employee-requester-lookup";
@@ -30,10 +31,9 @@ export const dynamic = "force-dynamic";
 
 const workTypes = [
   "งาน Breakdown",
+  "CAPEX งานงบประมาณ",
   "งานเร่งด่วน",
-  "งานแจ้งซ่อม",
-  "งานงบประมาณ",
-  "งานโครงการ (นอกงบประมาณ)",
+  "Repair งานแจ้งซ่อมทั่วไป",
   "งานความปลอดภัย",
   "อื่นๆ",
 ];
@@ -278,14 +278,7 @@ export default async function CreateJrPage({
                     initialName={draftData.costElementName}
                   />
                   <div className="rounded-md" data-jr-field="budgetNo">
-                    <TextField
-                      name="budgetNo"
-                    label="เลขที่งบประมาณ (ถ้ามี)"
-                    placeholder="ป้อนตัวเลข 12 หลัก"
-                      defaultValue={draftData.budgetNo}
-                      maxLength={12}
-                    title="เลขที่งบประมาณต้องไม่เกิน 12 ตัว"
-                    />
+                    <CapexBudgetField defaultValue={draftData.budgetNo} />
                   </div>
                   <div aria-hidden="true" />
                 </div>
@@ -327,7 +320,7 @@ export default async function CreateJrPage({
                 </div>
               </FieldGroup>
 
-              <div id="jr-section-attachments" className="scroll-mt-28">
+              <div id="jr-section-attachments" className="scroll-mt-28" data-jr-field="attachmentCount">
                 <AttachmentPicker
                   initialAttachments={parseAttachmentMeta(
                     draftData.attachmentMeta,
@@ -352,7 +345,7 @@ export default async function CreateJrPage({
               </div>
             ) : null}
 
-            <div className="sticky bottom-3 z-30 flex flex-wrap items-center justify-end gap-3 rounded-xl bg-[#181b22] p-3 shadow-xl">
+            <div className="mt-6 flex flex-wrap items-center justify-end gap-3 rounded-xl bg-[#181b22] p-3 shadow-xl">
               <JrFormChangeStatus isEditMode={isEditDraft || isEditRevise} />
               {isEditDraft || isEditRevise ? (
                 <SubmitConfirmButton
@@ -391,12 +384,12 @@ export default async function CreateJrPage({
                   บันทึก
                 </SubmitConfirmButton>
               )}
-              <Link
+              <CancelConfirmLink
                 href={isSubmitMode ? "/my-jr" : "/main"}
                 className="flex h-10 min-w-28 items-center justify-center rounded-md bg-white px-4 text-xs font-bold text-[#111827] hover:bg-slate-100"
               >
                 ยกเลิก
-              </Link>
+              </CancelConfirmLink>
             </div>
           </section>
         </div>
@@ -515,43 +508,6 @@ function ReadOnlyField({
   );
 }
 
-function TextField({
-  name,
-  label,
-  placeholder,
-  required = false,
-  muted = false,
-  defaultValue = "",
-  maxLength,
-  title,
-}: {
-  name: string;
-  label: string;
-  placeholder?: string;
-  required?: boolean;
-  muted?: boolean;
-  defaultValue?: string;
-  maxLength?: number;
-  title?: string;
-}) {
-  return (
-    <div>
-      <Label required={required}>{label}</Label>
-      <input
-        name={name}
-        placeholder={placeholder}
-        required={required}
-        defaultValue={defaultValue}
-        maxLength={maxLength}
-        title={title}
-        className={`h-8 w-full rounded-sm border border-slate-300 px-3 text-center text-xs outline-none focus:border-[#7f1d1d] ${
-          muted ? "bg-slate-100 text-slate-500" : "bg-white text-slate-700"
-        }`}
-      />
-    </div>
-  );
-}
-
 function RadioOption({
   name,
   value,
@@ -584,7 +540,7 @@ function AccountingCostTypeField({ defaultValue = "" }: { defaultValue?: string 
   return (
     <div>
       <Label required>ประเภทค่าใช้จ่ายทางบัญชี</Label>
-      <div className="flex h-8 items-center gap-8 rounded-sm border border-slate-300 bg-white px-3">
+      <div className="flex min-h-8 flex-wrap items-center gap-x-8 gap-y-1 rounded-sm border border-slate-300 bg-white px-3 py-1">
         <RadioOption
           name="accountingCostType"
           value="FC"
@@ -597,6 +553,12 @@ function AccountingCostTypeField({ defaultValue = "" }: { defaultValue?: string 
           value="VC"
           label="VC"
           checked={defaultValue === "VC"}
+        />
+        <RadioOption
+          name="accountingCostType"
+          value="CAPEX"
+          label="CAPEX"
+          checked={defaultValue === "CAPEX"}
         />
       </div>
     </div>

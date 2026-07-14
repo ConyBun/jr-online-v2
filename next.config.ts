@@ -17,7 +17,7 @@ const securityHeaders = [
   },
   {
     key: "Permissions-Policy",
-    value: "camera=(), microphone=(), geolocation=(), payment=(), usb=(), browsing-topics=()",
+    value: "camera=(), microphone=(self), geolocation=(), payment=(), usb=(), browsing-topics=()",
   },
   {
     key: "Cross-Origin-Opener-Policy",
@@ -37,7 +37,7 @@ const isProd = process.env.NODE_ENV === "production";
 
 const nextConfig: NextConfig = {
   allowedDevOrigins: ["192.168.8.91"],
-  basePath: isProd ? "/jronline" : "",
+  basePath: isProd ? "/uat/jronline" : "",
   output: "standalone",
   poweredByHeader: false,
   async headers() {

@@ -2,6 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getAssignmentToken } from "@/lib/jr-assignment-token";
 import { withAppBasePath } from "@/lib/app-paths";
+import FormSubmitButton from "@/components/form-submit-button";
 
 type EmailAssignmentPageProps = {
   searchParams?: Promise<Record<string, string | string[] | undefined>>;
@@ -73,13 +74,13 @@ export default async function EmailAssignmentPage({
             >
               เปิดดูเอกสาร
             </Link>
-            <button
+            <FormSubmitButton
               className={`h-11 rounded-md px-5 text-sm font-bold text-white shadow-md ${
                 isAccept ? "bg-green-600 hover:bg-green-700" : "bg-[#7f1d1d] hover:bg-[#991b1b]"
               }`}
             >
               ยืนยัน {actionLabel}
-            </button>
+            </FormSubmitButton>
           </div>
         </form>
       </section>

@@ -15,11 +15,12 @@ import {
 import type { SessionUser } from "@/lib/session";
 import { syncJrWhoCanReadForAssignmentId } from "@/lib/jr-who-can-read";
 import { withAppBasePath } from "@/lib/app-paths";
+import { getRequestBaseUrl } from "@/lib/request-base-url";
 
 export const runtime = "nodejs";
 
 export async function POST(request: Request) {
-  const { origin } = new URL(request.url);
+  const requestOrigin = getRequestBaseUrl(request);
   const formData = await request.formData();
   const token = getString(formData, "token");
   const action = normalizeAction(getString(formData, "action"));
@@ -62,7 +63,7 @@ export async function POST(request: Request) {
       await sendJrAssignmentAcceptedEmailFromAssignment({
         assignmentId: tokenRow.jr_atok_asg_id,
         acceptedBy: actor,
-        requestOrigin: origin,
+        requestOrigin,
       }).catch((mailError) => {
         console.error("[mail] assignment accepted notification failed", mailError);
       });
@@ -79,7 +80,7 @@ export async function POST(request: Request) {
         assignmentId: tokenRow.jr_atok_asg_id,
         remark,
         rejectedBy: actor,
-        requestOrigin: origin,
+        requestOrigin,
       }).catch((mailError) => {
         console.error("[mail] assignment reject notification failed", mailError);
       });

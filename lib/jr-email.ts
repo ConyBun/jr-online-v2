@@ -1,9 +1,12 @@
+import { readFile, stat } from "fs/promises";
 import { prisma } from "@/lib/db";
+import { withFreshDb } from "@/lib/db-fresh";
 import { Prisma } from "@/generated/prisma/client";
 import { createApprovalTokens } from "@/lib/jr-approval-token";
 import { createAssignmentToken } from "@/lib/jr-assignment-token";
 import { getAppBaseUrl, sendMail } from "@/lib/mail";
 import { ensureJrRoleTable } from "@/lib/roles";
+import { resolveUploadPath } from "@/lib/upload-paths";
 import type { JrRequestInput } from "@/lib/jr-request";
 import type { SessionUser } from "@/lib/session";
 
@@ -17,6 +20,9 @@ type FirstApproverRow = {
 
 type JrEmailAttachmentRow = {
   jr_attach_org_name: string;
+  jr_attach_path: string | null;
+  jr_attach_type: string | null;
+  jr_attach_size: number | null;
 };
 
 type JrEmailApproverRow = {
@@ -34,7 +40,9 @@ type JrEmailRequestRow = {
   jr_req_emp_name: string | null;
   jr_req_dept: string | null;
   jr_req_cc: string | null;
+  jr_req_cc_name?: string | null;
   jr_req_mc_code: string | null;
+  jr_req_mc_name?: string | null;
   jr_req_cost_type: string | null;
   jr_req_work_type: string | null;
   jr_req_rank: string | null;
@@ -44,6 +52,7 @@ type JrEmailRequestRow = {
   jr_req_detail: string | null;
   jr_req_op_status: string | null;
   jr_req_cr_by: string | null;
+  jr_req_cr_name?: string | null;
 };
 
 type JrRequesterEmailRow = JrEmailRequestRow & {
@@ -60,6 +69,13 @@ type JrDecisionApproverRow = {
   jr_appr_remark: string | null;
 };
 
+type JrDecisionActorRow = {
+  actor_no: string | null;
+  actor_name: string | null;
+  acted_at: string | null;
+  remark: string | null;
+};
+
 type JrRecallRecipientRow = {
   emp_email_bus: string | null;
 };
@@ -73,6 +89,7 @@ type JrAssignmentRejectEmailRow = JrEmailRequestRow & {
   jr_asg_email: string | null;
   jr_asg_remark: string | null;
   requester_email: string | null;
+  creator_email: string | null;
 };
 
 type JrAssignmentMailTokenRow = {
@@ -84,6 +101,15 @@ type JrAssignmentMailTokenRow = {
 
 type JrRoleEmailRow = {
   jr_role_email: string | null;
+  jr_role_role?: string | null;
+};
+
+type JrTeamMemberEmailRow = {
+  jr_team_email: string | null;
+};
+
+type JrOverdueCenterRequestRow = JrEmailRequestRow & {
+  jr_req_waiting_since: string | null;
 };
 
 const ASSIGNMENT_NOTIFICATION_ROLES = [
@@ -95,6 +121,22 @@ const ASSIGNMENT_NOTIFICATION_ROLES = [
   "C_NK1",
   "C_NK2",
 ] as const;
+
+const CENTER_NOTIFICATION_ROLES = [
+  "DISPATCHER",
+  "C_NE1",
+  "C_NKIE",
+  "C_HK1",
+  "C_HK",
+  "C_NK1",
+  "C_NK2",
+] as const;
+
+const CENTER_ADMIN_NOTIFICATION_ROLES = ["C_ADMIN"] as const;
+const CENTER_OVERDUE_ADMIN_LOG_ACTION = "CENTER_OVERDUE_ADMIN_MAIL";
+const CENTER_OVERDUE_ADMIN_DAYS = 3;
+
+const MAX_MAIL_ATTACHMENT_BYTES = 7 * 1024 * 1024;
 
 type SendJrSubmittedEmailInput = {
   jrReqId: string;
@@ -147,6 +189,7 @@ export async function sendJrApprovalEmailFromRequest(
       operationStatus: request.jr_req_op_status || "",
       attachmentTempIds: "",
       attachmentMeta: "",
+      attachmentExistingTouched: "0",
     },
     requester: {
       id: request.jr_req_cr_by || request.jr_req_emp_no || "",
@@ -175,10 +218,12 @@ export async function sendJrRequesterDecisionEmailFromRequest({
   requestOrigin?: string;
   nextSeq?: number | null;
 }) {
-  const [request, decision, approvers] = await Promise.all([
+  const [request, decision, assignmentDecision, approvers, attachments] = await Promise.all([
     getRequesterEmailRequest(jrReqId),
     getLatestDecisionApprover(jrReqId, action),
+    getLatestAssignmentDecisionActor(jrReqId, action),
     getAllApprovers(jrReqId),
+    getAttachments(jrReqId),
   ]);
 
   if (!request) {
@@ -199,71 +244,76 @@ export async function sendJrRequesterDecisionEmailFromRequest({
 
   const baseUrl = getAppBaseUrl(requestOrigin);
   const viewUrl = `${baseUrl}/preview-jr?jrId=${encodeURIComponent(jrReqId)}`;
+  const requestInput = buildRequestInputFromEmailRow(request);
+  const { attachmentSummary, mailAttachments } = await buildMailAttachmentInfo(
+    attachments,
+    requestInput,
+  );
   const decisionLabel = formatDecisionLabel(action, nextSeq);
-  const approverName = decision
-    ? `${decision.jr_appr_emp_no || "-"} ${decision.jr_appr_name || ""}`.trim()
+  const actorName = assignmentDecision
+    ? formatPersonDisplay(assignmentDecision.actor_name, assignmentDecision.actor_no)
+    : decision
+    ? formatPersonDisplay(decision.jr_appr_name, decision.jr_appr_emp_no)
     : "-";
-  const displayRemark = getDisplayApprovalRemark(remark || decision?.jr_appr_remark || "");
+  const actedAt = assignmentDecision?.acted_at || decision?.jr_appr_dt || "-";
+  const displayRemark = getDisplayApprovalRemark(
+    remark || assignmentDecision?.remark || decision?.jr_appr_remark || "",
+  );
   const subject = `[JR Online] ${decisionLabel} JR ${request.jr_req_no}`;
   const text = [
-    `JR No.: ${request.jr_req_no}`,
-    `Status: ${decisionLabel}`,
-    `Approver: ${approverName}`,
-    `Approved time: ${decision?.jr_appr_dt || "-"}`,
-    `Remark: ${displayRemark || "-"}`,
+    `JR No.${request.jr_req_no}`,
+    `สถานะ: ${decisionLabel}`,
+    `ผู้แจ้งงาน: ${formatPersonDisplay(request.jr_req_emp_name, request.jr_req_emp_no)}`,
+    `แผนก/หน่วยงาน: ${request.jr_req_dept || "-"}`.trim(),
+    `รหัสเครื่องจักร: ${request.jr_req_mc_code || "-"}`,
+    `ประเภทค่าใช้จ่ายทางบัญชี: ${request.jr_req_cost_type || "-"}`,
+    `เลขที่งบประมาณ: ${request.jr_req_budget_no || "-"}`,
+    `Cost Center: ${request.jr_req_cc || "-"}`.trim(),
+    `Cost Element: ${request.jr_req_ac_code || "-"} ${request.jr_req_ac_name || ""}`.trim(),
+    `ประเภทงาน: ${request.jr_req_work_type || "-"}`,
+    `ไฟล์แนบ: ${attachmentSummary}`,
+    `Ranking: ${formatRanking(request.jr_req_rank || "")}`,
+    `รายละเอียดงาน: ${request.jr_req_detail || "-"}`,
+    `Operation status: ${request.jr_req_op_status || "-"}`,
+    `ผู้ดำเนินการล่าสุด: ${actorName}`,
+    `เวลาบันทึก: ${actedAt}`,
+    `ความคิดเห็น: ${displayRemark || "-"}`,
     "",
-    "Approval timeline:",
+    "ผู้อนุมัติ:",
     ...approvers.map(
       (approver) =>
-        `Step ${approver.jr_appr_seq}: ${approver.jr_appr_emp_no || "-"} ${approver.jr_appr_name || ""} (${formatApprovalStatus(approver.jr_appr_status)})`.trim(),
+        `ผู้อนุมัติ ${approver.jr_appr_seq}: ${formatPersonDisplay(approver.jr_appr_name, approver.jr_appr_emp_no)} (${formatApprovalStatus(approver.jr_appr_status)})`.trim(),
     ),
     "",
     `View JR: ${viewUrl}`,
   ].join("\n");
-  const html = `
-    <div style="font-family: Tahoma, Arial, sans-serif; color: #111827; line-height: 1.45;">
-      <div style="max-width: 640px; border: 1px solid #d1d5db; border-radius: 10px; overflow: hidden; background: #ffffff;">
-        <div style="background: #111827; color: #ffffff; padding: 16px 18px;">
-          <div style="font-size: 12px; letter-spacing: 2px; color: #fca5a5; font-weight: 700;">JR ONLINE</div>
-          <div style="font-size: 22px; font-weight: 800; margin-top: 4px;">${escapeHtml(decisionLabel)}</div>
-          <div style="font-size: 15px; color: #e5e7eb; margin-top: 4px;">JR No. ${escapeHtml(request.jr_req_no)}</div>
-        </div>
-        <div style="padding: 16px 18px;">
-          ${decisionInfoLine("ผู้แจ้งงาน", `${request.jr_req_emp_no || "-"} ${request.jr_req_emp_name || ""}`.trim())}
-          ${decisionInfoLine("ผู้ดำเนินการล่าสุด", approverName)}
-          ${decisionInfoLine("เวลาบันทึก", decision?.jr_appr_dt || "-")}
-          ${decisionInfoLine("ความคิดเห็น", displayRemark || "-")}
-          <div style="margin-top: 16px; font-weight: 800; color: #111827;">Approval timeline</div>
-          <div style="margin-top: 8px;">
-            ${approvers
-              .map(
-                (approver) => `
-                  <div style="display: block; border: 1px solid #e5e7eb; border-radius: 8px; padding: 10px 12px; margin-bottom: 8px; background: #f9fafb;">
-                    <div style="font-size: 13px; color: #6b7280; font-weight: 700;">Step ${approver.jr_appr_seq}</div>
-                    <div style="font-size: 14px; color: #7f1d1d; font-weight: 800; margin-top: 2px;">
-                      ${escapeHtml(`${approver.jr_appr_emp_no || "-"} ${approver.jr_appr_name || ""}`.trim())}
-                    </div>
-                    <div style="font-size: 12px; color: #374151; margin-top: 3px;">
-                      ${escapeHtml(formatApprovalStatus(approver.jr_appr_status))}
-                    </div>
-                  </div>
-                `,
-              )
-              .join("")}
-          </div>
-          <a href="${escapeHtml(viewUrl)}" style="display: inline-block; margin-top: 12px; background: #7f1d1d; color: #ffffff; padding: 10px 16px; border-radius: 6px; text-decoration: none; font-weight: 800;">
-            เปิดดู JR
-          </a>
-        </div>
-      </div>
-    </div>
-  `;
+  const html = standardJrEmailHtml({
+    jrNo: request.jr_req_no,
+    title: decisionLabel,
+    recipientName: formatPersonDisplay(request.jr_req_emp_name, request.jr_req_emp_no),
+    request,
+    attachmentNames: attachmentSummary,
+    approvers,
+    extraLines: [
+      formLine("ผู้ดำเนินการล่าสุด", actorName),
+      formLine("เวลาบันทึก", actedAt),
+      formLine("ความคิดเห็น", displayRemark || "-"),
+    ].join(""),
+    actions: emailButton({
+      href: viewUrl,
+      label: "เปิดดู JR",
+      color: "#111827",
+      width: 108,
+    }),
+    footer: "กรุณาเปิดเอกสาร JR เพื่อตรวจสอบรายละเอียดและดำเนินการต่อ",
+  });
 
   return await sendMail({
     to: requesterEmail,
     subject,
     text,
     html,
+    attachments: mailAttachments,
   });
 }
 
@@ -291,7 +341,11 @@ export async function sendJrAssignedEmail({
     };
   }
 
-  const request = await getJrRequest(jrReqId);
+  const [request, attachments, approvers] = await Promise.all([
+    getJrRequest(jrReqId),
+    getAttachments(jrReqId),
+    getAllApprovers(jrReqId),
+  ]);
 
   if (!request) {
     return {
@@ -302,6 +356,11 @@ export async function sendJrAssignedEmail({
 
   const baseUrl = getAppBaseUrl(requestOrigin);
   const viewUrl = `${baseUrl}/preview-jr?jrId=${encodeURIComponent(jrReqId)}`;
+  const requestInput = buildRequestInputFromEmailRow(request);
+  const { attachmentSummary, mailAttachments } = await buildMailAttachmentInfo(
+    attachments,
+    requestInput,
+  );
   const assignment = await getAssignmentForMailToken(jrReqId, unit, email);
   const assignmentToken = assignment?.jr_asg_emp_no
     ? await createAssignmentToken({
@@ -318,54 +377,55 @@ export async function sendJrAssignedEmail({
   const rejectUrl = assignmentToken
     ? `${baseUrl}/email-assignment?token=${encodeURIComponent(assignmentToken)}&action=REJECT`
     : "";
-  const subject = `[JR Online] มอบหมายงาน ${unit} / JR ${jrNo}`;
+  const unitLabel = formatAssignmentUnitForEmail(unit);
+  const subject = `[JR Online] มอบหมายงาน ${unitLabel} / JR ${jrNo}`;
   const text = [
     `JR No.: ${jrNo}`,
-    `Unit: ${unit}`,
-    `Technician: ${technicianName}`,
-    `Requester: ${request.jr_req_emp_no || "-"} ${request.jr_req_emp_name || ""}`.trim(),
-    `Work type: ${request.jr_req_work_type || "-"}`,
-    `Machine: ${request.jr_req_mc_code || "-"}`,
-    `Detail: ${request.jr_req_detail || "-"}`,
-    acceptUrl ? `Accept job: ${acceptUrl}` : "",
-    rejectUrl ? `Reject job: ${rejectUrl}` : "",
-    `View JR: ${viewUrl}`,
+    `Unit: ${unitLabel}`,
+    `ช่างผู้รับงาน: ${technicianName}`,
+    `ผู้แจ้งงาน: ${formatPersonDisplay(request.jr_req_emp_name, request.jr_req_emp_no)}`,
+    `ประเภทงาน: ${request.jr_req_work_type || "-"}`,
+    `รหัสเครื่องจักร: ${request.jr_req_mc_code || "-"}`,
+    `รายละเอียดงาน: ${request.jr_req_detail || "-"}`,
+    acceptUrl ? `รับงาน: ${acceptUrl}` : "",
+    rejectUrl ? `ปฏิเสธงาน: ${rejectUrl}` : "",
+    `เปิดดู JR: ${viewUrl}`,
   ].filter(Boolean).join("\n");
-  const html = `
+  let html = `
     <div style="font-family: Tahoma, Arial, sans-serif; color: #111827; line-height: 1.45;">
       <div style="max-width: 640px; border: 1px solid #d1d5db; border-radius: 10px; overflow: hidden; background: #ffffff;">
         <div style="background: #111827; color: #ffffff; padding: 16px 18px;">
           <div style="font-size: 12px; letter-spacing: 2px; color: #fca5a5; font-weight: 700;">JR ONLINE</div>
-          <div style="font-size: 22px; font-weight: 800; margin-top: 4px;">มอบหมายงาน ${escapeHtml(unit)}</div>
+          <div style="font-size: 22px; font-weight: 800; margin-top: 4px;">มอบหมายงาน ${escapeHtml(unitLabel)}</div>
           <div style="font-size: 15px; color: #e5e7eb; margin-top: 4px;">JR No. ${escapeHtml(jrNo)}</div>
         </div>
         <div style="padding: 16px 18px;">
           ${decisionInfoLine("ผู้รับผิดชอบ", technicianName)}
-          ${decisionInfoLine("ผู้แจ้งงาน", `${request.jr_req_emp_no || "-"} ${request.jr_req_emp_name || ""}`.trim())}
+          ${decisionInfoLine("ผู้แจ้งงาน", `${formatPersonDisplay(request.jr_req_emp_name, request.jr_req_emp_no)}`.trim())}
           ${decisionInfoLine("ประเภทงาน", request.jr_req_work_type || "-")}
           ${decisionInfoLine("รหัสเครื่องจักร", request.jr_req_mc_code || "-")}
           ${decisionInfoLine("รายละเอียด", request.jr_req_detail || "-")}
           <div style="margin-top: 18px; border-top: 1px solid #e5e7eb; padding-top: 14px;">
             ${acceptUrl ? emailButton({
               href: acceptUrl,
-              label: "Accept Job",
+              label: "รับงาน",
               color: "#16a34a",
               width: 112,
             }) : ""}
             ${rejectUrl ? emailButton({
               href: rejectUrl,
-              label: "Reject Job",
+              label: "ปฏิเสธงาน",
               color: "#7f1d1d",
               width: 112,
             }) : ""}
             ${emailButton({
               href: viewUrl,
-              label: "Open JR",
+              label: "เปิดดู JR",
               color: "#111827",
               width: 108,
             })}
             <div style="clear: both; color: #6b7280; font-size: 12px; margin-top: 8px;">
-              Please confirm this assigned job. Once accepted, the JR will be recorded to CMMS.
+              กรุณายืนยันการรับงาน หากรับงานแล้วระบบจะบันทึกข้อมูลไปยัง CMMS
             </div>
           </div>
         </div>
@@ -373,11 +433,46 @@ export async function sendJrAssignedEmail({
     </div>
   `;
 
+  html = standardJrEmailHtml({
+    jrNo,
+    title: `มอบหมายงาน ${unitLabel}`,
+    recipientName: technicianName,
+    request,
+    attachmentNames: attachmentSummary,
+    approvers,
+    extraLines: [
+      formLine("หน่วยงาน", unitLabel),
+      formLine("ช่างผู้รับงาน", technicianName),
+    ].join(""),
+    actions: [
+      acceptUrl ? emailButton({
+        href: acceptUrl,
+        label: "รับงาน",
+        color: "#16a34a",
+        width: 112,
+      }) : "",
+      rejectUrl ? emailButton({
+        href: rejectUrl,
+        label: "ปฏิเสธงาน",
+        color: "#7f1d1d",
+        width: 112,
+      }) : "",
+      emailButton({
+        href: viewUrl,
+        label: "เปิดดู JR",
+        color: "#111827",
+        width: 108,
+      }),
+    ].join(""),
+    footer: "กรุณายืนยันการรับงาน หากรับงานแล้วระบบจะบันทึกข้อมูลไปยัง CMMS",
+  });
+
   return await sendMail({
     to: email,
     subject,
     text,
     html,
+    attachments: mailAttachments,
   });
 }
 
@@ -457,42 +552,47 @@ export async function sendJrAssignmentRejectedEmailFromAssignment({
     : "";
   const requestInput = buildRequestInputFromEmailRow(assignment);
   const requesterName = assignment.jr_req_emp_name || "-";
-  const attachmentNames = getAttachmentNames(attachments, requestInput);
+  const { attachmentSummary, mailAttachments } = await buildMailAttachmentInfo(
+    attachments,
+    requestInput,
+  );
+  const attachmentNames = attachmentSummary;
   const reason = remark.trim() || assignment.jr_asg_remark || "-";
-  const technicianName = `${assignment.jr_asg_emp_no || "-"} ${assignment.jr_asg_emp_name || ""}`.trim();
+  const technicianName = formatPersonDisplay(assignment.jr_asg_emp_name, assignment.jr_asg_emp_no);
+  const assignmentUnitLabel = formatAssignmentUnitForEmail(assignment.jr_asg_unit);
   const subject = `[JR Online] Technician rejected JR ${assignment.jr_req_no}`;
   const approverText = approvers.map(
     (approver) =>
-      `Approver ${approver.jr_appr_seq}: ${approver.jr_appr_emp_no || "-"} ${approver.jr_appr_name || ""} (${formatApprovalStatus(approver.jr_appr_status)})`.trim(),
+      `Approver ${approver.jr_appr_seq}: ${formatPersonDisplay(approver.jr_appr_name, approver.jr_appr_emp_no)} (${formatApprovalStatus(approver.jr_appr_status)})`.trim(),
   );
   const text = [
     `JR No.: ${assignment.jr_req_no}`,
-    `Status: Technician rejected job`,
-    `Unit: ${assignment.jr_asg_unit || "-"}`,
-    `Technician: ${technicianName}`,
-    `Reject reason: ${reason}`,
-    `Rejected by: ${rejectedBy.id} / ${rejectedBy.name}`,
+    `สถานะ: ช่างปฏิเสธรับงาน`,
+    `Unit: ${assignmentUnitLabel}`,
+    `ช่างผู้รับงาน: ${technicianName}`,
+    `เหตุผลการปฏิเสธ: ${reason}`,
+    `ผู้ปฏิเสธงาน: ${formatPersonDisplay(rejectedBy.name, rejectedBy.username)}`,
     "",
-    `Requester: ${assignment.jr_req_emp_no || "-"} ${requesterName}`.trim(),
-    `Machine: ${assignment.jr_req_mc_code || "-"}`,
-    `Department: ${assignment.jr_req_dept || "-"}`,
+    `ผู้แจ้งงาน: ${formatPersonDisplay(requesterName, assignment.jr_req_emp_no)}`,
+    `รหัสเครื่องจักร: ${assignment.jr_req_mc_code || "-"}`,
+    `แผนก/หน่วยงาน: ${assignment.jr_req_dept || "-"}`,
     `Cost Center: ${assignment.jr_req_cc || "-"}`,
-    `Cost Type: ${assignment.jr_req_cost_type || "-"}`,
-    `Budget No.: ${assignment.jr_req_budget_no || "-"}`,
+    `ประเภทค่าใช้จ่ายทางบัญชี: ${assignment.jr_req_cost_type || "-"}`,
+    `เลขที่งบประมาณ: ${assignment.jr_req_budget_no || "-"}`,
     `Cost Element: ${assignment.jr_req_ac_code || "-"} ${assignment.jr_req_ac_name || ""}`.trim(),
-    `Work Type: ${assignment.jr_req_work_type || "-"}`,
-    `Attachment: ${attachmentNames}`,
+    `ประเภทงาน: ${assignment.jr_req_work_type || "-"}`,
+    `ไฟล์แนบ: ${attachmentSummary}`,
     `Ranking: ${formatRanking(assignment.jr_req_rank || "")}`,
-    `Detail: ${assignment.jr_req_detail || "-"}`,
+    `รายละเอียดงาน: ${assignment.jr_req_detail || "-"}`,
     `Operation status: ${assignment.jr_req_op_status || "-"}`,
     "",
-    "Approval timeline:",
+    "ผู้อนุมัติ:",
     ...approverText,
     "",
-    `Open JR: ${viewUrl}`,
-    requesterEmail ? `Email requester: ${mailRequesterUrl}` : "",
+    `เปิดดู JR: ${viewUrl}`,
+    requesterEmail ? `อีเมลถึงผู้แจ้ง: ${mailRequesterUrl}` : "",
   ].filter(Boolean).join("\n");
-  const html = `
+  let html = `
     <div style="font-family: Tahoma, Arial, sans-serif; color: #111827; line-height: 1.35;">
       <div style="max-width: 620px; border: 2px solid #c9c9c9; padding: 12px 14px; background: #ffffff;">
         <table style="width: 100%; border-collapse: collapse; margin-bottom: 8px;">
@@ -501,7 +601,7 @@ export async function sendJrAssignmentRejectedEmailFromAssignment({
               JR No.${escapeHtml(assignment.jr_req_no)}
             </td>
             <td style="font-size: 17px; font-weight: 800; color: #cc0000; text-align: right;">
-              Technician rejected job
+              ช่างปฏิเสธรับงาน
             </td>
           </tr>
         </table>
@@ -510,10 +610,10 @@ export async function sendJrAssignmentRejectedEmailFromAssignment({
           ช่างไม่รับงานเพราะ: ${escapeHtml(reason)}
         </div>
 
-        ${formLine("Unit", assignment.jr_asg_unit || "-")}
-        ${formLine("Technician", technicianName)}
-        ${formLine("Rejected by", `${rejectedBy.id} / ${rejectedBy.name}`)}
-        ${formLine("ชื่อผู้แจ้งงาน", `${assignment.jr_req_emp_no || "-"} ${requesterName}`.trim())}
+        ${formLine("Unit", assignmentUnitLabel)}
+        ${formLine("ช่างผู้รับงาน", technicianName)}
+        ${formLine("ผู้ปฏิเสธงาน", formatPersonDisplay(rejectedBy.name, rejectedBy.username))}
+        ${formLine("ชื่อผู้แจ้งงาน", formatPersonDisplay(requesterName, assignment.jr_req_emp_no))}
         ${formLine("รหัสเครื่องจักร", assignment.jr_req_mc_code || "-")}
         ${formLine("แผนก/หน่วยงาน", assignment.jr_req_dept || "-")}
         ${formLine("ประเภทค่าใช้จ่ายทางบัญชี", assignment.jr_req_cost_type || "-")}
@@ -523,12 +623,12 @@ export async function sendJrAssignmentRejectedEmailFromAssignment({
         ${formLine("ประเภทงาน", assignment.jr_req_work_type || "-")}
         ${formLine("ไฟล์แนบ", attachmentNames)}
         ${formLine("Ranking", formatRanking(assignment.jr_req_rank || ""))}
-        ${detailLine("รายละเอียดงาน", assignment.jr_req_detail || "-")}
+        ${detailHighlightLine("รายละเอียดงาน", formatDetailWithMachine(assignment), formatMachineForDetail(assignment))}
         ${formLine("Operation status", assignment.jr_req_op_status || "-")}
         ${approvers.map((approver) =>
           formLine(
             `ผู้อนุมัติ ${approver.jr_appr_seq}`,
-            `${approver.jr_appr_emp_no || "-"} ${approver.jr_appr_name || ""}`.trim(),
+            `${formatPersonDisplay(approver.jr_appr_name, approver.jr_appr_emp_no)}`.trim(),
             formatApprovalStatus(approver.jr_appr_status),
           ),
         ).join("")}
@@ -536,13 +636,13 @@ export async function sendJrAssignmentRejectedEmailFromAssignment({
         <div style="margin-top: 18px; border-top: 1px solid #e5e7eb; padding-top: 14px;">
           ${emailButton({
             href: viewUrl,
-            label: "Open JR",
+            label: "เปิดดู JR",
             color: "#111827",
             width: 108,
           })}
           ${requesterEmail ? emailButton({
             href: mailRequesterUrl,
-            label: "Email requester",
+            label: "อีเมลถึงผู้แจ้ง",
             color: "#7f1d1d",
             width: 142,
           }) : ""}
@@ -554,11 +654,42 @@ export async function sendJrAssignmentRejectedEmailFromAssignment({
     </div>
   `;
 
+  html = standardJrEmailHtml({
+    jrNo: assignment.jr_req_no,
+    title: "ช่างปฏิเสธรับงาน",
+    recipientName: "ผู้แจ้งงานและผู้มอบหมายงาน",
+    request: assignment,
+    attachmentNames: attachmentSummary,
+    approvers,
+    extraLines: [
+      `<div style="margin: 10px 0 16px; border: 1px solid #fecaca; background: #fef2f2; color: #7f1d1d; padding: 12px; font-size: 14px; font-weight: 800;">ช่างปฏิเสธรับงาน: ${escapeHtml(reason)}</div>`,
+      formLine("หน่วยงาน", assignmentUnitLabel),
+      formLine("ช่างผู้รับงาน", technicianName),
+      formLine("ผู้ปฏิเสธงาน", formatPersonDisplay(rejectedBy.name, rejectedBy.username)),
+    ].join(""),
+    actions: [
+      emailButton({
+        href: viewUrl,
+        label: "เปิดดู JR",
+        color: "#111827",
+        width: 108,
+      }),
+      requesterEmail ? emailButton({
+        href: mailRequesterUrl,
+        label: "อีเมลถึงผู้แจ้ง",
+        color: "#7f1d1d",
+        width: 142,
+      }) : "",
+    ].join(""),
+    footer: "ผู้มอบหมายงานสามารถตรวจสอบเหตุผลและมอบหมายงานให้ช่างใหม่ได้",
+  });
+
   return await sendMail({
     to: recipientEmails.join(","),
     subject,
     text,
     html,
+    attachments: mailAttachments,
   });
 }
 
@@ -580,17 +711,30 @@ export async function sendJrAssignmentAcceptedEmailFromAssignment({
     };
   }
 
-  const [roleRecipients, attachments, approvers] = await Promise.all([
-    getAssignmentRejectRoleRecipients(),
+  const [roleRecipients, adminRecipients, teamRecipients, attachments, approvers] = await Promise.all([
+    getAssignmentAcceptedRoleRecipients(assignment.jr_req_no),
+    getCenterRoleRecipients(CENTER_ADMIN_NOTIFICATION_ROLES),
+    getAssignmentTeamMemberEmails(assignmentId),
     getAttachments(assignment.jr_req_id),
     getAllApprovers(assignment.jr_req_id),
   ]);
   const recipientEmails = Array.from(
     new Set(
       [
+        assignment.creator_email?.trim(),
         assignment.requester_email?.trim(),
+        assignment.jr_asg_email?.trim(),
+        ...adminRecipients.map((recipient) => recipient.jr_role_email?.trim()),
         ...roleRecipients.map((recipient) => recipient.jr_role_email?.trim()),
       ].filter((email): email is string => Boolean(email)),
+    ),
+  );
+  const ccEmails = Array.from(
+    new Set(
+      teamRecipients
+        .map((recipient) => recipient.jr_team_email?.trim())
+        .filter((email): email is string => Boolean(email))
+        .filter((email) => !recipientEmails.includes(email)),
     ),
   );
 
@@ -604,36 +748,43 @@ export async function sendJrAssignmentAcceptedEmailFromAssignment({
   const baseUrl = getAppBaseUrl(requestOrigin);
   const viewUrl = `${baseUrl}/preview-jr?jrId=${encodeURIComponent(assignment.jr_req_id)}`;
   const requestInput = buildRequestInputFromEmailRow(assignment);
-  const attachmentNames = getAttachmentNames(attachments, requestInput);
-  const technicianName = `${assignment.jr_asg_emp_no || acceptedBy.id || "-"} ${assignment.jr_asg_emp_name || acceptedBy.name || ""}`.trim();
+  const { attachmentSummary, mailAttachments } = await buildMailAttachmentInfo(
+    attachments,
+    requestInput,
+  );
+  const technicianName = formatPersonDisplay(
+    assignment.jr_asg_emp_name || acceptedBy.name,
+    acceptedBy.username || assignment.jr_asg_emp_no || acceptedBy.id,
+  );
+  const assignmentUnitLabel = formatAssignmentUnitForEmail(assignment.jr_asg_unit);
   const subject = `[JR Online] Technician accepted JR ${assignment.jr_req_no}`;
   const approverText = approvers.map(
     (approver) =>
-      `Approver ${approver.jr_appr_seq}: ${approver.jr_appr_emp_no || "-"} ${approver.jr_appr_name || ""} (${formatApprovalStatus(approver.jr_appr_status)})`.trim(),
+      `Approver ${approver.jr_appr_seq}: ${formatPersonDisplay(approver.jr_appr_name, approver.jr_appr_emp_no)} (${formatApprovalStatus(approver.jr_appr_status)})`.trim(),
   );
   const text = [
     `JR No.: ${assignment.jr_req_no}`,
-    "Status: Technician accepted job",
-    `Unit: ${assignment.jr_asg_unit || "-"}`,
-    `Technician: ${technicianName}`,
-    "Please continue tracking/processing this job in CMMS.",
+    "สถานะ: ช่างรับงานแล้ว",
+    `Unit: ${assignmentUnitLabel}`,
+    `ช่างผู้รับงาน: ${technicianName}`,
+    "กรุณาติดตามหรือดำเนินการต่อใน CMMS",
     "",
-    `Requester: ${assignment.jr_req_emp_no || "-"} ${assignment.jr_req_emp_name || ""}`.trim(),
-    `Machine: ${assignment.jr_req_mc_code || "-"}`,
-    `Department: ${assignment.jr_req_dept || "-"}`,
+    `ผู้แจ้งงาน: ${formatPersonDisplay(assignment.jr_req_emp_name, assignment.jr_req_emp_no)}`,
+    `รหัสเครื่องจักร: ${assignment.jr_req_mc_code || "-"}`,
+    `แผนก/หน่วยงาน: ${assignment.jr_req_dept || "-"}`,
     `Cost Center: ${assignment.jr_req_cc || "-"}`,
-    `Work Type: ${assignment.jr_req_work_type || "-"}`,
-    `Attachment: ${attachmentNames}`,
+    `ประเภทงาน: ${assignment.jr_req_work_type || "-"}`,
+    `ไฟล์แนบ: ${attachmentSummary}`,
     `Ranking: ${formatRanking(assignment.jr_req_rank || "")}`,
-    `Detail: ${assignment.jr_req_detail || "-"}`,
+    `รายละเอียดงาน: ${assignment.jr_req_detail || "-"}`,
     `Operation status: ${assignment.jr_req_op_status || "-"}`,
     "",
-    "Approval timeline:",
+    "ผู้อนุมัติ:",
     ...approverText,
     "",
-    `Open JR: ${viewUrl}`,
+    `เปิดดู JR: ${viewUrl}`,
   ].join("\n");
-  const html = `
+  let html = `
     <div style="font-family: Tahoma, Arial, sans-serif; color: #111827; line-height: 1.35;">
       <div style="max-width: 620px; border: 2px solid #c9c9c9; padding: 12px 14px; background: #ffffff;">
         <table style="width: 100%; border-collapse: collapse; margin-bottom: 8px;">
@@ -642,30 +793,30 @@ export async function sendJrAssignmentAcceptedEmailFromAssignment({
               JR No.${escapeHtml(assignment.jr_req_no)}
             </td>
             <td style="font-size: 17px; font-weight: 800; color: #16a34a; text-align: right;">
-              Technician accepted job
+              ช่างรับงานแล้ว
             </td>
           </tr>
         </table>
 
         <div style="margin: 10px 0 16px; border: 1px solid #bbf7d0; background: #f0fdf4; color: #166534; padding: 12px; font-size: 14px; font-weight: 800;">
-          Technician accepted this JR. Please continue tracking/processing this job in CMMS.
+          ช่างเทคนิคได้ยอมรับงาน JR นี้แล้ว โปรดดำเนินการติดตาม/ประมวลผลงานนี้ต่อไปในระบบ CMMS
         </div>
 
-        ${formLine("Unit", assignment.jr_asg_unit || "-")}
+        ${formLine("Unit", assignmentUnitLabel)}
         ${formLine("Technician", technicianName)}
-        ${formLine("Requester", `${assignment.jr_req_emp_no || "-"} ${assignment.jr_req_emp_name || ""}`.trim())}
+        ${formLine("Requester", formatPersonDisplay(assignment.jr_req_emp_name, assignment.jr_req_emp_no))}
         ${formLine("Machine", assignment.jr_req_mc_code || "-")}
         ${formLine("Department", assignment.jr_req_dept || "-")}
         ${formLine("Cost Center", assignment.jr_req_cc || "-")}
         ${formLine("Work Type", assignment.jr_req_work_type || "-")}
-        ${formLine("Attachment", attachmentNames)}
+        ${formLine("Attachment", attachmentSummary)}
         ${formLine("Ranking", formatRanking(assignment.jr_req_rank || ""))}
-        ${detailLine("Detail", assignment.jr_req_detail || "-")}
+        ${detailHighlightLine("รายละเอียดงาน", formatDetailWithMachine(assignment), formatMachineForDetail(assignment))}
         ${formLine("Operation status", assignment.jr_req_op_status || "-")}
         ${approvers.map((approver) =>
           formLine(
             `Approver ${approver.jr_appr_seq}`,
-            `${approver.jr_appr_emp_no || "-"} ${approver.jr_appr_name || ""}`.trim(),
+            `${formatPersonDisplay(approver.jr_appr_name, approver.jr_appr_emp_no)}`.trim(),
             formatApprovalStatus(approver.jr_appr_status),
           ),
         ).join("")}
@@ -673,24 +824,338 @@ export async function sendJrAssignmentAcceptedEmailFromAssignment({
         <div style="margin-top: 18px; border-top: 1px solid #e5e7eb; padding-top: 14px;">
           ${emailButton({
             href: viewUrl,
-            label: "Open JR",
+            label: "เปิดดู JR",
             color: "#111827",
             width: 108,
           })}
           <div style="clear: both; color: #6b7280; font-size: 12px; margin-top: 8px;">
-            This notification was sent to the requester and admin/dispatcher.
+            อีเมลนี้ส่งถึงผู้แจ้งงานและผู้ดูแล/ผู้มอบหมายงาน
           </div>
         </div>
       </div>
     </div>
   `;
 
+  html = standardJrEmailHtml({
+    jrNo: assignment.jr_req_no,
+    title: "ช่างรับงานแล้ว",
+    recipientName: "ผู้แจ้งงานและผู้มอบหมายงาน",
+    request: assignment,
+    attachmentNames: attachmentSummary,
+    approvers,
+    extraLines: [
+      `<div style="margin: 10px 0 16px; border: 1px solid #bbf7d0; background: #f0fdf4; color: #166534; padding: 12px; font-size: 14px; font-weight: 800;">ช่างรับงานนี้แล้ว กรุณาติดตามหรือดำเนินการต่อใน CMMS</div>`,
+      formLine("หน่วยงาน", assignmentUnitLabel),
+      formLine("ช่างผู้รับงาน", technicianName),
+    ].join(""),
+    actions: emailButton({
+      href: viewUrl,
+      label: "เปิดดู JR",
+      color: "#111827",
+      width: 108,
+    }),
+    footer: "อีเมลนี้ส่งถึงผู้แจ้งงานและผู้ดูแล/ผู้มอบหมายงาน",
+  });
+
   return await sendMail({
+    to: recipientEmails.join(","),
+    cc: ccEmails.join(",") || undefined,
+    subject,
+    text,
+    html,
+    attachments: mailAttachments,
+  });
+}
+
+export async function sendJrReadyForAssignmentEmailFromRequest({
+  jrReqId,
+  requestOrigin,
+}: {
+  jrReqId: string;
+  requestOrigin?: string;
+}) {
+  const [request, approvers, attachments] = await Promise.all([
+    getJrRequest(jrReqId),
+    getAllApprovers(jrReqId),
+    getAttachments(jrReqId),
+  ]);
+
+  if (!request) {
+    return {
+      status: "skipped" as const,
+      reason: "JR request was not found",
+    };
+  }
+
+  const centerRoles = getCenterNotificationRolesForJrNo(request.jr_req_no);
+  const roleRecipients = await getCenterRoleRecipients(centerRoles);
+  const fallbackRecipients = roleRecipients.length > 0
+    ? []
+    : await getCenterRoleRecipientsFallback(centerRoles);
+  const broadFallbackRecipients =
+    roleRecipients.length > 0 || fallbackRecipients.length > 0
+      ? []
+      : await getCenterRoleRecipients(getPlantAgnosticCenterRoles(centerRoles));
+  const directFallbackRecipients =
+    roleRecipients.length > 0 || fallbackRecipients.length > 0 || broadFallbackRecipients.length > 0
+      ? []
+      : await getCenterRoleRecipientsDirect(centerRoles);
+  const recipientEmails = Array.from(
+    new Set(
+      [
+        ...roleRecipients,
+        ...fallbackRecipients,
+        ...broadFallbackRecipients,
+        ...directFallbackRecipients,
+      ]
+        .map((recipient) => recipient.jr_role_email?.trim())
+        .filter((email): email is string => Boolean(email)),
+    ),
+  );
+
+  if (recipientEmails.length === 0) {
+    console.warn("[mail] center assignment notification skipped", {
+      jrNo: request.jr_req_no,
+      roles: centerRoles,
+      fallbackRoles: getPlantAgnosticCenterRoles(centerRoles),
+      reason: "Center recipients were not found",
+    });
+    await markCenterAssignmentNotificationSkipped(
+      request.jr_req_id,
+      request.jr_req_no,
+      centerRoles,
+      "Center recipients were not found",
+    ).catch((error) => {
+      console.error("[mail] center assignment notification skip log failed", error);
+    });
+
+    return {
+      status: "skipped" as const,
+      reason: "Center recipients were not found",
+    };
+  }
+
+  console.log("[mail] center assignment notification recipients", {
+    jrNo: request.jr_req_no,
+    roles: centerRoles,
+    to: recipientEmails,
+  });
+
+  const baseUrl = getAppBaseUrl(requestOrigin);
+  const viewUrl = `${baseUrl}/assigned-jr?jrId=${encodeURIComponent(jrReqId)}`;
+  const requestInput = buildRequestInputFromEmailRow(request);
+  const { attachmentSummary, mailAttachments } = await buildMailAttachmentInfo(
+    attachments,
+    requestInput,
+  );
+  const subject = `[JR Online] JR ${request.jr_req_no} approved and ready for Center`;
+  const approverText = approvers.map(
+    (approver) =>
+      `Approver ${approver.jr_appr_seq}: ${formatPersonDisplay(approver.jr_appr_name, approver.jr_appr_emp_no)} (${formatApprovalStatus(approver.jr_appr_status)})`.trim(),
+  );
+  const text = [
+    `JR No.: ${request.jr_req_no}`,
+    "Status: Approved, waiting for assignment",
+    `Requester: ${formatPersonDisplay(request.jr_req_emp_name, request.jr_req_emp_no)}`,
+    `Machine: ${request.jr_req_mc_code || "-"}`,
+    `Cost Center: ${request.jr_req_cc || "-"}`,
+    `Work Type: ${request.jr_req_work_type || "-"}`,
+    `Detail: ${request.jr_req_detail || "-"}`,
+    "",
+    "Approval timeline:",
+    ...approverText,
+    "",
+    `Open assignment queue: ${viewUrl}`,
+  ].join("\n");
+  let html = `
+    <div style="font-family: Tahoma, Arial, sans-serif; color: #111827; line-height: 1.35;">
+      <div style="max-width: 620px; border: 2px solid #c9c9c9; padding: 12px 14px; background: #ffffff;">
+        <div style="font-size: 18px; font-weight: 800; color: #cc0000; margin-bottom: 10px;">
+          JR No.${escapeHtml(request.jr_req_no)} - รอมอบหมายงานที่ Center
+        </div>
+        ${detailHighlightLine("รายละเอียดงาน", formatDetailWithMachine(request), formatMachineForDetail(request))}
+        ${formLine("Requester", `${formatPersonDisplay(request.jr_req_emp_name, request.jr_req_emp_no)}`.trim())}
+        ${formLine("Machine", request.jr_req_mc_code || "-")}
+        ${formLine("Cost Center", request.jr_req_cc || "-")}
+        ${formLine("Work Type", request.jr_req_work_type || "-")}
+        ${approvers.map((approver) => approverStatusLine(approver)).join("")}
+        <div style="margin-top: 18px; border-top: 1px solid #e5e7eb; padding-top: 14px;">
+          ${emailButton({
+            href: viewUrl,
+            label: "เปิดหน้า Center",
+            color: "#7f1d1d",
+            width: 120,
+          })}
+          <div style="clear: both; color: #6b7280; font-size: 12px; margin-top: 8px;">
+            อีเมลนี้ส่งถึงผู้ใช้ Center ของ Plant นี้
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+
+  html = standardJrEmailHtml({
+    jrNo: request.jr_req_no,
+    title: "รอมอบหมายงานที่ Center",
+    recipientName: "ผู้ใช้ Center",
+    request,
+    attachmentNames: attachmentSummary,
+    approvers,
+    actions: emailButton({
+      href: viewUrl,
+      label: "เปิดหน้า Center",
+      color: "#7f1d1d",
+      width: 120,
+    }),
+    footer: "อีเมลนี้ส่งถึงผู้ใช้ Center ของ Plant นี้",
+  });
+
+  const result = await sendMail({
     to: recipientEmails.join(","),
     subject,
     text,
     html,
+    attachments: mailAttachments,
   });
+
+  console.log("[mail] center assignment notification result", {
+    jrNo: request.jr_req_no,
+    result,
+  });
+
+  await markCenterAssignmentNotificationSent(
+    request.jr_req_id,
+    request.jr_req_no,
+    recipientEmails,
+  ).catch((error) => {
+    console.error("[mail] center assignment notification log failed", error);
+  });
+
+  return result;
+}
+
+export async function sendJrReadyForAssignmentEmailByJrNo({
+  jrNo,
+  requestOrigin,
+}: {
+  jrNo: string;
+  requestOrigin?: string;
+}) {
+  const rows = await prisma.$queryRaw<Array<{
+    jr_req_id: string;
+    jr_req_status: string | null;
+  }>>`
+    SELECT TOP (1)
+      CONVERT(varchar(30), jr_req_id) AS jr_req_id,
+      jr_req_status
+    FROM dbo.jr_req
+    WHERE jr_req_no = ${jrNo}
+      AND jr_req_status IN (${"WAIT_ASSIGN"}, ${"APPROVED"}, ${"TEC_REJECT"})
+  `;
+  const request = rows[0];
+
+  if (!request) {
+    return {
+      status: "skipped" as const,
+      reason: "JR request is not waiting for Center assignment",
+    };
+  }
+
+  return await sendJrReadyForAssignmentEmailFromRequest({
+    jrReqId: request.jr_req_id,
+    requestOrigin,
+  });
+}
+
+export async function sendOverdueCenterAdminNotifications({
+  requestOrigin,
+}: {
+  requestOrigin?: string;
+} = {}) {
+  const [requests, roleRecipients] = await Promise.all([
+    getOverdueCenterRequestsForAdminNotification(),
+    getCenterRoleRecipients(CENTER_ADMIN_NOTIFICATION_ROLES),
+  ]);
+  const adminEmails = Array.from(
+    new Set(
+      roleRecipients
+        .map((recipient) => recipient.jr_role_email?.trim())
+        .filter((email): email is string => Boolean(email)),
+    ),
+  );
+
+  if (requests.length === 0 || adminEmails.length === 0) {
+    return {
+      status: "skipped" as const,
+      notified: 0,
+      reason: requests.length === 0
+        ? "No overdue Center JR requests"
+        : "Center admin recipients were not found",
+    };
+  }
+
+  let notified = 0;
+
+  for (const request of requests) {
+    const [attachments, approvers] = await Promise.all([
+      getAttachments(request.jr_req_id),
+      getAllApprovers(request.jr_req_id),
+    ]);
+    const baseUrl = getAppBaseUrl(requestOrigin);
+    const viewUrl = `${baseUrl}/assigned-jr?jrId=${encodeURIComponent(request.jr_req_id)}`;
+    const requestInput = buildRequestInputFromEmailRow(request);
+    const { attachmentSummary, mailAttachments } = await buildMailAttachmentInfo(
+      attachments,
+      requestInput,
+    );
+    const subject = `[JR Online] ค้างที่ Center เกิน ${CENTER_OVERDUE_ADMIN_DAYS} วัน / JR ${request.jr_req_no}`;
+    const text = [
+      `JR No.: ${request.jr_req_no}`,
+      `สถานะ: ค้างที่ Center เกิน ${CENTER_OVERDUE_ADMIN_DAYS} วัน`,
+      `ค้างตั้งแต่: ${request.jr_req_waiting_since || "-"}`,
+      `ผู้แจ้งงาน: ${formatPersonDisplay(request.jr_req_emp_name, request.jr_req_emp_no)}`.trim(),
+      `รหัสเครื่องจักร: ${request.jr_req_mc_code || "-"}`,
+      `Cost Center: ${request.jr_req_cc || "-"}`,
+      `ประเภทงาน: ${request.jr_req_work_type || "-"}`,
+      `รายละเอียดงาน: ${request.jr_req_detail || "-"}`,
+      "",
+      `เปิดหน้า Center: ${viewUrl}`,
+    ].join("\n");
+    const html = standardJrEmailHtml({
+      jrNo: request.jr_req_no,
+      title: `ค้างที่ Center เกิน ${CENTER_OVERDUE_ADMIN_DAYS} วัน`,
+      recipientName: "ผู้ดูแลระบบ",
+      request,
+      attachmentNames: attachmentSummary,
+      approvers,
+      extraLines: [
+        `<div style="margin: 10px 0 16px; border: 1px solid #fed7aa; background: #fff7ed; color: #9a3412; padding: 12px; font-size: 14px; font-weight: 800;">JR นี้ค้างที่ Center เกิน ${CENTER_OVERDUE_ADMIN_DAYS} วัน</div>`,
+        formLine("ค้างตั้งแต่", request.jr_req_waiting_since || "-"),
+      ].join(""),
+      actions: emailButton({
+        href: viewUrl,
+        label: "เปิดหน้า Center",
+        color: "#7f1d1d",
+        width: 120,
+      }),
+      footer: "อีเมลนี้ส่งถึง C_ADMIN เนื่องจาก JR ยังรอมอบหมายงานที่ Center",
+    });
+
+    await sendMail({
+      to: adminEmails.join(","),
+      subject,
+      text,
+      html,
+      attachments: mailAttachments,
+    });
+    await markOverdueCenterAdminNotificationSent(request.jr_req_id, request.jr_req_no);
+    notified += 1;
+  }
+
+  return {
+    status: "sent" as const,
+    notified,
+  };
 }
 
 export async function sendJrRecallNotificationEmailFromRequest({
@@ -702,9 +1167,11 @@ export async function sendJrRecallNotificationEmailFromRequest({
   actorName: string;
   requestOrigin?: string;
 }) {
-  const [request, recipients] = await Promise.all([
+  const [request, recipients, attachments, approvers] = await Promise.all([
     getJrRequest(jrReqId),
     getRecallRecipients(jrReqId),
+    getAttachments(jrReqId),
+    getAllApprovers(jrReqId),
   ]);
 
   if (!request) {
@@ -731,29 +1198,34 @@ export async function sendJrRecallNotificationEmailFromRequest({
 
   const baseUrl = getAppBaseUrl(requestOrigin);
   const viewUrl = `${baseUrl}/preview-jr?jrId=${encodeURIComponent(jrReqId)}`;
+  const requestInput = buildRequestInputFromEmailRow(request);
+  const { attachmentSummary, mailAttachments } = await buildMailAttachmentInfo(
+    attachments,
+    requestInput,
+  );
   const subject = `[JR Online] JR ${request.jr_req_no} was recalled for revision`;
   const text = [
     `JR No.: ${request.jr_req_no}`,
     `Status: Recalled for revision`,
     `Action by: ${actorName}`,
-    `Requester: ${request.jr_req_emp_no || "-"} ${request.jr_req_emp_name || ""}`.trim(),
+    `Requester: ${formatPersonDisplay(request.jr_req_emp_name, request.jr_req_emp_no)}`.trim(),
     `Work type: ${request.jr_req_work_type || "-"}`,
     `Machine: ${request.jr_req_mc_code || "-"}`,
     "",
     "The requester has recalled this JR to revise the document. Previous email approval links have been revoked.",
     `View JR: ${viewUrl}`,
   ].join("\n");
-  const html = `
+  let html = `
     <div style="font-family: Tahoma, Arial, sans-serif; color: #111827; line-height: 1.45;">
       <div style="max-width: 640px; border: 1px solid #d1d5db; border-radius: 10px; overflow: hidden; background: #ffffff;">
         <div style="background: #111827; color: #ffffff; padding: 16px 18px;">
           <div style="font-size: 12px; letter-spacing: 2px; color: #fca5a5; font-weight: 700;">JR ONLINE</div>
-          <div style="font-size: 22px; font-weight: 800; margin-top: 4px;">JR Recalled For Revision</div>
+          <div style="font-size: 22px; font-weight: 800; margin-top: 4px;">เรียกเอกสารกลับมาแก้ไข</div>
           <div style="font-size: 15px; color: #e5e7eb; margin-top: 4px;">JR No. ${escapeHtml(request.jr_req_no)}</div>
         </div>
         <div style="padding: 16px 18px;">
           ${decisionInfoLine("Action by", actorName)}
-          ${decisionInfoLine("Requester", `${request.jr_req_emp_no || "-"} ${request.jr_req_emp_name || ""}`.trim())}
+          ${decisionInfoLine("Requester", `${formatPersonDisplay(request.jr_req_emp_name, request.jr_req_emp_no)}`.trim())}
           ${decisionInfoLine("Work type", request.jr_req_work_type || "-")}
           ${decisionInfoLine("Machine", request.jr_req_mc_code || "-")}
           <div style="margin-top: 14px; border: 1px solid #fee2e2; border-radius: 8px; background: #fef2f2; color: #7f1d1d; padding: 12px; font-size: 14px; font-weight: 700;">
@@ -767,11 +1239,32 @@ export async function sendJrRecallNotificationEmailFromRequest({
     </div>
   `;
 
+  html = standardJrEmailHtml({
+    jrNo: request.jr_req_no,
+    title: "เรียกเอกสารกลับมาแก้ไข",
+    recipientName: "ผู้เกี่ยวข้อง",
+    request,
+    attachmentNames: attachmentSummary,
+    approvers,
+    extraLines: [
+      formLine("ผู้ดำเนินการ", actorName),
+      `<div style="margin: 10px 0 16px; border: 1px solid #fecaca; background: #fef2f2; color: #7f1d1d; padding: 12px; font-size: 14px; font-weight: 800;">JR นี้ถูกเรียกกลับมาแก้ไข ลิงก์อนุมัติเดิมถูกยกเลิกแล้ว</div>`,
+    ].join(""),
+    actions: emailButton({
+      href: viewUrl,
+      label: "เปิดดู JR",
+      color: "#111827",
+      width: 108,
+    }),
+    footer: "กรุณาเปิดเอกสาร JR เพื่อตรวจสอบข้อมูลล่าสุด",
+  });
+
   return await sendMail({
     to: recipientEmails.join(","),
     subject,
     text,
     html,
+    attachments: mailAttachments,
   });
 }
 
@@ -804,12 +1297,29 @@ async function sendJrApprovalEmail(input: SendJrSubmittedEmailInput & { targetSe
   const requesterName = input.requestInput.requesterName || input.requester.name;
   const createdDate = formatThaiDate(new Date());
   const attachmentNames = getAttachmentNames(attachments, input.requestInput);
-  const allApprovers = await getAllApprovers(input.jrReqId);
+  const mailAttachments = await buildMailAttachments(attachments);
+  const skippedAttachmentNames = attachments
+    .filter((attachment) => !mailAttachments.some((mailAttachment) => mailAttachment.filename === attachment.jr_attach_org_name))
+    .map((attachment) => attachment.jr_attach_org_name);
+  const attachmentSummary = skippedAttachmentNames.length > 0
+    ? `${attachmentNames} (Skipped over 7MB or unavailable: ${skippedAttachmentNames.join(", ")})`
+    : attachmentNames;
+  console.log("[mail] approval attachment summary", {
+    jrReqId: input.jrReqId,
+    jrNo: input.jrNo,
+    dbAttachmentCount: attachments.length,
+    mailAttachmentCount: mailAttachments.length,
+    skippedAttachmentNames,
+  });
+  const [allApprovers, dbRequest] = await Promise.all([
+    getAllApprovers(input.jrReqId),
+    getJrRequest(input.jrReqId),
+  ]);
   const text = buildTextEmail({
     input,
     requesterName,
     createdDate,
-    attachmentNames,
+    attachmentNames: attachmentSummary,
     viewUrl,
     approveUrl,
     reviseUrl,
@@ -821,13 +1331,14 @@ async function sendJrApprovalEmail(input: SendJrSubmittedEmailInput & { targetSe
     input,
     requesterName,
     createdDate,
-    attachmentNames,
+    attachmentNames: attachmentSummary,
     viewUrl,
     approveUrl,
     reviseUrl,
     rejectUrl,
     approver,
     allApprovers,
+    requestOverride: dbRequest ?? undefined,
   });
 
   return await sendMail({
@@ -835,6 +1346,7 @@ async function sendJrApprovalEmail(input: SendJrSubmittedEmailInput & { targetSe
     subject,
     text,
     html,
+    attachments: mailAttachments,
   });
 }
 
@@ -848,7 +1360,9 @@ async function getRequesterEmailRequest(jrReqId: string) {
       r.jr_req_emp_name,
       r.jr_req_dept,
       r.jr_req_cc,
+      cc.cc_desc_eng AS jr_req_cc_name,
       r.jr_req_mc_code,
+      mc.tmm_mc_name AS jr_req_mc_name,
       r.jr_req_cost_type,
       r.jr_req_work_type,
       r.jr_req_rank,
@@ -858,6 +1372,7 @@ async function getRequesterEmailRequest(jrReqId: string) {
       r.jr_req_detail,
       r.jr_req_op_status,
       r.jr_req_cr_by,
+      creator.creator_name AS jr_req_cr_name,
       r.jr_req_status,
       e.emp_email_bus
     FROM dbo.jr_req r
@@ -865,6 +1380,39 @@ async function getRequesterEmailRequest(jrReqId: string) {
       ON e.emp_person_num = r.jr_req_emp_no
       OR e.emp_user_id = r.jr_req_emp_no
       OR e.emp_scg_emp_id = r.jr_req_emp_no
+    OUTER APPLY (
+      SELECT TOP (1)
+        cc.cc_desc_eng
+      FROM dbo.cc_mstr cc
+      WHERE LTRIM(RTRIM(cc.cc_ctr)) = LTRIM(RTRIM(r.jr_req_cc))
+        OR REPLACE(LTRIM(RTRIM(cc.cc_ctr)), '-', '') = REPLACE(LTRIM(RTRIM(r.jr_req_cc)), '-', '')
+      ORDER BY
+        CASE WHEN LTRIM(RTRIM(cc.cc_ctr)) = LTRIM(RTRIM(r.jr_req_cc)) THEN 0 ELSE 1 END,
+        cc.cc_ctr ASC
+    ) cc
+    OUTER APPLY (
+      SELECT TOP (1)
+        mc.tmm_mc_name
+      FROM dbo.tmm_mc_mstr mc
+      WHERE LTRIM(RTRIM(mc.tmm_mc_code)) = LTRIM(RTRIM(r.jr_req_mc_code))
+      ORDER BY mc.tmm_mc_code ASC
+    ) mc
+    OUTER APPLY (
+      SELECT TOP (1)
+        NULLIF(LTRIM(RTRIM(CONCAT(
+          COALESCE(emp.emp_th_firstname, emp.emp_en_firstname, ''),
+          ' ',
+          COALESCE(emp.emp_th_lastname, emp.emp_en_lastname, '')
+        ))), '') AS creator_name
+      FROM dbo.emp_mstr emp
+      WHERE emp.emp_person_num = r.jr_req_cr_by
+        OR emp.emp_scg_emp_id = r.jr_req_cr_by
+        OR emp.emp_user_id = r.jr_req_cr_by
+        OR emp.emp_email_bus = r.jr_req_cr_by
+      ORDER BY
+        CASE WHEN emp.emp_user_id = r.jr_req_cr_by THEN 0 ELSE 1 END,
+        emp.emp_person_num ASC
+    ) creator
     WHERE r.jr_req_id = ${jrReqId}
   `;
 
@@ -881,7 +1429,9 @@ async function getAssignmentRejectEmailRequest(assignmentId: string) {
       r.jr_req_emp_name,
       r.jr_req_dept,
       r.jr_req_cc,
+      cc.cc_desc_eng AS jr_req_cc_name,
       r.jr_req_mc_code,
+      mc.tmm_mc_name AS jr_req_mc_name,
       r.jr_req_cost_type,
       r.jr_req_work_type,
       r.jr_req_rank,
@@ -891,6 +1441,7 @@ async function getAssignmentRejectEmailRequest(assignmentId: string) {
       r.jr_req_detail,
       r.jr_req_op_status,
       r.jr_req_cr_by,
+      creator.creator_name AS jr_req_cr_name,
       r.jr_req_status,
       CONVERT(varchar(30), a.jr_asg_id) AS jr_asg_id,
       a.jr_asg_unit,
@@ -898,7 +1449,8 @@ async function getAssignmentRejectEmailRequest(assignmentId: string) {
       a.jr_asg_emp_name,
       a.jr_asg_email,
       a.jr_asg_remark,
-      requester.emp_email_bus AS requester_email
+      requester.emp_email_bus AS requester_email,
+      creator.emp_email_bus AS creator_email
     FROM dbo.jr_assign a
     JOIN dbo.jr_req r
       ON r.jr_req_id = a.jr_asg_req_id
@@ -906,6 +1458,40 @@ async function getAssignmentRejectEmailRequest(assignmentId: string) {
       ON requester.emp_person_num = r.jr_req_emp_no
       OR requester.emp_user_id = r.jr_req_emp_no
       OR requester.emp_scg_emp_id = r.jr_req_emp_no
+    OUTER APPLY (
+      SELECT TOP (1)
+        cc.cc_desc_eng
+      FROM dbo.cc_mstr cc
+      WHERE LTRIM(RTRIM(cc.cc_ctr)) = LTRIM(RTRIM(r.jr_req_cc))
+        OR REPLACE(LTRIM(RTRIM(cc.cc_ctr)), '-', '') = REPLACE(LTRIM(RTRIM(r.jr_req_cc)), '-', '')
+      ORDER BY
+        CASE WHEN LTRIM(RTRIM(cc.cc_ctr)) = LTRIM(RTRIM(r.jr_req_cc)) THEN 0 ELSE 1 END,
+        cc.cc_ctr ASC
+    ) cc
+    OUTER APPLY (
+      SELECT TOP (1)
+        mc.tmm_mc_name
+      FROM dbo.tmm_mc_mstr mc
+      WHERE LTRIM(RTRIM(mc.tmm_mc_code)) = LTRIM(RTRIM(r.jr_req_mc_code))
+      ORDER BY mc.tmm_mc_code ASC
+    ) mc
+    OUTER APPLY (
+      SELECT TOP (1)
+        NULLIF(LTRIM(RTRIM(CONCAT(
+          COALESCE(emp.emp_th_firstname, emp.emp_en_firstname, ''),
+          ' ',
+          COALESCE(emp.emp_th_lastname, emp.emp_en_lastname, '')
+        ))), '') AS creator_name
+        , emp.emp_email_bus
+      FROM dbo.emp_mstr emp
+      WHERE emp.emp_person_num = r.jr_req_cr_by
+        OR emp.emp_scg_emp_id = r.jr_req_cr_by
+        OR emp.emp_user_id = r.jr_req_cr_by
+        OR emp.emp_email_bus = r.jr_req_cr_by
+      ORDER BY
+        CASE WHEN emp.emp_user_id = r.jr_req_cr_by THEN 0 ELSE 1 END,
+        emp.emp_person_num ASC
+    ) creator
     WHERE a.jr_asg_id = ${assignmentId}
   `;
 
@@ -922,6 +1508,304 @@ async function getAssignmentRejectRoleRecipients() {
       AND jr_role_role IN (${Prisma.join(ASSIGNMENT_NOTIFICATION_ROLES)})
       AND jr_role_email IS NOT NULL
       AND LTRIM(RTRIM(jr_role_email)) <> ''
+  `;
+}
+
+async function getAssignmentAcceptedRoleRecipients(jrNo: string) {
+  const roles = getPlantSpecificCenterRolesForJrNo(jrNo);
+
+  if (roles.length === 0) {
+    return [];
+  }
+
+  return await getCenterRoleRecipients(roles);
+}
+
+async function getAssignmentTeamMemberEmails(assignmentId: string) {
+  return await prisma.$queryRaw<JrTeamMemberEmailRow[]>`
+    SELECT DISTINCT jr_team_email
+    FROM dbo.jr_assign_team
+    WHERE jr_team_asg_id = ${assignmentId}
+      AND jr_team_status = ${"ACTIVE"}
+      AND jr_team_email IS NOT NULL
+      AND LTRIM(RTRIM(jr_team_email)) <> ''
+  `;
+}
+
+async function getCenterRoleRecipients(roles: readonly string[]) {
+  await ensureJrRoleTable();
+
+  const normalizedRoles = normalizeCenterRoleValues(roles);
+
+  if (normalizedRoles.length === 0) {
+    console.warn("[mail] getCenterRoleRecipients skipped", {
+      reason: "No Center roles were provided",
+    });
+
+    return [];
+  }
+
+  const rows = await prisma.$queryRaw<JrRoleEmailRow[]>`
+    SELECT DISTINCT
+      COALESCE(
+        NULLIF(LTRIM(RTRIM(role_user.jr_role_email)), ''),
+        NULLIF(LTRIM(RTRIM(employee.emp_email_bus)), '')
+      ) AS jr_role_email,
+      UPPER(LTRIM(RTRIM(role_user.jr_role_role))) AS jr_role_role
+    FROM dbo.jr_role_user role_user
+    OUTER APPLY (
+      SELECT TOP (1)
+        emp.emp_email_bus
+      FROM dbo.emp_mstr emp
+      WHERE emp.emp_person_num = role_user.jr_role_emp_no
+        OR emp.emp_scg_emp_id = role_user.jr_role_emp_no
+        OR emp.emp_user_id = role_user.jr_role_username
+        OR emp.emp_user_id = role_user.jr_role_emp_no
+        OR emp.emp_email_bus = role_user.jr_role_email
+    ) employee
+    WHERE UPPER(LTRIM(RTRIM(role_user.jr_role_status))) = ${"ACTIVE"}
+      AND UPPER(LTRIM(RTRIM(role_user.jr_role_role))) IN (${Prisma.join(normalizedRoles)})
+      AND COALESCE(NULLIF(LTRIM(RTRIM(role_user.jr_role_email)), ''), NULLIF(LTRIM(RTRIM(employee.emp_email_bus)), '')) IS NOT NULL
+  `;
+
+  console.log("[mail] getCenterRoleRecipients result", {
+    requestedRoles: normalizedRoles,
+    rowCount: rows.length,
+    recipients: rows,
+  });
+
+  return rows;
+}
+
+async function getCenterRoleRecipientsFallback(roles: readonly string[]) {
+  await ensureJrRoleTable();
+
+  const normalizedRoles = normalizeCenterRoleValues(roles);
+
+  if (normalizedRoles.length === 0) return [];
+
+  const rows = await prisma.$queryRaw<JrRoleEmailRow[]>`
+    SELECT DISTINCT
+      LTRIM(RTRIM(jr_role_email)) AS jr_role_email,
+      UPPER(LTRIM(RTRIM(jr_role_role))) AS jr_role_role
+    FROM dbo.jr_role_user
+    WHERE UPPER(LTRIM(RTRIM(jr_role_status))) = ${"ACTIVE"}
+      AND UPPER(LTRIM(RTRIM(jr_role_role))) IN (${Prisma.join(normalizedRoles)})
+      AND NULLIF(LTRIM(RTRIM(ISNULL(jr_role_email, ''))), '') IS NOT NULL
+  `;
+
+  console.log("[mail] getCenterRoleRecipients fallback result", {
+    requestedRoles: normalizedRoles,
+    rowCount: rows.length,
+    recipients: rows,
+  });
+
+  return rows;
+}
+
+async function getCenterRoleRecipientsDirect(roles: readonly string[]) {
+  await ensureJrRoleTable();
+
+  const normalizedRoles = normalizeCenterRoleValues(roles);
+
+  if (normalizedRoles.length === 0) return [];
+
+  const rows = await withFreshDb((db) =>
+    db.$queryRaw<JrRoleEmailRow[]>`
+      SELECT DISTINCT
+        COALESCE(
+          NULLIF(LTRIM(RTRIM(role_user.jr_role_email)), ''),
+          NULLIF(LTRIM(RTRIM(employee.emp_email_bus)), '')
+        ) AS jr_role_email,
+        UPPER(LTRIM(RTRIM(role_user.jr_role_role))) AS jr_role_role
+      FROM dbo.jr_role_user role_user
+      OUTER APPLY (
+        SELECT TOP (1)
+          emp.emp_email_bus
+        FROM dbo.emp_mstr emp
+        WHERE emp.emp_person_num = role_user.jr_role_emp_no
+          OR emp.emp_scg_emp_id = role_user.jr_role_emp_no
+          OR emp.emp_user_id = role_user.jr_role_username
+          OR emp.emp_user_id = role_user.jr_role_emp_no
+          OR emp.emp_email_bus = role_user.jr_role_email
+      ) employee
+      WHERE UPPER(LTRIM(RTRIM(role_user.jr_role_status))) = ${"ACTIVE"}
+        AND UPPER(LTRIM(RTRIM(role_user.jr_role_role))) IN (${Prisma.join(normalizedRoles)})
+        AND COALESCE(NULLIF(LTRIM(RTRIM(role_user.jr_role_email)), ''), NULLIF(LTRIM(RTRIM(employee.emp_email_bus)), '')) IS NOT NULL
+    `,
+  );
+
+  console.log("[mail] getCenterRoleRecipients direct fallback result", {
+    requestedRoles: normalizedRoles,
+    rowCount: rows.length,
+    recipients: rows,
+  });
+
+  return rows;
+}
+
+function normalizeCenterRoleValues(roles: readonly string[]) {
+  return Array.from(
+    new Set(
+      roles
+        .map((role) => role.trim().toUpperCase())
+        .flatMap(expandCenterRoleAliases)
+        .filter(Boolean),
+    ),
+  );
+}
+
+async function getOverdueCenterRequestsForAdminNotification() {
+  return await prisma.$queryRaw<JrOverdueCenterRequestRow[]>`
+    SELECT TOP (20)
+      CONVERT(varchar(30), r.jr_req_id) AS jr_req_id,
+      r.jr_req_no,
+      CONVERT(varchar(10), r.jr_req_need_dt, 23) AS jr_req_need_dt,
+      r.jr_req_emp_no,
+      r.jr_req_emp_name,
+      r.jr_req_dept,
+      r.jr_req_cc,
+      cc.cc_desc_eng AS jr_req_cc_name,
+      r.jr_req_mc_code,
+      mc.tmm_mc_name AS jr_req_mc_name,
+      r.jr_req_cost_type,
+      r.jr_req_work_type,
+      r.jr_req_rank,
+      r.jr_req_budget_no,
+      r.jr_req_ac_code,
+      r.jr_req_ac_name,
+      r.jr_req_detail,
+      r.jr_req_op_status,
+      r.jr_req_cr_by,
+      creator.creator_name AS jr_req_cr_name,
+      CONVERT(varchar(16), r.jr_req_upd_dt, 120) AS jr_req_waiting_since
+    FROM dbo.jr_req r
+    OUTER APPLY (
+      SELECT TOP (1)
+        cc.cc_desc_eng
+      FROM dbo.cc_mstr cc
+      WHERE LTRIM(RTRIM(cc.cc_ctr)) = LTRIM(RTRIM(r.jr_req_cc))
+        OR REPLACE(LTRIM(RTRIM(cc.cc_ctr)), '-', '') = REPLACE(LTRIM(RTRIM(r.jr_req_cc)), '-', '')
+      ORDER BY
+        CASE WHEN LTRIM(RTRIM(cc.cc_ctr)) = LTRIM(RTRIM(r.jr_req_cc)) THEN 0 ELSE 1 END,
+        cc.cc_ctr ASC
+    ) cc
+    OUTER APPLY (
+      SELECT TOP (1)
+        mc.tmm_mc_name
+      FROM dbo.tmm_mc_mstr mc
+      WHERE LTRIM(RTRIM(mc.tmm_mc_code)) = LTRIM(RTRIM(r.jr_req_mc_code))
+      ORDER BY mc.tmm_mc_code ASC
+    ) mc
+    OUTER APPLY (
+      SELECT TOP (1)
+        NULLIF(LTRIM(RTRIM(CONCAT(
+          COALESCE(emp.emp_th_firstname, emp.emp_en_firstname, ''),
+          ' ',
+          COALESCE(emp.emp_th_lastname, emp.emp_en_lastname, '')
+        ))), '') AS creator_name
+      FROM dbo.emp_mstr emp
+      WHERE emp.emp_person_num = r.jr_req_cr_by
+        OR emp.emp_scg_emp_id = r.jr_req_cr_by
+        OR emp.emp_user_id = r.jr_req_cr_by
+        OR emp.emp_email_bus = r.jr_req_cr_by
+      ORDER BY
+        CASE WHEN emp.emp_user_id = r.jr_req_cr_by THEN 0 ELSE 1 END,
+        emp.emp_person_num ASC
+    ) creator
+    WHERE r.jr_req_status IN (${"WAIT_ASSIGN"}, ${"APPROVED"}, ${"TEC_REJECT"})
+      AND r.jr_req_upd_dt <= DATEADD(day, ${-CENTER_OVERDUE_ADMIN_DAYS}, SYSDATETIME())
+      AND NOT EXISTS (
+        SELECT 1
+        FROM dbo.jr_log l
+        WHERE l.jr_log_req_id = r.jr_req_id
+          AND l.jr_log_action = ${CENTER_OVERDUE_ADMIN_LOG_ACTION}
+      )
+    ORDER BY r.jr_req_upd_dt ASC, r.jr_req_id ASC
+  `;
+}
+
+async function markCenterAssignmentNotificationSent(
+  jrReqId: string,
+  jrNo: string,
+  recipientEmails: readonly string[],
+) {
+  await prisma.$executeRaw`
+    INSERT INTO dbo.jr_log (
+      jr_log_req_id,
+      jr_log_req_no,
+      jr_log_action,
+      jr_log_from,
+      jr_log_to,
+      jr_log_by,
+      jr_log_dt,
+      jr_log_remark
+    )
+    VALUES (
+      ${jrReqId},
+      ${jrNo},
+      ${"CENTER_MAIL"},
+      ${"WAIT_APPROVE"},
+      ${"WAIT_ASSIGN"},
+      ${"SYSTEM"},
+      SYSDATETIME(),
+      ${`Notify Center: ${recipientEmails.join(", ")}`}
+    )
+  `;
+}
+
+async function markCenterAssignmentNotificationSkipped(
+  jrReqId: string,
+  jrNo: string,
+  roles: readonly string[],
+  reason: string,
+) {
+  await prisma.$executeRaw`
+    INSERT INTO dbo.jr_log (
+      jr_log_req_id,
+      jr_log_req_no,
+      jr_log_action,
+      jr_log_from,
+      jr_log_to,
+      jr_log_by,
+      jr_log_dt,
+      jr_log_remark
+    )
+    VALUES (
+      ${jrReqId},
+      ${jrNo},
+      ${"CENTER_MAIL_SKIPPED"},
+      ${"WAIT_APPROVE"},
+      ${"WAIT_ASSIGN"},
+      ${"SYSTEM"},
+      SYSDATETIME(),
+      ${`${reason}; roles=${roles.join(", ")}`}
+    )
+  `;
+}
+
+async function markOverdueCenterAdminNotificationSent(jrReqId: string, jrNo: string) {
+  await prisma.$executeRaw`
+    INSERT INTO dbo.jr_log (
+      jr_log_req_id,
+      jr_log_req_no,
+      jr_log_action,
+      jr_log_from,
+      jr_log_to,
+      jr_log_by,
+      jr_log_dt,
+      jr_log_remark
+    )
+    VALUES (
+      ${jrReqId},
+      ${jrNo},
+      ${CENTER_OVERDUE_ADMIN_LOG_ACTION},
+      ${"WAIT_ASSIGN"},
+      ${"C_ADMIN"},
+      ${"SYSTEM"},
+      SYSDATETIME(),
+      ${`Notify C_ADMIN after Center pending over ${CENTER_OVERDUE_ADMIN_DAYS} days`}
+    )
   `;
 }
 
@@ -943,28 +1827,96 @@ async function getLatestDecisionApprover(jrReqId: string, action: string) {
   return rows[0] ?? null;
 }
 
+async function getLatestAssignmentDecisionActor(jrReqId: string, action: string) {
+  const logAction = action === "REVISE"
+    ? "DISPATCH_REVISE"
+    : action === "REJECTED"
+    ? "DISPATCH_REJECT"
+    : "";
+
+  if (!logAction) return null;
+
+  const rows = await prisma.$queryRaw<JrDecisionActorRow[]>`
+    SELECT TOP (1)
+      l.jr_log_by AS actor_no,
+      NULLIF(LTRIM(RTRIM(CONCAT(
+        COALESCE(actor.emp_th_firstname, actor.emp_en_firstname, ''),
+        ' ',
+        COALESCE(actor.emp_th_lastname, actor.emp_en_lastname, '')
+      ))), '') AS actor_name,
+      CONVERT(varchar(16), l.jr_log_dt, 120) AS acted_at,
+      l.jr_log_remark AS remark
+    FROM dbo.jr_log l
+    LEFT JOIN dbo.emp_mstr actor
+      ON actor.emp_person_num = l.jr_log_by
+      OR actor.emp_scg_emp_id = l.jr_log_by
+      OR actor.emp_user_id = l.jr_log_by
+    WHERE CONVERT(varchar(30), l.jr_log_req_id) = ${jrReqId}
+      AND l.jr_log_action = ${logAction}
+    ORDER BY l.jr_log_dt DESC, l.jr_log_id DESC
+  `;
+
+  return rows[0] ?? null;
+}
+
 async function getJrRequest(jrReqId: string) {
   const rows = await prisma.$queryRaw<JrEmailRequestRow[]>`
     SELECT TOP (1)
-      CONVERT(varchar(30), jr_req_id) AS jr_req_id,
-      jr_req_no,
-      CONVERT(varchar(10), jr_req_need_dt, 23) AS jr_req_need_dt,
-      jr_req_emp_no,
-      jr_req_emp_name,
-      jr_req_dept,
-      jr_req_cc,
-      jr_req_mc_code,
-      jr_req_cost_type,
-      jr_req_work_type,
-      jr_req_rank,
-      jr_req_budget_no,
-      jr_req_ac_code,
-      jr_req_ac_name,
-      jr_req_detail,
-      jr_req_op_status,
-      jr_req_cr_by
-    FROM dbo.jr_req
-    WHERE jr_req_id = ${jrReqId}
+      CONVERT(varchar(30), r.jr_req_id) AS jr_req_id,
+      r.jr_req_no,
+      CONVERT(varchar(10), r.jr_req_need_dt, 23) AS jr_req_need_dt,
+      r.jr_req_emp_no,
+      r.jr_req_emp_name,
+      r.jr_req_dept,
+      r.jr_req_cc,
+      cc.cc_desc_eng AS jr_req_cc_name,
+      r.jr_req_mc_code,
+      mc.tmm_mc_name AS jr_req_mc_name,
+      r.jr_req_cost_type,
+      r.jr_req_work_type,
+      r.jr_req_rank,
+      r.jr_req_budget_no,
+      r.jr_req_ac_code,
+      r.jr_req_ac_name,
+      r.jr_req_detail,
+      r.jr_req_op_status,
+      r.jr_req_cr_by,
+      creator.creator_name AS jr_req_cr_name
+    FROM dbo.jr_req r
+    OUTER APPLY (
+      SELECT TOP (1)
+        cc.cc_desc_eng
+      FROM dbo.cc_mstr cc
+      WHERE LTRIM(RTRIM(cc.cc_ctr)) = LTRIM(RTRIM(r.jr_req_cc))
+        OR REPLACE(LTRIM(RTRIM(cc.cc_ctr)), '-', '') = REPLACE(LTRIM(RTRIM(r.jr_req_cc)), '-', '')
+      ORDER BY
+        CASE WHEN LTRIM(RTRIM(cc.cc_ctr)) = LTRIM(RTRIM(r.jr_req_cc)) THEN 0 ELSE 1 END,
+        cc.cc_ctr ASC
+    ) cc
+    OUTER APPLY (
+      SELECT TOP (1)
+        mc.tmm_mc_name
+      FROM dbo.tmm_mc_mstr mc
+      WHERE LTRIM(RTRIM(mc.tmm_mc_code)) = LTRIM(RTRIM(r.jr_req_mc_code))
+      ORDER BY mc.tmm_mc_code ASC
+    ) mc
+    OUTER APPLY (
+      SELECT TOP (1)
+        NULLIF(LTRIM(RTRIM(CONCAT(
+          COALESCE(emp.emp_th_firstname, emp.emp_en_firstname, ''),
+          ' ',
+          COALESCE(emp.emp_th_lastname, emp.emp_en_lastname, '')
+        ))), '') AS creator_name
+      FROM dbo.emp_mstr emp
+      WHERE emp.emp_person_num = r.jr_req_cr_by
+        OR emp.emp_scg_emp_id = r.jr_req_cr_by
+        OR emp.emp_user_id = r.jr_req_cr_by
+        OR emp.emp_email_bus = r.jr_req_cr_by
+      ORDER BY
+        CASE WHEN emp.emp_user_id = r.jr_req_cr_by THEN 0 ELSE 1 END,
+        emp.emp_person_num ASC
+    ) creator
+    WHERE r.jr_req_id = ${jrReqId}
   `;
 
   return rows[0] ?? null;
@@ -972,7 +1924,11 @@ async function getJrRequest(jrReqId: string) {
 
 async function getAttachments(jrReqId: string) {
   return await prisma.$queryRaw<JrEmailAttachmentRow[]>`
-    SELECT jr_attach_org_name
+    SELECT
+      jr_attach_org_name,
+      jr_attach_path,
+      jr_attach_type,
+      jr_attach_size
     FROM dbo.jr_attach
     WHERE jr_attach_req_id = ${jrReqId}
     ORDER BY jr_attach_id ASC
@@ -1129,7 +2085,8 @@ function buildTextEmail({
 }) {
   return [
     `JR No.${input.jrNo} วันที่สร้าง JR ${createdDate}`,
-    `ชื่อผู้แจ้งงาน: ${input.requestInput.requesterId || "-"} ${requesterName}`.trim(),
+    `ผู้สร้างเอกสาร: ${formatPersonDisplay(input.requester.name, input.requester.username)}`,
+    `ชื่อผู้แจ้งงาน: ${formatPersonDisplay(requesterName, input.requestInput.requesterId)}`.trim(),
     `รหัสเครื่องจักร: ${input.requestInput.machineCode || "-"}`,
     `แผนก/หน่วยงาน: ${input.requestInput.requesterDepartment || "-"}`,
     `ประเภทค่าใช้จ่ายทางบัญชี: ${input.requestInput.accountingCostType || "-"}`,
@@ -1141,7 +2098,6 @@ function buildTextEmail({
     `Ranking: ${formatRanking(input.requestInput.ranking)}`,
     `รายละเอียดงาน: ${input.requestInput.workDetail || "-"}`,
     `Operation status: ${input.requestInput.operationStatus || "-"}`,
-    `ผู้บันทึก: ${input.requester.id} / ${input.requester.name}`,
     ...formatApproverTextLines(allApprovers, approver),
     "ความคิดเห็น: -",
     `Approve: ${approveUrl}`,
@@ -1162,6 +2118,7 @@ function buildHtmlEmail({
   rejectUrl,
   approver,
   allApprovers,
+  requestOverride,
 }: {
   input: SendJrSubmittedEmailInput;
   requesterName: string;
@@ -1173,74 +2130,68 @@ function buildHtmlEmail({
   rejectUrl: string;
   approver: FirstApproverRow;
   allApprovers: JrEmailApproverRow[];
+  requestOverride?: JrEmailRequestRow;
 }) {
-  return `
-    <div style="font-family: Tahoma, Arial, sans-serif; color: #111827; line-height: 1.35;">
-      <div style="max-width: 620px; border: 2px solid #c9c9c9; padding: 12px 14px; background: #ffffff;">
-        <table style="width: 100%; border-collapse: collapse; margin-bottom: 8px;">
-          <tr>
-            <td style="font-size: 17px; font-weight: 800; color: #cc0000; text-align: center;">
-              JR No.${escapeHtml(input.jrNo)}
-            </td>
-            <td style="font-size: 17px; font-weight: 800; color: #cc0000; text-align: right;">
-              วันที่สร้าง JR ${escapeHtml(createdDate)}
-            </td>
-          </tr>
-        </table>
+  const request: JrEmailRequestRow = requestOverride ?? {
+    jr_req_id: input.jrReqId,
+    jr_req_no: input.jrNo,
+    jr_req_need_dt: input.requestInput.requestDate || null,
+    jr_req_emp_no: input.requestInput.requesterId || null,
+    jr_req_emp_name: requesterName || input.requestInput.requesterName || null,
+    jr_req_dept: input.requestInput.requesterDepartment || null,
+    jr_req_cc: input.requestInput.requesterCostCenter || null,
+    jr_req_cc_name: null,
+    jr_req_mc_code: input.requestInput.machineCode || null,
+    jr_req_mc_name: input.requestInput.machineName || null,
+    jr_req_cost_type: input.requestInput.accountingCostType || null,
+    jr_req_work_type: input.requestInput.workType || null,
+    jr_req_rank: input.requestInput.ranking || null,
+    jr_req_budget_no: input.requestInput.budgetNo || null,
+    jr_req_ac_code: input.requestInput.costElement || null,
+    jr_req_ac_name: input.requestInput.costElementName || null,
+    jr_req_detail: input.requestInput.workDetail || null,
+    jr_req_op_status: input.requestInput.operationStatus || null,
+    jr_req_cr_by: formatPersonDisplay(input.requester.name, input.requester.username),
+    jr_req_cr_name: formatPersonDisplay(input.requester.name, input.requester.username),
+  };
 
-        ${formLine("ชื่อผู้แจ้งงาน", `${input.requestInput.requesterId || "-"} ${requesterName}`.trim())}
-        ${formLine("รหัสเครื่องจักร", input.requestInput.machineCode || "-")}
-        ${formLine("แผนก/หน่วยงาน", input.requestInput.requesterDepartment || "-")}
-        ${formLine("ประเภทค่าใช้จ่ายทางบัญชี", input.requestInput.accountingCostType || "-")}
-        ${formLine("Cost Center", input.requestInput.requesterCostCenter || "-")}
-        ${formLine("เลขที่งบประมาณ", input.requestInput.budgetNo || "-")}
-        ${formLine("Cost Element", input.requestInput.costElement || "-", input.requestInput.costElementName || "G/L : Name Cost Element")}
-        ${formLine("ประเภทงาน", input.requestInput.workType || "-")}
-        ${formLine("ไฟล์แนบ", attachmentNames)}
-        ${formLine("Ranking", formatRanking(input.requestInput.ranking))}
-        ${detailLine("รายละเอียดงาน", input.requestInput.workDetail || "-")}
-        ${formLine("Operation status", input.requestInput.operationStatus || "-")}
-        ${formLine("ผู้บันทึก", `${input.requester.id} / ${input.requester.name}`)}
-        ${approverLines(allApprovers, approver)}
-        ${formLine("ความคิดเห็น", "-")}
-
-        <div style="margin-top: 18px; border-top: 1px solid #e5e7eb; padding-top: 14px;">
-          ${emailButton({
-            href: approveUrl,
-            label: "Approve",
-            color: "#16a34a",
-            width: 92,
-          })}
-          ${emailButton({
-            href: reviseUrl,
-            label: "Revise",
-            color: "#f59e0b",
-            width: 86,
-          })}
-          ${emailButton({
-            href: rejectUrl,
-            label: "Reject",
-            color: "#7f1d1d",
-            width: 86,
-          })}
-          ${emailButton({
-            href: viewUrl,
-            label: "Open JR",
-            color: "#111827",
-            width: 108,
-          })}
-          <span style="display: none;" aria-hidden="true">
-            เปิดดูเอกสาร JR
-          </span>
-          <div style="color: #6b7280; font-size: 12px; margin-top: 4px;">
-            หากท่านต้องการตรวจสอบข้อมูลเพิ่มเติม กรุณาคลิกที่ปุ่ม "Open JR" เพื่อดูรายละเอียดทั้งหมดของเอกสารนี้
-          </div>
-        </div>
-      </div>
-    </div>
-  `;
+  return standardJrEmailHtml({
+    jrNo: input.jrNo,
+    title: `รออนุมัติ JR วันที่สร้าง ${createdDate}`,
+    recipientName: formatPersonDisplay(approver.jr_appr_name, approver.jr_appr_emp_no),
+    request,
+    attachmentNames,
+    approvers: allApprovers,
+    extraLines: formLine("ผู้อนุมัติปัจจุบัน", formatPersonDisplay(approver.jr_appr_name, approver.jr_appr_emp_no)),
+    actions: [
+      emailButton({
+        href: approveUrl,
+        label: "อนุมัติ",
+        color: "#16a34a",
+        width: 92,
+      }),
+      emailButton({
+        href: reviseUrl,
+        label: "ส่งกลับแก้ไข",
+        color: "#f59e0b",
+        width: 86,
+      }),
+      emailButton({
+        href: rejectUrl,
+        label: "ไม่อนุมัติ",
+        color: "#7f1d1d",
+        width: 86,
+      }),
+      emailButton({
+        href: viewUrl,
+        label: "เปิดดู JR",
+        color: "#111827",
+        width: 108,
+      }),
+    ].join(""),
+    footer: "กรุณาเปิดเอกสาร JR เพื่อตรวจสอบรายละเอียดก่อนดำเนินการ",
+  });
 }
-
 function emailButton({
   href,
   label,
@@ -1270,18 +2221,49 @@ function emailButton({
 
 function formLine(label: string, value: string, note = "") {
   return `
-    <div style="margin: 9px 0; font-size: 14px;">
-      <span style="display: inline-block; min-width: 155px; color: #0033ff; font-weight: 700;">
-        ${escapeHtml(label)} :
-      </span>
-      <span style="color: #ff0000; font-weight: 700; white-space: pre-wrap;">
-        ${escapeHtml(value)}
-      </span>
-      ${note ? `<span style="margin-left: 8px; color: #8a7c45; font-size: 12px;">${escapeHtml(note)}</span>` : ""}
-    </div>
+    <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="width: 100%; border-collapse: collapse;">
+    <tr>
+      <td style="width: 190px; padding: 9px 12px; border-bottom: 1px solid #e5e7eb; background: #f8fafc; color: #475569; font-size: 13px; font-weight: 700; vertical-align: top;">
+        ${escapeHtml(label)}
+      </td>
+      <td style="padding: 9px 12px; border-bottom: 1px solid #e5e7eb; color: #111827; font-size: 14px; font-weight: 700; vertical-align: top; white-space: pre-wrap;">
+        ${escapeHtml(value || "-")}
+        ${note ? `<div style="margin-top: 3px; color: #64748b; font-size: 12px; font-weight: 600; line-height: 1.45;">${escapeHtml(note)}</div>` : ""}
+      </td>
+    </tr>
+    </table>
   `;
 }
 
+function formatPersonDisplay(
+  name: string | null | undefined,
+  fallback: string | null | undefined = "",
+) {
+  const cleanName = name?.trim();
+  if (cleanName) return cleanName;
+
+  return fallback?.trim() || "-";
+}
+
+function formatCreatorDisplay(request: JrEmailRequestRow) {
+  return formatPersonDisplay(request.jr_req_cr_name, request.jr_req_cr_by);
+}
+
+function formatCodeName(
+  code: string | null | undefined,
+  name: string | null | undefined,
+) {
+  const cleanCode = code?.trim();
+  const cleanName = name?.trim();
+
+  if (cleanCode && cleanName) return `${cleanCode} - ${cleanName}`;
+  if (cleanCode) return cleanCode;
+  if (cleanName) return cleanName;
+
+  return "-";
+}
+
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
 function detailLine(label: string, value: string) {
   return `
     <div style="margin: 10px 0 28px; font-size: 14px;">
@@ -1298,27 +2280,223 @@ function detailLine(label: string, value: string) {
   `;
 }
 
-function approverLines(approvers: JrEmailApproverRow[], currentApprover: FirstApproverRow) {
-  if (approvers.length === 0) {
-    return formLine(
-      "ผู้อนุมัติ 1",
-      `${currentApprover.jr_appr_emp_no || "-"} ${currentApprover.jr_appr_name || ""}`.trim(),
-      "รหัสพนักงาน / ชื่อ-นามสกุล วันที่อนุมัติ",
-    );
+function detailHighlightLine(
+  label: string,
+  value: string,
+  machineText = "",
+) {
+  return `
+    <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="width: 100%; border-collapse: separate; margin: 0 0 14px 0; border: 1px solid #fecaca; background: #fff7f7;">
+      <tr>
+        <td style="padding: 12px 14px;">
+          <div style="color: #7f1d1d; font-size: 12px; font-weight: 800; line-height: 1.2;">${escapeHtml(label)}</div>
+          ${machineText ? `<div style="margin-top: 6px; color: #991b1b; font-size: 18px; font-weight: 900; line-height: 1.35;">${escapeHtml(machineText)}</div>` : ""}
+          <div style="margin-top: 5px; color: #b91c1c; font-size: 17px; font-weight: 800; line-height: 1.45; white-space: pre-wrap;">${escapeHtml(value || "-")}</div>
+        </td>
+      </tr>
+    </table>
+  `;
+}
+
+function formatDetailWithMachine(request: JrEmailRequestRow) {
+  return request.jr_req_detail?.trim() || "-";
+}
+
+function formatMachineForDetail(request: JrEmailRequestRow) {
+  const machineCode = request.jr_req_mc_code?.trim();
+  const machineName = request.jr_req_mc_name?.trim();
+
+  if (machineCode && machineName) return `เครื่องจักร: ${machineCode} - ${machineName}`;
+  if (machineName) return `เครื่องจักร: ${machineName}`;
+  if (machineCode) return `เครื่องจักร: ${machineCode}`;
+
+  return "";
+}
+
+function standardJrEmailHtml({
+  jrNo,
+  title,
+  request,
+  attachmentNames = "-",
+  approvers = [],
+  extraLines = "",
+  actions = "",
+  footer = "",
+  subjectLine,
+  recipientName = "ผู้เกี่ยวข้อง",
+  introText = "ระบบ JR Online ขอแจ้งให้ท่านตรวจสอบและดำเนินการเอกสาร JR ตามรายละเอียดด้านล่าง",
+}: {
+  jrNo: string;
+  title: string;
+  request: JrEmailRequestRow;
+  attachmentNames?: string;
+  approvers?: JrEmailApproverRow[];
+  extraLines?: string;
+  actions?: string;
+  footer?: string;
+  subjectLine?: string;
+  recipientName?: string;
+  introText?: string;
+}) {
+  return `
+    <div style="margin: 0; padding: 18px 0; background: #f3f4f6; font-family: Tahoma, Arial, sans-serif; color: #111827; line-height: 1.45;">
+      <div style="max-width: 720px; margin: 0 auto; border: 1px solid #d9e2ec; background: #ffffff;">
+        <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="width: 100%; border-collapse: collapse; background: #0f172a;">
+          <tr>
+            <td style="padding: 16px 18px;">
+              <div style="color: #cbd5e1; font-size: 11px; font-weight: 800; letter-spacing: 1.4px;">JR ONLINE</div>
+              <div style="margin-top: 5px; color: #ffffff; font-size: 20px; font-weight: 800; line-height: 1.3;">${escapeHtml(title)}</div>
+            </td>
+            <td align="right" style="padding: 16px 18px; vertical-align: top;">
+              <div style="display: inline-block; border: 1px solid #fecaca; background: #fff1f2; padding: 7px 10px; color: #b91c1c; font-size: 15px; font-weight: 800; line-height: 1.2;">
+                JR No. ${escapeHtml(jrNo)}
+              </div>
+            </td>
+          </tr>
+        </table>
+
+        <div style="padding: 18px;">
+        ${formalNoticeHeader({
+          subjectLine: subjectLine || title,
+          recipientName,
+          introText,
+        })}
+        ${attachmentNames.includes("Skipped over 7MB or unavailable") ? largeAttachmentWarningLine() : ""}
+        ${detailHighlightLine("รายละเอียดงาน", formatDetailWithMachine(request), formatMachineForDetail(request))}
+        ${extraLines}
+        <div style="border: 1px solid #e5e7eb;">
+        ${formLine("ผู้สร้าง", formatCreatorDisplay(request))}
+        ${formLine("ผู้แจ้ง", formatPersonDisplay(request.jr_req_emp_name, request.jr_req_emp_no))}
+        ${formLine("แผนก", request.jr_req_dept || "-")}
+        ${formLine("รหัสเครื่องจักร", formatCodeName(request.jr_req_mc_code, request.jr_req_mc_name))}
+        ${formLine("ประเภทค่า", request.jr_req_cost_type || "-")}
+        ${formLine("เลขที่งบประมาณ", request.jr_req_budget_no || "-")}
+        ${formLine("Cost Center", formatCodeName(request.jr_req_cc, request.jr_req_cc_name))}
+        ${formLine("Cost Element", formatCodeName(request.jr_req_ac_code, request.jr_req_ac_name))}
+        ${formLine("Ranking", formatRanking(request.jr_req_rank || ""))}
+        ${formLine("ประเภทงาน", request.jr_req_work_type || "-")}
+        ${formLine("ไฟล์แนบ", attachmentNames)}
+        ${formLine("Operation status", request.jr_req_op_status || "-")}
+        ${approvers.map((approver) => approverStatusLine(approver)).join("")}
+        </div>
+
+        <div style="margin-top: 16px; border-top: 1px solid #e5e7eb; padding-top: 14px;">
+          ${actions}
+          ${footer ? `<div style="clear: both; color: #6b7280; font-size: 12px; margin-top: 8px;">${escapeHtml(footer)}</div>` : ""}
+          ${formalSignoff()}
+        </div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function formalNoticeHeader({
+  subjectLine,
+  recipientName,
+  introText,
+}: {
+  subjectLine: string;
+  recipientName: string;
+  introText: string;
+}) {
+  return `
+    <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="width: 100%; border-collapse: separate; margin: 0 0 14px 0; border: 1px solid #dbe3ee; background: #f8fafc;">
+      <tr>
+        <td style="padding: 14px 16px;">
+          <div style="font-size: 14px; line-height: 1.65; color: #111827;">
+            <div><span style="font-weight: 800; color: #334155;">เรื่อง</span> ${escapeHtml(subjectLine || "-")}</div>
+            <div style="margin-top: 5px;"><span style="font-weight: 800; color: #334155;">เรียนคุณ</span> ${escapeHtml(recipientName || "ผู้เกี่ยวข้อง")}</div>
+            <div style="margin-top: 10px; color: #475569; font-weight: 600;">${escapeHtml(introText || "ระบบ JR Online ขอแจ้งให้ท่านตรวจสอบและดำเนินการเอกสาร JR ตามรายละเอียดด้านล่าง")}</div>
+          </div>
+        </td>
+      </tr>
+    </table>
+  `;
+}
+
+function formalSignoff() {
+  return `
+    <div style="clear: both; margin-top: 18px; padding-top: 12px; border-top: 1px solid #e5e7eb; color: #475569; font-size: 13px; line-height: 1.7;">
+      <div>ขอแสดงความนับถือ</div>
+      <div style="font-weight: 800; color: #111827;">ระบบ JR Online</div>
+    </div>
+  `;
+}
+
+function largeAttachmentWarningLine() {
+  return `
+    <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="width: 100%; border-collapse: separate; margin: 0 0 14px 0; border: 2px solid #b91c1c; background: #fef2f2;">
+      <tr>
+        <td style="padding: 14px 16px;">
+          <div style="color: #991b1b; font-size: 18px; font-weight: 900; line-height: 1.35;">
+            ไฟล์แนบขนาดใหญ่เกิน
+          </div>
+          <div style="margin-top: 5px; color: #7f1d1d; font-size: 15px; font-weight: 800; line-height: 1.5;">
+            ท่านสามารถกด Open JR เพื่อล็อคอินเข้าไปดูไฟล์แนบในเว็บ
+          </div>
+        </td>
+      </tr>
+    </table>
+  `;
+}
+
+function approverStatusLine(approver: JrEmailApproverRow) {
+  const statusText = formatApprovalStatus(approver.jr_appr_status);
+  const style = getApproverStatusStyle(approver.jr_appr_status);
+
+  return `
+    <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="width: 100%; border-collapse: collapse;">
+    <tr>
+      <td style="width: 190px; padding: 9px 12px; border-bottom: 1px solid #e5e7eb; background: #f8fafc; color: #475569; font-size: 13px; font-weight: 700; vertical-align: middle;">
+        ${escapeHtml(`ผู้อนุมัติ ${approver.jr_appr_seq}`)}
+      </td>
+      <td style="padding: 8px 12px; border-bottom: 1px solid #e5e7eb; color: #111827; font-size: 14px; font-weight: 700; vertical-align: middle;">
+        <span style="display: inline-block; min-width: 190px; padding: 7px 10px; border: 1px solid ${style.border}; background: ${style.background}; color: ${style.color}; font-size: 13px; font-weight: 800; line-height: 1.2;">
+          ${escapeHtml(formatPersonDisplay(approver.jr_appr_name, approver.jr_appr_emp_no))}
+        </span>
+        <span style="display: inline-block; margin-left: 8px; color: ${style.color}; font-size: 11px; font-weight: 800; line-height: 1.2; vertical-align: middle;">
+          ${escapeHtml(statusText)}
+        </span>
+      </td>
+    </tr>
+    </table>
+  `;
+}
+
+function getApproverStatusStyle(status: string | null) {
+  switch (status) {
+    case "APPROVED":
+      return {
+        background: "#dcfce7",
+        border: "#86efac",
+        color: "#166534",
+      };
+    case "REJECTED":
+      return {
+        background: "#fee2e2",
+        border: "#fca5a5",
+        color: "#991b1b",
+      };
+    case "REVISE":
+      return {
+        background: "#fef3c7",
+        border: "#fcd34d",
+        color: "#92400e",
+      };
+    case "WAIT":
+      return {
+        background: "#eff6ff",
+        border: "#bfdbfe",
+        color: "#1d4ed8",
+      };
+    default:
+      return {
+        background: "#f1f5f9",
+        border: "#cbd5e1",
+        color: "#475569",
+      };
   }
-
-  return approvers
-    .map((approver) => {
-      const isCurrent = approver.jr_appr_emp_no === currentApprover.jr_appr_emp_no;
-      const statusText = isCurrent ? "รออนุมัติรอบนี้" : formatApprovalStatus(approver.jr_appr_status);
-
-      return formLine(
-        `ผู้อนุมัติ ${approver.jr_appr_seq}`,
-        `${approver.jr_appr_emp_no || "-"} ${approver.jr_appr_name || ""}`.trim(),
-        `${statusText} / วันที่อนุมัติ`,
-      );
-    })
-    .join("");
 }
 
 function formatApproverTextLines(
@@ -1327,7 +2505,7 @@ function formatApproverTextLines(
 ) {
   if (approvers.length === 0) {
     return [
-      `ผู้อนุมัติ 1: ${currentApprover.jr_appr_emp_no || "-"} ${currentApprover.jr_appr_name || ""}`.trim(),
+      `ผู้อนุมัติ 1: ${formatPersonDisplay(currentApprover.jr_appr_name, currentApprover.jr_appr_emp_no)}`.trim(),
     ];
   }
 
@@ -1335,7 +2513,7 @@ function formatApproverTextLines(
     const isCurrent = approver.jr_appr_emp_no === currentApprover.jr_appr_emp_no;
     const statusText = isCurrent ? "รออนุมัติรอบนี้" : formatApprovalStatus(approver.jr_appr_status);
 
-    return `ผู้อนุมัติ ${approver.jr_appr_seq}: ${approver.jr_appr_emp_no || "-"} ${approver.jr_appr_name || ""} (${statusText})`.trim();
+    return `ผู้อนุมัติ ${approver.jr_appr_seq}: ${formatPersonDisplay(approver.jr_appr_name, approver.jr_appr_emp_no)} (${statusText})`.trim();
   });
 }
 
@@ -1377,10 +2555,12 @@ function getDisplayApprovalRemark(remark: string) {
 
 function decisionInfoLine(label: string, value: string) {
   return `
-    <div style="margin: 8px 0; font-size: 14px;">
-      <span style="display: inline-block; min-width: 130px; color: #374151; font-weight: 700;">${escapeHtml(label)} :</span>
-      <span style="color: #7f1d1d; font-weight: 800;">${escapeHtml(value || "-")}</span>
-    </div>
+    <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="width: 100%; border-collapse: collapse; margin: 0;">
+      <tr>
+        <td style="width: 150px; padding: 8px 10px; border-bottom: 1px solid #e5e7eb; background: #f8fafc; color: #475569; font-size: 13px; font-weight: 700; vertical-align: top;">${escapeHtml(label)}</td>
+        <td style="padding: 8px 10px; border-bottom: 1px solid #e5e7eb; color: #111827; font-size: 14px; font-weight: 800; vertical-align: top;">${escapeHtml(value || "-")}</td>
+      </tr>
+    </table>
   `;
 }
 
@@ -1406,6 +2586,7 @@ function buildRequestInputFromEmailRow(row: JrEmailRequestRow): JrRequestInput {
     operationStatus: row.jr_req_op_status || "",
     attachmentTempIds: "",
     attachmentMeta: "",
+    attachmentExistingTouched: "0",
   };
 }
 
@@ -1417,7 +2598,143 @@ function getAttachmentNames(attachments: JrEmailAttachmentRow[], requestInput: J
   return requestInput.attachmentTempIds ? "มีไฟล์แนบ" : "-";
 }
 
+async function buildMailAttachmentInfo(
+  attachments: JrEmailAttachmentRow[],
+  requestInput: JrRequestInput,
+) {
+  const attachmentNames = getAttachmentNames(attachments, requestInput);
+  const mailAttachments = await buildMailAttachments(attachments);
+  const skippedAttachmentNames = attachments
+    .filter(
+      (attachment) =>
+        !mailAttachments.some(
+          (mailAttachment) => mailAttachment.filename === attachment.jr_attach_org_name,
+        ),
+    )
+    .map((attachment) => attachment.jr_attach_org_name);
+  const attachmentSummary = skippedAttachmentNames.length > 0
+    ? `${attachmentNames} (Skipped over 7MB or unavailable: ${skippedAttachmentNames.join(", ")})`
+    : attachmentNames;
+
+  return {
+    attachmentSummary,
+    mailAttachments,
+  };
+}
+
+async function buildMailAttachments(attachments: JrEmailAttachmentRow[]) {
+  const mailAttachments: Array<{
+    filename: string;
+    content: Buffer;
+    contentType?: string;
+  }> = [];
+
+  for (const attachment of attachments) {
+    if (!attachment.jr_attach_path) continue;
+
+    const storedSize = Number(attachment.jr_attach_size ?? 0);
+
+    if (storedSize > MAX_MAIL_ATTACHMENT_BYTES) {
+      continue;
+    }
+
+    try {
+      const filePath = resolveUploadPath(attachment.jr_attach_path);
+      const fileStat = await stat(filePath);
+
+      if (!fileStat.isFile() || fileStat.size > MAX_MAIL_ATTACHMENT_BYTES) {
+        continue;
+      }
+
+      mailAttachments.push({
+        filename: attachment.jr_attach_org_name || "attachment",
+        content: await readFile(filePath),
+        contentType: attachment.jr_attach_type || undefined,
+      });
+    } catch (error) {
+      console.error("[mail] attachment skipped", {
+        name: attachment.jr_attach_org_name,
+        error,
+      });
+    }
+  }
+
+  return mailAttachments;
+}
+
+function getCenterNotificationRolesForJrNo(jrNo: string) {
+  const prefix = jrNo.split("-")[0]?.trim().toUpperCase() ?? "";
+
+  if (!prefix) {
+    return [...CENTER_NOTIFICATION_ROLES];
+  }
+
+  return normalizeCenterRoleValues([
+    `C_${prefix}`,
+    ...getKnownCenterRoleAliasesForPlant(prefix),
+    "DISPATCHER",
+  ]);
+}
+
+function getPlantSpecificCenterRolesForJrNo(jrNo: string) {
+  const prefix = jrNo.split("-")[0]?.trim().toUpperCase() ?? "";
+
+  if (!prefix) {
+    return [];
+  }
+
+  return normalizeCenterRoleValues([
+    `C_${prefix}`,
+    ...getKnownCenterRoleAliasesForPlant(prefix),
+  ]);
+}
+
+function getPlantAgnosticCenterRoles(roles: readonly string[]) {
+  const hasCenterRole = roles.some((role) => role.trim().toUpperCase().startsWith("C_"));
+
+  return hasCenterRole ? CENTER_NOTIFICATION_ROLES : roles;
+}
+
+function expandCenterRoleAliases(role: string) {
+  const roleAliases: Record<string, readonly string[]> = {
+    C_NE1: ["C_NE1", "C_NKIE"],
+    C_NKIE: ["C_NKIE", "C_NE1"],
+    C_HK1: ["C_HK1", "C_HK"],
+    C_HK: ["C_HK", "C_HK1"],
+  };
+
+  return roleAliases[role] ?? [role];
+}
+
+function getKnownCenterRoleAliasesForPlant(plantCode: string) {
+  const roleAliases: Record<string, readonly string[]> = {
+    NKIE: ["C_NE1", "C_NKIE"],
+    NE1: ["C_NE1", "C_NKIE"],
+    HK: ["C_HK1", "C_HK"],
+    HK1: ["C_HK1", "C_HK"],
+    NK1: ["C_NK1"],
+    NK2: ["C_NK2"],
+  };
+
+  return roleAliases[plantCode] ?? [];
+}
+
 function formatRanking(value: string) {
+  const cleanValue = value.trim();
+  const rankingLabels: Record<string, string> = {
+    B1: "B1 (ภายในวันที่รับ)",
+    B2: "B2 (ภายใน 2 วัน)",
+    P1: "P1 (ภายใน 15 วัน)",
+    P2: "P2 (ภายใน 30 วัน)",
+    P3: "P3 (ภายใน 90 วัน)",
+    E1: "E1 (ภายใน 120 วัน)",
+    E2: "E2 (ภายใน 180 วัน)",
+  };
+
+  if (rankingLabels[cleanValue]) {
+    return rankingLabels[cleanValue];
+  }
+
   const labels: Record<string, string> = {
     P1: "P1=ภายใน 15 วัน",
     P2: "P2=ภายใน 30 วัน",
@@ -1441,6 +2758,21 @@ function formatThaiDate(date: Date) {
   const year = parts.find((part) => part.type === "year")?.value ?? "";
 
   return `${day}/${month}/${year}`;
+}
+
+function formatAssignmentUnitForEmail(value: string | null | undefined) {
+  const unit = value?.trim().toUpperCase();
+
+  switch (unit) {
+    case "M":
+      return "Maintenance";
+    case "UT":
+      return "Utility";
+    case "ENG":
+      return "Engineering";
+    default:
+      return value?.trim() || "-";
+  }
 }
 
 function escapeHtml(value: string) {

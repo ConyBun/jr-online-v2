@@ -40,8 +40,7 @@ const sections: readonly FormSection[] = [
   {
     id: "jr-section-attachments",
     label: "ไฟล์แนบ",
-    fields: [],
-    optional: true,
+    fields: ["attachmentCount"],
   },
 ];
 

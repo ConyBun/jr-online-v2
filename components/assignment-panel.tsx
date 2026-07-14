@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertTriangle, Building2, CheckCircle2, Clock3, Search, Send, UserRound, X } from "lucide-react";
 import LookupPagination from "@/components/lookup-pagination";
 import SubmitConfirmButton from "@/components/submit-confirm-button";
-import { withAppBasePath } from "@/lib/app-paths";
+import { PLANT_OPTIONS } from "@/lib/plant-codes";
 
 type Employee = {
   rowKey?: string;
@@ -59,12 +59,10 @@ const assignmentUnits: AssignmentUnit[] = [
   { code: "ENG", name: "Engineering", description: "ทีมวิศวกรรมและงานแก้ไขปรับปรุงเครื่องจักร" },
 ];
 
-const assignmentTeams: AssignmentTeam[] = [
-  { code: "NE1", name: "NE1" },
-  { code: "HK1", name: "HK1" },
-  { code: "NK1", name: "NK1" },
-  { code: "NK2", name: "NK2" },
-];
+const assignmentTeams: AssignmentTeam[] = PLANT_OPTIONS.map((plant) => ({
+  code: plant.teamCode,
+  name: plant.label,
+}));
 
 export default function AssignmentPanel({
   jrId,
@@ -172,7 +170,7 @@ export default function AssignmentPanel({
         pageSize: "10",
         fast: "1",
       });
-      const response = await fetch(`${withAppBasePath("/api/technicians/search")}?${params.toString()}`, {
+      const response = await fetch(`api/technicians/search?${params.toString()}`, {
         signal: abortController.signal,
       });
 
@@ -284,7 +282,7 @@ export default function AssignmentPanel({
   return (
     <>
       <form
-        action={withAppBasePath("/api/jr-assignments")}
+        action="api/jr-assignments"
         method="post"
         className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"
       >
@@ -450,7 +448,7 @@ export default function AssignmentPanel({
                       {employee ? (
                         <>
                           <div className="truncate text-sm font-semibold text-[#111827]">
-                            {employee.id} {employee.name}
+                            {employee.name || employee.username || employee.id}
                           </div>
                           <div className="truncate text-xs text-slate-500">
                             {employee.department ?? "-"} / {employee.costCenter ?? "-"}

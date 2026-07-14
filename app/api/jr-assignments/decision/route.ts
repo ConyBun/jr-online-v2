@@ -6,7 +6,7 @@ import {
   type AssignmentDecisionAction,
 } from "@/lib/jr-assignment-decision";
 import { verifySessionToken } from "@/lib/session";
-import { withAppBasePath } from "@/lib/app-paths";
+import { getRequestBaseUrl, withRequestBasePath } from "@/lib/request-base-url";
 
 export const runtime = "nodejs";
 
@@ -15,7 +15,7 @@ export async function POST(request: Request) {
   const token = cookieStore.get("session")?.value;
 
   if (!token) {
-    redirect(withAppBasePath("/login"));
+    redirect(withRequestBasePath(request, "/login"));
   }
 
   const user = await verifySessionToken(token);
@@ -25,7 +25,7 @@ export async function POST(request: Request) {
   const remark = getString(formData, "remark");
 
   if (!jrId || !action) {
-    redirect(withAppBasePath("/assigned-jr?error=invalid_request"));
+    redirect(withRequestBasePath(request, "/assigned-jr?error=invalid_request"));
   }
 
   try {
@@ -34,18 +34,23 @@ export async function POST(request: Request) {
       action,
       remark,
       user,
-      requestOrigin: new URL(request.url).origin,
+      requestOrigin: getRequestBaseUrl(request),
     });
   } catch (error) {
     const message =
       error instanceof JrAssignmentDecisionError || error instanceof Error
         ? error.message
         : "Action failed";
-    redirect(withAppBasePath(`/assigned-jr?jrId=${encodeURIComponent(jrId)}&error=${encodeURIComponent(message)}`));
+    redirect(
+      withRequestBasePath(
+        request,
+        `/assigned-jr?jrId=${encodeURIComponent(jrId)}&error=${encodeURIComponent(message)}`,
+      ),
+    );
   }
 
   const flag = action === "REVISE" ? "revised=1" : "rejected=1";
-  redirect(withAppBasePath(`/assigned-jr?jrId=${encodeURIComponent(jrId)}&${flag}`));
+  redirect(withRequestBasePath(request, `/assigned-jr?jrId=${encodeURIComponent(jrId)}&${flag}`));
 }
 
 function normalizeAction(value: string): AssignmentDecisionAction | null {

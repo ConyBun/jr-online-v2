@@ -2,7 +2,6 @@
 
 import { RotateCcw, XCircle, X } from "lucide-react";
 import { useState } from "react";
-import { withAppBasePath } from "@/lib/app-paths";
 
 type AssignmentDecisionActionsProps = {
   jrId: string;
@@ -93,7 +92,7 @@ export default function AssignmentDecisionActions({
               </button>
             </div>
 
-            <form action={withAppBasePath("/api/jr-assignments/decision")} method="post" className="space-y-4">
+            <form action="api/jr-assignments/decision" method="post" className="space-y-4">
               <input type="hidden" name="jrId" value={jrId} />
               <input type="hidden" name="action" value={activeDecision.action} />
               <textarea
