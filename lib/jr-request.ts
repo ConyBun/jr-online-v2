@@ -8,7 +8,6 @@ import {
   validateTempAttachmentSet,
 } from "@/lib/attachments";
 import { isAdminUser } from "@/lib/roles";
-import { clearJrAssignmentsForNewApprovalRound } from "@/lib/jr-assignment";
 import { ensureJrReferenceColumns } from "@/lib/jr-reference-columns";
 import {
   ensureJrStatusInfrastructure,
@@ -42,7 +41,6 @@ export type JrRequestInput = {
   operationStatus: string;
   attachmentTempIds: string;
   attachmentMeta: string;
-  attachmentExistingTouched: string;
 };
 
 type JrNoRow = {
@@ -646,10 +644,7 @@ export async function resubmitRevisedJrRequest(
   }
 
   const tempAttachmentIds = parseTempAttachmentIds(input.attachmentTempIds);
-  const retainedExistingAttachmentIds = parseExistingAttachmentIds(
-    input.attachmentMeta,
-    input.attachmentExistingTouched === "1",
-  );
+  const retainedExistingAttachmentIds = parseExistingAttachmentIds(input.attachmentMeta);
   await validateRequestAttachments(tempAttachmentIds, user.id);
 
   return await prisma.$transaction(async (tx) => {
@@ -702,7 +697,6 @@ export async function resubmitRevisedJrRequest(
     `;
 
     const whoCanReadCandidates = await getWhoCanReadCandidates(tx, input, user);
-    await clearJrAssignmentsForNewApprovalRound(tx, jrId);
     await syncJrWhoCanReadUsers(tx, jrId, [...whoCanReadCandidates]);
     await removeDeletedExistingAttachments(tx, jrId, retainedExistingAttachmentIds);
 
@@ -824,10 +818,7 @@ export async function saveRevisedJrRequest(
   const isAdmin = await isAdminUser(user);
   const auditUserId = await getAuditUserId(user);
   const tempAttachmentIds = parseTempAttachmentIds(input.attachmentTempIds);
-  const retainedExistingAttachmentIds = parseExistingAttachmentIds(
-    input.attachmentMeta,
-    input.attachmentExistingTouched === "1",
-  );
+  const retainedExistingAttachmentIds = parseExistingAttachmentIds(input.attachmentMeta);
   await ensureJrRequestColumns();
   await validateRequestAttachments(tempAttachmentIds, user.id);
 
@@ -1009,12 +1000,6 @@ export class JrRequestValidationError extends Error {
 
 export function validateJrRequestInput(input: JrRequestInput) {
   const isBreakdown = input.workType.includes("Breakdown");
-  const requiresCapexAttachment =
-    input.accountingCostType.trim().toUpperCase() === "CAPEX" &&
-    !hasAttachmentInput(input);
-  const requiresCapexBudget =
-    input.accountingCostType.trim().toUpperCase() === "CAPEX" &&
-    !input.budgetNo.trim();
   const requiredFields: Array<[keyof JrRequestInput, string]> = [
     ["requesterId", "ผู้แจ้งงาน"],
     ["requesterName", "ชื่อผู้แจ้งงาน"],
@@ -1027,31 +1012,12 @@ export function validateJrRequestInput(input: JrRequestInput) {
     ...(isBreakdown ? [] : ([["ranking", "Ranking"]] as Array<[keyof JrRequestInput, string]>)),
     ["workDetail", "รายละเอียดงาน"],
     ["operationStatus", "Operation status"],
-    ...(requiresCapexBudget
-      ? ([["budgetNo", "CAPEX ต้องกรอกเลขที่งบประมาณ"]] as Array<[keyof JrRequestInput, string]>)
-      : []),
-    ...(requiresCapexAttachment
-      ? ([["attachmentTempIds", "CAPEX ที่ระบุเลขที่งบประมาณต้องแนบไฟล์"]] as Array<[keyof JrRequestInput, string]>)
-      : []),
   ];
 
   return requiredFields
     .filter(([field]) => !input[field]?.trim())
     .map(([, label]) => label)
     .concat(input.budgetNo.length > 12 ? ["เลขที่งบประมาณต้องไม่เกิน 12 ตัว"] : []);
-}
-
-function hasAttachmentInput(input: JrRequestInput) {
-  if (input.attachmentTempIds.trim()) {
-    return true;
-  }
-
-  try {
-    const attachments = JSON.parse(input.attachmentMeta) as unknown;
-    return Array.isArray(attachments) && attachments.length > 0;
-  } catch {
-    return false;
-  }
 }
 
 export function getJrRequestInput(formData: FormData): JrRequestInput {
@@ -1076,7 +1042,6 @@ export function getJrRequestInput(formData: FormData): JrRequestInput {
     operationStatus: getString(formData, "operationStatus"),
     attachmentTempIds: getString(formData, "attachmentTempIds"),
     attachmentMeta: getString(formData, "attachmentMeta"),
-    attachmentExistingTouched: getString(formData, "attachmentExistingTouched"),
   };
 }
 
@@ -1142,9 +1107,8 @@ function parseTempAttachmentIds(value: string) {
     .filter(Boolean);
 }
 
-function parseExistingAttachmentIds(value: string, existingTouched: boolean) {
-  if (!existingTouched) return null;
-  if (!value.trim()) return null;
+function parseExistingAttachmentIds(value: string) {
+  if (!value) return [];
 
   try {
     const parsed: unknown = JSON.parse(value);
@@ -1158,15 +1122,11 @@ function parseExistingAttachmentIds(value: string, existingTouched: boolean) {
         if (!attachment || typeof attachment !== "object") return null;
 
         const id = (attachment as { id?: unknown }).id;
-        const stringId = typeof id === "number"
-          ? String(id)
-          : typeof id === "string"
-          ? id.trim()
-          : "";
+        const numericId = typeof id === "number" ? id : Number(typeof id === "string" ? id.trim() : NaN);
 
-        return /^\d+$/.test(stringId) && stringId !== "0" ? stringId : null;
+        return Number.isSafeInteger(numericId) && numericId > 0 ? numericId : null;
       })
-      .filter((id): id is string => id !== null);
+      .filter((id): id is number => id !== null);
 
     return Array.from(new Set(ids));
   } catch {
@@ -1177,21 +1137,14 @@ function parseExistingAttachmentIds(value: string, existingTouched: boolean) {
 async function removeDeletedExistingAttachments(
   tx: Prisma.TransactionClient,
   jrId: string,
-  retainedAttachmentIds: readonly string[] | null,
+  retainedAttachmentIds: readonly number[],
 ) {
-  if (retainedAttachmentIds === null) {
-    console.warn("[jr-attachment] skip delete because attachmentMeta was not submitted", {
-      jrId,
-    });
-    return;
-  }
-
   if (retainedAttachmentIds.length > 0) {
     const removedRows = await tx.$queryRaw<RemovedAttachmentRow[]>`
       SELECT jr_attach_id
       FROM dbo.jr_attach
-      WHERE CONVERT(varchar(30), jr_attach_req_id) = ${jrId}
-        AND CONVERT(varchar(30), jr_attach_id) NOT IN (${Prisma.join(retainedAttachmentIds)})
+      WHERE jr_attach_req_id = ${jrId}
+        AND jr_attach_id NOT IN (${Prisma.join(retainedAttachmentIds)})
     `;
 
     if (removedRows.length === 0) {
@@ -1200,8 +1153,8 @@ async function removeDeletedExistingAttachments(
 
     await tx.$executeRaw`
       DELETE FROM dbo.jr_attach
-      WHERE CONVERT(varchar(30), jr_attach_req_id) = ${jrId}
-        AND CONVERT(varchar(30), jr_attach_id) NOT IN (${Prisma.join(retainedAttachmentIds)})
+      WHERE jr_attach_req_id = ${jrId}
+        AND jr_attach_id NOT IN (${Prisma.join(retainedAttachmentIds)})
     `;
 
     return;
@@ -1209,7 +1162,7 @@ async function removeDeletedExistingAttachments(
 
   await tx.$executeRaw`
     DELETE FROM dbo.jr_attach
-    WHERE CONVERT(varchar(30), jr_attach_req_id) = ${jrId}
+    WHERE jr_attach_req_id = ${jrId}
   `;
 }
 

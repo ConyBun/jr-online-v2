@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { rejectJrAssignment } from "@/lib/jr-assignment";
 import { sendJrAssignmentRejectedEmailFromAssignment } from "@/lib/jr-email";
 import { verifySessionToken } from "@/lib/session";
-import { getRequestBaseUrl, withRequestBasePath } from "@/lib/request-base-url";
+import { withAppBasePath } from "@/lib/app-paths";
 
 export const runtime = "nodejs";
 
@@ -12,7 +12,7 @@ export async function POST(request: Request) {
   const token = cookieStore.get("session")?.value;
 
   if (!token) {
-    redirect(withRequestBasePath(request, "/login"));
+    redirect(withAppBasePath("/login"));
   }
 
   const user = await verifySessionToken(token);
@@ -21,7 +21,7 @@ export async function POST(request: Request) {
   const remark = getString(formData, "remark");
 
   if (!assignmentId) {
-    redirect(withRequestBasePath(request, "/technician-jr"));
+    redirect(withAppBasePath("/technician-jr"));
   }
 
   try {
@@ -30,16 +30,16 @@ export async function POST(request: Request) {
       assignmentId,
       remark,
       rejectedBy: user,
-      requestOrigin: getRequestBaseUrl(request),
+      requestOrigin: new URL(request.url).origin,
     }).catch((error) => {
       console.error("[mail] assignment reject notification failed", error);
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Reject failed";
-    redirect(withRequestBasePath(request, `/technician-jr?error=${encodeURIComponent(message)}`));
+    redirect(withAppBasePath(`/technician-jr?error=${encodeURIComponent(message)}`));
   }
 
-  redirect(withRequestBasePath(request, "/technician-jr?rejected=1"));
+  redirect(withAppBasePath("/technician-jr?rejected=1"));
 }
 
 function getString(formData: FormData, name: string) {

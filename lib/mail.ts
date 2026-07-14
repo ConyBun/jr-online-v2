@@ -4,15 +4,9 @@ import { getAppBasePath } from "@/lib/app-paths";
 
 type SendMailInput = {
   to: string;
-  cc?: string;
   subject: string;
   text: string;
   html: string;
-  attachments?: Array<{
-    filename: string;
-    content: Buffer;
-    contentType?: string;
-  }>;
 };
 
 type MailResult =
@@ -44,7 +38,6 @@ export async function sendMail(
       hasUser: Boolean(config?.user),
       hasPass: Boolean(config?.pass),
       to: input.to,
-      cc: input.cc,
       subject: input.subject,
     });
   }
@@ -78,9 +71,6 @@ export async function sendMail(
     ),
     logger: debugEnabled,
     debug: debugEnabled,
-    connectionTimeout: config.connectionTimeoutMs,
-    greetingTimeout: config.greetingTimeoutMs,
-    socketTimeout: config.socketTimeoutMs,
     tls: {
       rejectUnauthorized:
         config.rejectUnauthorized,
@@ -103,11 +93,9 @@ export async function sendMail(
     const result = await transporter.sendMail({
       from: config.from,
       to: input.to,
-      cc: input.cc,
       subject: input.subject,
       text: input.text,
       html: input.html,
-      attachments: input.attachments,
       disableFileAccess: true,
       disableUrlAccess: true,
     });
@@ -135,32 +123,15 @@ export function getAppBaseUrl(
   requestOrigin?: string
 ) {
   return withConfiguredBasePath(
-    getConfiguredBaseUrl(requestOrigin)
+    normalizeBaseUrl(
+      process.env.APP_BASE_URL
+    ) ||
+    normalizeBaseUrl(
+      process.env.APP_FALLBACK_BASE_URL
+    ) ||
+    requestOrigin ||
+    "http://localhost:3000"
   );
-}
-
-function getConfiguredBaseUrl(requestOrigin?: string) {
-  const appBaseUrl = normalizeBaseUrl(process.env.APP_BASE_URL);
-  const fallbackBaseUrl = normalizeBaseUrl(process.env.APP_FALLBACK_BASE_URL);
-  const normalizedRequestOrigin = normalizeBaseUrl(requestOrigin);
-
-  if (appBaseUrl && !shouldPreferRequestOrigin(appBaseUrl, normalizedRequestOrigin)) {
-    return appBaseUrl;
-  }
-
-  if (fallbackBaseUrl && !shouldPreferRequestOrigin(fallbackBaseUrl, normalizedRequestOrigin)) {
-    return fallbackBaseUrl;
-  }
-
-  return normalizedRequestOrigin || appBaseUrl || fallbackBaseUrl || "http://localhost:3000";
-}
-
-function shouldPreferRequestOrigin(configuredUrl: string, requestOrigin?: string) {
-  if (!requestOrigin || !isLocalBaseUrl(configuredUrl)) {
-    return false;
-  }
-
-  return !isLocalBaseUrl(requestOrigin) || configuredUrl !== requestOrigin;
 }
 
 function withConfiguredBasePath(baseUrl: string) {
@@ -173,45 +144,26 @@ function withConfiguredBasePath(baseUrl: string) {
   try {
     const url = new URL(baseUrl);
 
-    if (hasBasePath(url.pathname, basePath)) {
+    if (
+      url.pathname === basePath ||
+      url.pathname.startsWith(`${basePath}/`)
+    ) {
       return url.toString().replace(/\/+$/, "");
     }
 
-    url.pathname = joinUrlPath(url.pathname, basePath);
+    url.pathname = `${basePath}${url.pathname === "/" ? "" : url.pathname}`;
 
     return url.toString().replace(/\/+$/, "");
   } catch {
-    if (hasBasePath(baseUrl, basePath)) {
+    if (
+      baseUrl === basePath ||
+      baseUrl.includes(`${basePath}/`) ||
+      baseUrl.endsWith(basePath)
+    ) {
       return baseUrl.replace(/\/+$/, "");
     }
 
     return `${baseUrl.replace(/\/+$/, "")}${basePath}`;
-  }
-}
-
-function hasBasePath(pathname: string, basePath: string) {
-  return (
-    pathname === basePath ||
-    pathname.startsWith(`${basePath}/`) ||
-    pathname.endsWith(basePath) ||
-    pathname.includes(`${basePath}/`)
-  );
-}
-
-function joinUrlPath(prefix: string, suffix: string) {
-  const normalizedPrefix = prefix === "/" ? "" : prefix.replace(/\/+$/, "");
-  const normalizedSuffix = suffix.replace(/^\/+/, "");
-
-  return `${normalizedPrefix}/${normalizedSuffix}`;
-}
-
-function isLocalBaseUrl(value: string) {
-  try {
-    const hostname = new URL(value).hostname.toLowerCase();
-
-    return hostname === "localhost" || hostname === "127.0.0.1" || hostname === "::1";
-  } catch {
-    return false;
   }
 }
 
@@ -247,19 +199,7 @@ function getSmtpConfig() {
         "SMTP_REJECT_UNAUTHORIZED",
         true
       ),
-    connectionTimeoutMs: getPositiveIntEnv("SMTP_CONNECTION_TIMEOUT_MS", 10000),
-    greetingTimeoutMs: getPositiveIntEnv("SMTP_GREETING_TIMEOUT_MS", 10000),
-    socketTimeoutMs: getPositiveIntEnv("SMTP_SOCKET_TIMEOUT_MS", 15000),
   };
-}
-
-function getPositiveIntEnv(
-  name: string,
-  defaultValue: number
-) {
-  const value = Number(process.env[name]);
-
-  return Number.isInteger(value) && value > 0 ? value : defaultValue;
 }
 
 function getBooleanEnv(

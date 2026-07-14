@@ -1,9 +1,8 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getApprovalAction } from "@/lib/jr-approval";
-import { getApprovalToken, getApprovalTokenState } from "@/lib/jr-approval-token";
+import { getApprovalToken } from "@/lib/jr-approval-token";
 import { withAppBasePath } from "@/lib/app-paths";
-import FormSubmitButton from "@/components/form-submit-button";
 
 type EmailApprovalPageProps = {
   searchParams?: Promise<Record<string, string | string[] | undefined>>;
@@ -20,17 +19,7 @@ export default async function EmailApprovalPage({
   const tokenRow = token ? await getApprovalToken(token) : null;
 
   if (!tokenRow) {
-    const tokenState = token ? await getApprovalTokenState(token) : null;
-
-    if (tokenState && isAlreadyProcessedToken(tokenState)) {
-      redirect(
-        withAppBasePath(
-          `/email-approval/result?status=processed&jrNo=${encodeURIComponent(tokenState.jr_tok_req_no || "")}`,
-        ),
-      );
-    }
-
-    redirect(withAppBasePath("/email-approval/result?status=invalid"));
+    redirect("/email-approval/result?status=invalid");
   }
 
   const approvalAction = action || tokenRow.jr_tok_action;
@@ -65,14 +54,14 @@ export default async function EmailApprovalPage({
             {actionLabel} JR {tokenRow.jr_req_no}
           </h1>
           <p className="mt-1 text-sm text-slate-500">
-            ผู้อนุมัติลำดับ {tokenRow.jr_appr_seq}:
-            {formatPersonDisplay(tokenRow.jr_appr_name, tokenRow.jr_appr_emp_no)}
+            ผู้อนุมัติลำดับ {tokenRow.jr_appr_seq}: {tokenRow.jr_appr_emp_no}{" "}
+            {tokenRow.jr_appr_name}
           </p>
         </div>
 
         {error === "remark" ? (
           <div className="mt-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold text-red-800">
-            กรุณาใส่เหตุผลก่อนยืนยัน Revise / Reject
+            กรุณาใส่เหตุผลก่อนยืนยัน
           </div>
         ) : null}
 
@@ -111,16 +100,16 @@ export default async function EmailApprovalPage({
               </Link>
             ) : null}
             <Link
-              href={withAppBasePath(`/preview-jr?jrId=${encodeURIComponent(tokenRow.jr_tok_req_id)}`)}
+              href={`/preview-jr?jrId=${encodeURIComponent(tokenRow.jr_tok_req_id)}`}
               className="flex h-11 items-center rounded-md border border-slate-300 bg-white px-5 text-sm font-bold text-[#111827] hover:bg-slate-100"
             >
               เปิดดูเอกสาร
             </Link>
-            <FormSubmitButton
+            <button
               className={`h-11 rounded-md px-5 text-sm font-bold text-white shadow-md ${actionClass}`}
             >
               ยืนยัน {actionLabel}
-            </FormSubmitButton>
+            </button>
           </div>
         </form>
       </section>
@@ -136,31 +125,10 @@ function getValue(value: string | string[] | undefined) {
   return value ?? "";
 }
 
-function formatPersonDisplay(
-  name: string | null | undefined,
-  fallback: string | null | undefined = "",
-) {
-  const cleanName = name?.trim();
-  if (cleanName) return cleanName;
-
-  return fallback?.trim() || "-";
-}
-
 function normalizeReturnTo(value: string) {
   if (value === "/approval-jr") {
     return value;
   }
 
   return "";
-}
-
-function isAlreadyProcessedToken(tokenState: Awaited<ReturnType<typeof getApprovalTokenState>>) {
-  if (!tokenState) return false;
-
-  return Boolean(
-    tokenState.jr_tok_used_dt ||
-      tokenState.jr_tok_status === "USED" ||
-      tokenState.jr_req_status !== "WAIT_APPROVE" ||
-      tokenState.jr_appr_status !== "WAIT",
-  );
 }

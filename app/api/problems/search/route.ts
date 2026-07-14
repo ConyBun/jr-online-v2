@@ -1,6 +1,5 @@
 import { cookies } from "next/headers";
 import { prisma } from "@/lib/db";
-import { mapPlantCodeToConfiguredTeamCode } from "@/lib/plant-codes";
 import { verifySessionToken } from "@/lib/session";
 
 export const runtime = "nodejs";
@@ -124,5 +123,12 @@ function mapProblemPlant(plantCode: string | null | undefined) {
 
   if (!normalizedPlant || normalizedPlant === "SCG") return null;
 
-  return mapPlantCodeToConfiguredTeamCode(normalizedPlant) || normalizedPlant;
+  const plantMap: Record<string, string> = {
+    HK: "HK1",
+    NKIE: "NE1",
+    NK1: "NK1",
+    NK2: "NK2",
+  };
+
+  return plantMap[normalizedPlant] || normalizedPlant;
 }

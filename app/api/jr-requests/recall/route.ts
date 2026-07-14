@@ -3,7 +3,6 @@ import { redirect } from "next/navigation";
 import { JrRecallError, recallJrForRevision } from "@/lib/jr-recall";
 import { verifySessionToken } from "@/lib/session";
 import { withAppBasePath } from "@/lib/app-paths";
-import { getRequestBaseUrl } from "@/lib/request-base-url";
 
 export const runtime = "nodejs";
 
@@ -27,7 +26,7 @@ export async function POST(request: Request) {
     await recallJrForRevision({
       jrId,
       user,
-      requestOrigin: getRequestBaseUrl(request),
+      requestOrigin: new URL(request.url).origin,
     });
   } catch (error) {
     if (error instanceof JrRecallError) {

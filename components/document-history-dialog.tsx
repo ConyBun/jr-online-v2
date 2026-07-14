@@ -139,7 +139,7 @@ export default function DocumentHistoryDialog({
                         key={`approval-${approver.jr_appr_seq}-${approver.jr_appr_emp_no || ""}`}
                         tone={getApprovalTone(approver.jr_appr_status)}
                         title={`ผู้อนุมัติ Step ${approver.jr_appr_seq}`}
-                        subtitle={`${formatPersonDisplay(approver.jr_appr_name, approver.jr_appr_emp_no)}`.trim()}
+                        subtitle={`${approver.jr_appr_emp_no || "-"} ${approver.jr_appr_name || ""}`.trim()}
                         time={approver.jr_appr_dt || "-"}
                         badge={getApprovalStatusLabel(approver.jr_appr_status)}
                         remark={remark}
@@ -297,16 +297,6 @@ function getApprovalStatusLabel(status: string | null) {
   if (status === "REVISE") return "ส่งกลับแก้ไข";
   if (status === "PENDING") return "รออนุมัติ";
   return status || "-";
-}
-
-function formatPersonDisplay(
-  name: string | null | undefined,
-  fallback: string | null | undefined = "",
-) {
-  const cleanName = name?.trim();
-  if (cleanName) return cleanName;
-
-  return fallback?.trim() || "-";
 }
 
 function getDisplayApprovalRemark(remark: string | null) {

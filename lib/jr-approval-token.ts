@@ -17,14 +17,6 @@ type TokenRow = {
   jr_appr_name: string | null;
 };
 
-type TokenStateRow = {
-  jr_tok_req_no: string | null;
-  jr_tok_status: string | null;
-  jr_tok_used_dt: Date | null;
-  jr_req_status: string | null;
-  jr_appr_status: string | null;
-};
-
 const APPROVAL_ACTIONS: ApprovalAction[] = ["APPROVED", "REVISE", "REJECTED"];
 
 export async function createApprovalTokens(input: {
@@ -161,28 +153,6 @@ export async function getApprovalToken(token: string) {
   if (!isCurrent) return null;
 
   return tokenRow;
-}
-
-export async function getApprovalTokenState(token: string) {
-  await ensureApprovalTokenTable();
-
-  const rows = await prisma.$queryRaw<TokenStateRow[]>`
-    SELECT TOP (1)
-      t.jr_tok_req_no,
-      t.jr_tok_status,
-      t.jr_tok_used_dt,
-      r.jr_req_status,
-      ap.jr_appr_status
-    FROM dbo.jr_appr_token t
-    LEFT JOIN dbo.jr_req r
-      ON r.jr_req_id = t.jr_tok_req_id
-    LEFT JOIN dbo.jr_appr ap
-      ON ap.jr_appr_id = t.jr_tok_appr_id
-    WHERE t.jr_tok_hash = ${hashToken(token)}
-    ORDER BY t.jr_tok_id DESC
-  `;
-
-  return rows[0] ?? null;
 }
 
 export async function markApprovalTokenUsed(token: string, usedBy: string) {

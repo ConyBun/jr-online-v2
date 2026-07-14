@@ -54,11 +54,6 @@ type SpeechWindow = Window & {
   webkitSpeechRecognition?: SpeechRecognitionConstructor;
 };
 
-type SpeechSupport = {
-  Recognition: SpeechRecognitionConstructor | null;
-  message: string;
-};
-
 export default function WorkDetailDictationField({
   name,
   defaultValue = "",
@@ -112,38 +107,31 @@ export default function WorkDetailDictationField({
   };
 
   const startListening = () => {
-    const support = getSpeechSupport();
+    const speechWindow = window as SpeechWindow;
+    const Recognition =
+      speechWindow.SpeechRecognition || speechWindow.webkitSpeechRecognition;
 
-    if (!support.Recognition) {
-      setMessage(support.message);
+    if (!Recognition) {
+      setMessage("อุปกรณ์นี้ไม่รองรับการพิมพ์ด้วยเสียง");
       return;
     }
 
-    recognitionRef.current?.stop();
-
-    const recognition = new support.Recognition();
+    const recognition = new Recognition();
     recognition.lang = "th-TH";
     recognition.continuous = true;
     recognition.interimResults = true;
 
     recognition.onresult = (event) => {
       let finalText = "";
-      let interimText = "";
 
       for (let index = event.resultIndex; index < event.results.length; index += 1) {
         const result = event.results[index];
         if (result?.isFinal) {
           finalText += result[0]?.transcript ?? "";
-        } else {
-          interimText += result?.[0]?.transcript ?? "";
         }
       }
 
       appendTranscript(finalText);
-
-      if (interimText.trim()) {
-        setMessage(`กำลังฟัง: ${interimText.trim()}`);
-      }
     };
 
     recognition.onerror = (event) => {
@@ -156,13 +144,13 @@ export default function WorkDetailDictationField({
     };
 
     recognitionRef.current = recognition;
+    setMessage("กำลังฟังเสียง พูดรายละเอียดงานได้เลย");
+    setIsListening(true);
 
     try {
       recognition.start();
-      setMessage("กำลังฟังเสียง พูดรายละเอียดงานได้เลย");
-      setIsListening(true);
     } catch {
-      setMessage("เริ่มฟังเสียงไม่สำเร็จ กรุณาลองใหม่อีกครั้ง");
+      setMessage("เริ่มฟังเสียงไม่สำเร็จ กรุณาลองใหม่");
       setIsListening(false);
     }
   };
@@ -212,7 +200,7 @@ export default function WorkDetailDictationField({
         <div
           className={[
             "mt-2 text-[12px] font-semibold",
-            isListening ? "text-[#7f1d1d]" : "text-slate-600",
+            isListening ? "text-[#7f1d1d]" : "text-slate-500",
           ].join(" ")}
         >
           {message}
@@ -220,33 +208,6 @@ export default function WorkDetailDictationField({
       ) : null}
     </div>
   );
-}
-
-function getSpeechSupport(): SpeechSupport {
-  const isLocalhost = ["localhost", "127.0.0.1", "::1"].includes(window.location.hostname);
-
-  if (!window.isSecureContext && !isLocalhost) {
-    return {
-      Recognition: null,
-      message:
-        "การพิมพ์ด้วยเสียงต้องเปิดผ่าน HTTPS หรือ localhost หากเปิดผ่าน IP แบบ http browser จะไม่อนุญาตให้ใช้ไมค์",
-    };
-  }
-
-  const speechWindow = window as SpeechWindow;
-  const Recognition = speechWindow.SpeechRecognition || speechWindow.webkitSpeechRecognition || null;
-
-  if (!Recognition) {
-    return {
-      Recognition: null,
-      message: "อุปกรณ์หรือ browser นี้ไม่รองรับการพิมพ์ด้วยเสียง กรุณาเปิดด้วย Chrome หรือ Microsoft Edge",
-    };
-  }
-
-  return {
-    Recognition,
-    message: "",
-  };
 }
 
 function normalizeInsertText(text: string) {

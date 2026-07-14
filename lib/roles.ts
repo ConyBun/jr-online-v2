@@ -1,11 +1,6 @@
 import { prisma } from "@/lib/db";
 import { withFreshDb } from "@/lib/db-fresh";
 import { Prisma, type PrismaClient } from "@/generated/prisma/client";
-import {
-  mapPlantCodeToConfiguredCompanyCode,
-  mapPlantCodeToConfiguredTeamCode,
-  normalizeTeamCodeFromConfig,
-} from "@/lib/plant-codes";
 import type { SessionUser } from "@/lib/session";
 
 export const JR_ROLE_CODES = [
@@ -31,7 +26,7 @@ export const JR_ROLE_CODES = [
   "ENG_NK2",
 ] as const;
 
-export type JrRole = string;
+export type JrRole = (typeof JR_ROLE_CODES)[number];
 
 export type JrRoleAccess = {
   isAdmin: boolean;
@@ -74,12 +69,21 @@ export type JrRoleLogPage = {
 };
 
 const ADMIN_ROLES: JrRole[] = ["ADMIN", "C_ADMIN"];
-const DISPATCHER_ROLES: JrRole[] = [
-  "DISPATCHER",
-  "C_ADMIN",
-];
+const DISPATCHER_ROLES: JrRole[] = ["DISPATCHER", "C_ADMIN", "C_NE1", "C_HK1", "C_NK1", "C_NK2"];
 const TECHNICIAN_ROLES: JrRole[] = [
   "TECHNICIAN",
+  "MTN_NE1",
+  "MTN_HK1",
+  "MTN_NK1",
+  "MTN_NK2",
+  "UT_NE1",
+  "UT_HK1",
+  "UT_NK1",
+  "UT_NK2",
+  "ENG_NE1",
+  "ENG_HK1",
+  "ENG_NK1",
+  "ENG_NK2",
 ];
 
 type RoleIdentityRow = {
@@ -199,7 +203,7 @@ export async function getUserRoleAccess(
       ORDER BY jr_role_role ASC
     `;
 
-    return Array.from(new Set(rows.map((row) => normalizeRole(row.jr_role_role))));
+    return rows.map((row) => row.jr_role_role);
   });
 
   return {
@@ -209,19 +213,11 @@ export async function getUserRoleAccess(
 }
 
 export function hasDispatcherRoleCode(roles: readonly string[]) {
-  return roles.some((role) => {
-    const normalizedRole = normalizeRole(role);
-
-    return DISPATCHER_ROLES.includes(normalizedRole) || normalizedRole.startsWith("C_");
-  });
+  return roles.some((role) => DISPATCHER_ROLES.includes(normalizeRole(role)));
 }
 
 export function hasTechnicianRoleCode(roles: readonly string[]) {
-  return roles.some((role) => {
-    const normalizedRole = normalizeRole(role);
-
-    return TECHNICIAN_ROLES.includes(normalizedRole) || /^(MTN|UT|ENG)_/.test(normalizedRole);
-  });
+  return roles.some((role) => TECHNICIAN_ROLES.includes(normalizeRole(role)));
 }
 
 export async function getRoleDebugInfo(
@@ -258,9 +254,8 @@ export function getCenterTeamCodeFromRoles(
     return plantTeamCode;
   }
 
-  const normalizedRoles = roles.map((role) => normalizeRole(role));
-  const centerRole = normalizedRoles.find((role) => /^C_[A-Z0-9]+$/.test(role));
-  const roleTeamCode = normalizeTeamCode(centerRole?.replace("C_", "") ?? "");
+  const centerRole = roles.find((role) => /^C_(NE1|HK1|NK1|NK2)$/.test(role));
+  const roleTeamCode = centerRole?.replace("C_", "") ?? "";
 
   if (plantTeamCode && roleTeamCode && plantTeamCode !== roleTeamCode) {
     return "";
@@ -270,17 +265,28 @@ export function getCenterTeamCodeFromRoles(
 }
 
 export function mapPlantCodeToTeamCode(plantCode?: string | null) {
-  return mapPlantCodeToConfiguredTeamCode(plantCode);
-}
+  const normalizedPlant = plantCode?.trim().toUpperCase();
+  const plantMap: Record<string, string> = {
+    NKIE: "NE1",
+    HK: "HK1",
+    NK1: "NK1",
+    NK2: "NK2",
+  };
 
-export function normalizeTeamCode(teamCode?: string | null) {
-  return normalizeTeamCodeFromConfig(teamCode);
+  return normalizedPlant ? plantMap[normalizedPlant] || "" : "";
 }
-
-export { isKnownTeamCode } from "@/lib/plant-codes";
 
 export function mapPlantCodeToCompanyCode(plantCode?: string | null) {
-  return mapPlantCodeToConfiguredCompanyCode(plantCode);
+  const normalizedPlant = plantCode?.trim().toUpperCase();
+  const companyMap: Record<string, string> = {
+    SCG: "0650",
+    NKIE: "0650",
+    HK: "0650",
+    NK1: "0650",
+    NK2: "0650",
+  };
+
+  return normalizedPlant ? companyMap[normalizedPlant] || null : null;
 }
 
 export async function getRoleUsers() {
@@ -677,38 +683,12 @@ export async function activateRoleUser(roleId: string, actorId: string) {
 
 export function normalizeRole(value: string): JrRole {
   const role = value.trim().toUpperCase();
-  const roleAliases: Record<string, JrRole> = {
-    C_NKIE: "C_NE1",
-    C_HK: "C_HK1",
-    MTN_NKIE: "MTN_NE1",
-    MTN_HK: "MTN_HK1",
-    UT_NKIE: "UT_NE1",
-    UT_HK: "UT_HK1",
-    ENG_NKIE: "ENG_NE1",
-    ENG_HK: "ENG_HK1",
-  };
 
-  if (roleAliases[role]) {
-    return roleAliases[role];
+  if ((JR_ROLE_CODES as readonly string[]).includes(role)) {
+    return role as JrRole;
   }
 
-  return role;
-}
-
-export function getRoleAliasValues(value: string) {
-  const normalizedRole = normalizeRole(value);
-  const aliases: Partial<Record<JrRole, string[]>> = {
-    C_NE1: ["C_NKIE"],
-    C_HK1: ["C_HK"],
-    MTN_NE1: ["MTN_NKIE"],
-    MTN_HK1: ["MTN_HK"],
-    UT_NE1: ["UT_NKIE"],
-    UT_HK1: ["UT_HK"],
-    ENG_NE1: ["ENG_NKIE"],
-    ENG_HK1: ["ENG_HK"],
-  };
-
-  return Array.from(new Set([normalizedRole, ...(aliases[normalizedRole] ?? [])]));
+  return "ADMIN";
 }
 
 function expandRoleGroups(roles: JrRole[]) {

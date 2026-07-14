@@ -8,7 +8,6 @@ import {
 import { isAdminUser } from "@/lib/roles";
 import { verifySessionToken } from "@/lib/session";
 import { withAppBasePath } from "@/lib/app-paths";
-import { getRequestBaseUrl } from "@/lib/request-base-url";
 
 export const runtime = "nodejs";
 
@@ -32,14 +31,6 @@ export async function POST(request: Request) {
     redirect(withAppBasePath("/my-jr"));
   }
 
-  if (action !== "APPROVED" && !remark) {
-    redirect(
-      withAppBasePath(
-        `/preview-jr?jrId=${encodeURIComponent(jrId)}&intent=${encodeURIComponent(getApprovalIntentQuery(action))}&approvalError=remark`,
-      ),
-    );
-  }
-
   try {
     await processJrApproval({
       jrId,
@@ -47,9 +38,8 @@ export async function POST(request: Request) {
       actorId: user.id,
       actorUsername: user.username,
       remark,
-      requestOrigin: getRequestBaseUrl(request),
+      requestOrigin: new URL(request.url).origin,
       allowAdminOverride: isAdmin,
-      awaitNotifications: true,
     });
   } catch (error) {
     if (error instanceof JrApprovalError) {
@@ -83,15 +73,4 @@ function normalizeReturnTo(value: string) {
   }
 
   return "";
-}
-
-function getApprovalIntentQuery(action: "APPROVED" | "REJECTED" | "REVISE") {
-  switch (action) {
-    case "APPROVED":
-      return "approve";
-    case "REVISE":
-      return "revise";
-    case "REJECTED":
-      return "reject";
-  }
 }

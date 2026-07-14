@@ -118,8 +118,8 @@ async function getUser() {
 
 function getUploadErrorMessage(errorCode: string) {
   if (errorCode === "EMPTY_FILE") return "ไฟล์ว่างเปล่า ไม่สามารถอัปโหลดได้";
-  if (errorCode === "FILE_TOO_LARGE") return "ไฟล์มีขนาดเกิน 100 MB";
-  if (errorCode === "FILE_TYPE_NOT_ALLOWED") return "รองรับเฉพาะไฟล์ PDF, JPG, PNG, Word, Excel, PowerPoint และ Video";
+  if (errorCode === "FILE_TOO_LARGE") return "ไฟล์มีขนาดเกิน 10 MB";
+  if (errorCode === "FILE_TYPE_NOT_ALLOWED") return "รองรับเฉพาะไฟล์ PDF, JPG และ PNG";
   if (errorCode === "FILE_TYPE_MISMATCH") return "นามสกุลและประเภทไฟล์ไม่ตรงกัน";
   if (errorCode === "INVALID_FILE_SIGNATURE") return "เนื้อหาไฟล์ไม่ตรงกับประเภทไฟล์";
 

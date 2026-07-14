@@ -2,7 +2,6 @@ import Link from "next/link";
 import { cookies } from "next/headers";
 import { unstable_noStore as noStore } from "next/cache";
 import { verifySessionToken } from "@/lib/session";
-import PlantSwitcher from "@/components/plant-switcher";
 import ViewModeSwitcher from "@/components/view-mode-switcher";
 import { normalizeViewMode, VIEW_MODE_COOKIE } from "@/lib/view-mode";
 import {
@@ -109,9 +108,6 @@ export default async function AppSidebar({ active }: AppSidebarProps) {
             label={item.label}
           />
         ))}
-        {user ? (
-          <PlantSwitcher currentPlant={user.plantCode} />
-        ) : null}
         {user ? (
           <form action={withAppBasePath("/api/logout")} method="post" className="mt-2 w-full px-2">
             <button

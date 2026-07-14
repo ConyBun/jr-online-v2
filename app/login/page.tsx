@@ -18,7 +18,6 @@ import {
 } from "lucide-react";
 import { saveViewModeCookie, type ViewMode } from "@/lib/view-mode";
 import { withAppBasePath } from "@/lib/app-paths";
-import { PLANT_OPTIONS } from "@/lib/plant-codes";
 
 type LoginResponse = {
   success: boolean;
@@ -260,11 +259,10 @@ export default function LoginPage() {
                     className="h-12 w-full rounded-md bg-white pl-12 pr-4 text-base text-slate-900 outline-none disabled:cursor-not-allowed disabled:bg-slate-200"
                   >
                     <option value="">เลือกโรงงาน</option>
-                    {PLANT_OPTIONS.map((plant) => (
-                      <option key={plant.plantCode} value={plant.plantCode}>
-                        {plant.label}
-                      </option>
-                    ))}
+                    <option value="NKIE">NKIE</option>
+                    <option value="HK">HK</option>
+                    <option value="NK1">NK1</option>
+                    <option value="NK2">NK2</option>
                   </select>
                 </div>
               </div>

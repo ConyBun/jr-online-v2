@@ -6,7 +6,6 @@ import { ensureJrReferenceColumns } from "@/lib/jr-reference-columns";
 import { isAdminUser } from "@/lib/roles";
 import { verifySessionToken } from "@/lib/session";
 import { withAppBasePath } from "@/lib/app-paths";
-import { getRequestBaseUrl } from "@/lib/request-base-url";
 
 export const runtime = "nodejs";
 
@@ -54,7 +53,7 @@ export async function POST(request: Request) {
 
   await sendJrApprovalEmailFromRequest(
     jrId,
-    getRequestBaseUrl(request),
+    new URL(request.url).origin,
   ).catch((error) => {
     console.error("[mail] approval reminder failed", error);
   });

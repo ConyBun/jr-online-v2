@@ -17,7 +17,6 @@ import AssignmentPanel from "@/components/assignment-panel";
 import RouteMonthPicker from "@/components/route-month-picker";
 import UserIdentityBlock from "@/components/user-identity-block";
 import { prisma } from "@/lib/db";
-import { sendOverdueCenterAdminNotifications } from "@/lib/jr-email";
 import { ensureJrAssignTable, getJrAssignments } from "@/lib/jr-assignment";
 import {
   getCenterTeamCodeFromRoles,
@@ -102,9 +101,6 @@ export default async function AssignedJrPage({
   const showAllQueue = getValue(params.all) === "1";
   const month = normalizeMonth(getValue(params.month));
   const monthRange = showAllQueue ? null : getMonthRange(month);
-  await sendOverdueCenterAdminNotifications().catch((error) => {
-    console.error("[mail] overdue Center admin notification failed", error);
-  });
   const jrRows = await getAssignableJrRows(user, isAdmin, queueMode, monthRange);
   const queuePageInfo = paginate(jrRows, queuePage, QUEUE_PAGE_SIZE);
   const selectedRowInPage = queuePageInfo.items.find(
@@ -124,12 +120,6 @@ export default async function AssignedJrPage({
   const approvers = detailData?.[1] ?? [];
   const attachments = detailData?.[2] ?? [];
   const assignments = detailData?.[3] ?? [];
-  const rejectedAssignments = assignments.filter(
-    (assignment) => assignment.jr_asg_status === "REJECTED",
-  );
-  const visibleAssignments = rejectedAssignments.length > 0
-    ? assignments
-    : assignments.filter((assignment) => assignment.jr_asg_status !== "REJECTED");
   const waitAssignCount = jrRows.filter((row) =>
     ["WAIT_ASSIGN", "APPROVED", "TEC_REJECT"].includes(row.jr_req_status || ""),
   ).length;
@@ -217,9 +207,6 @@ export default async function AssignedJrPage({
             <section className="min-w-0 space-y-5">
               {detail ? (
                 <>
-                  {rejectedAssignments.length > 0 ? (
-                    <TechnicianRejectNotice assignments={rejectedAssignments} />
-                  ) : null}
                   <JrPreviewCard detail={detail} attachments={attachments} />
                   <AssignmentDecisionActions
                     jrId={detail.jr_req_id}
@@ -229,7 +216,7 @@ export default async function AssignedJrPage({
                     jrId={detail.jr_req_id}
                     defaultTeamCode={defaultAssignmentTeam}
                     allowAllTeams={isAdmin}
-                    initialAssignments={visibleAssignments.map((assignment) => ({
+                    initialAssignments={assignments.map((assignment) => ({
                       unit: assignment.jr_asg_unit,
                       teamCode: assignment.jr_asg_team_code,
                       empNo: assignment.jr_asg_emp_no,
@@ -389,50 +376,6 @@ function JrQueueItem({
   );
 }
 
-function TechnicianRejectNotice({
-  assignments,
-}: {
-  assignments: Array<{
-    jr_asg_unit: string;
-    jr_asg_emp_no: string | null;
-    jr_asg_emp_name: string | null;
-    jr_asg_remark: string | null;
-  }>;
-}) {
-  return (
-    <section className="rounded-xl border-2 border-red-300 bg-red-50 p-4 shadow-sm">
-      <div className="flex items-start gap-3">
-        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-red-100 text-[#7f1d1d]">
-          <XCircle size={22} />
-        </div>
-        <div className="min-w-0 flex-1">
-          <div className="text-sm font-extrabold text-[#7f1d1d]">
-            ช่าง Reject งานกลับมา ต้องตรวจสอบและมอบหมายใหม่
-          </div>
-          <div className="mt-1 text-xs font-semibold leading-5 text-red-900">
-            งานนี้มีหน่วยงานที่ช่างไม่รับงาน กรุณาตรวจสอบเหตุผลด้านล่างก่อนเลือกช่างใหม่
-          </div>
-          <div className="mt-3 grid gap-2">
-            {assignments.map((assignment) => (
-              <div
-                key={`${assignment.jr_asg_unit}-${assignment.jr_asg_emp_no || assignment.jr_asg_emp_name || "reject"}`}
-                className="rounded-lg border border-red-200 bg-white px-3 py-2 text-sm"
-              >
-                <div className="font-bold text-[#111827]">
-                  {assignment.jr_asg_unit} · {formatPersonDisplay(assignment.jr_asg_emp_name, assignment.jr_asg_emp_no)}
-                </div>
-                <div className="mt-1 text-xs font-semibold text-red-800">
-                  เหตุผล: {assignment.jr_asg_remark || "-"}
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
-    </section>
-  );
-}
-
 function JrPreviewCard({
   detail,
   attachments,
@@ -462,7 +405,7 @@ function JrPreviewCard({
       <div className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
         <PreviewItem
           label="ชื่อผู้แจ้งงาน"
-          value={`${formatPersonDisplay(detail.jr_req_emp_name, detail.jr_req_emp_no)}`.trim()}
+          value={`${detail.jr_req_emp_no || "-"} ${detail.jr_req_emp_name || ""}`.trim()}
         />
         <PreviewItem
           label="รหัสเครื่องจักร"
@@ -589,7 +532,8 @@ function ApprovalTimeline({ stamps }: { stamps: JrApproverStampRow[] }) {
               </div>
             </div>
             <div className="mt-2 text-sm font-semibold text-[#111827]">
-              {stamp.jr_appr_seq}. {formatPersonDisplay(stamp.jr_appr_name, stamp.jr_appr_emp_no)}
+              {stamp.jr_appr_seq}. {stamp.jr_appr_emp_no || "-"}{" "}
+              {stamp.jr_appr_name || ""}
             </div>
           </div>
         ))}
@@ -1083,16 +1027,6 @@ function getQueuePageHref(
   }
 
   return `${basePath}?${params.toString()}`;
-}
-
-function formatPersonDisplay(
-  name: string | null | undefined,
-  fallback: string | null | undefined = "",
-) {
-  const cleanName = name?.trim();
-  if (cleanName) return cleanName;
-
-  return fallback?.trim() || "-";
 }
 
 function getVisiblePages(page: number, totalPages: number) {

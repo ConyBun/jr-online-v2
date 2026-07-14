@@ -26,12 +26,6 @@ const resultText: Record<string, { title: string; detail: string; color: string 
     detail: "หากต้องการดูเอกสาร กรุณาเข้าสู่ระบบ JR Online เพื่อตรวจสอบรายการอีกครั้ง",
     color: "text-red-700",
   },
-  processed: {
-    title: "เอกสารนี้ดำเนินการไปแล้ว",
-    detail:
-      "ลิงก์อนุมัตินี้ไม่สามารถใช้งานซ้ำได้ เนื่องจากเอกสารถูกอนุมัติ ส่งกลับแก้ไข หรือเปลี่ยนสถานะไปแล้ว",
-    color: "text-green-700",
-  },
   failed: {
     title: "ดำเนินการไม่สำเร็จ",
     detail: "ระบบไม่สามารถบันทึกผลอนุมัติได้",

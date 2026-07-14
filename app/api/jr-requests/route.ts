@@ -11,7 +11,6 @@ import {
 } from "@/lib/jr-request";
 import { verifySessionToken } from "@/lib/session";
 import { withAppBasePath } from "@/lib/app-paths";
-import { getRequestBaseUrl } from "@/lib/request-base-url";
 
 export const runtime = "nodejs";
 
@@ -59,7 +58,7 @@ export async function POST(request: Request) {
     jrNo: result.jrNo,
     requestInput: input,
     requester: user,
-    requestOrigin: getRequestBaseUrl(request),
+    requestOrigin: new URL(request.url).origin,
   }).catch((error) => {
     console.error("[mail] submit notification failed", error);
   });
