@@ -6,6 +6,7 @@ import {
   Clock3,
   Download,
   Eye,
+  ExternalLink,
   FileText,
   Wrench,
 } from "lucide-react";
@@ -21,6 +22,7 @@ import {
   getJrAssignmentTeamMembers,
   type JrAssignmentTeamMember,
 } from "@/lib/jr-assignment";
+import { Prisma } from "@/generated/prisma/client";
 import {
   getUserRoleAccess,
   hasTechnicianRoleCode,
@@ -112,6 +114,7 @@ export default async function TechnicianJrPage({
   const acceptedCount = tasks.filter(
     (task) => task.jr_asg_status === "ACCEPTED",
   ).length;
+  const cmmsUrl = getCmmsUrl();
 
   return (
     <main className="flex min-h-screen bg-[#0f1115] text-[#111827]">
@@ -156,8 +159,18 @@ export default async function TechnicianJrPage({
         </header>
 
         {accepted ? (
-          <div className="mb-5 rounded-xl border border-green-200 bg-green-50 px-4 py-3 text-sm font-semibold text-green-800">
-            สามารถดูข้อมูลเพิ่มเติมได้ที่ CMMS
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-green-200 bg-green-50 px-4 py-3 text-sm font-semibold text-green-800">
+            <span>สามารถดูข้อมูลเพิ่มเติมได้ที่ CMMS</span>
+            {cmmsUrl ? (
+              <Link
+                href={cmmsUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex h-9 items-center rounded-md bg-[#111827] px-4 text-xs font-bold text-white hover:bg-black"
+              >
+                Open CMMS
+              </Link>
+            ) : null}
           </div>
         ) : null}
         {teamSaved ? (
@@ -193,6 +206,7 @@ export default async function TechnicianJrPage({
               totalPages={queuePageInfo.totalPages}
               total={tasks.length}
               showAll={showAllQueue}
+              cmmsUrl={cmmsUrl}
             />
             <section className="min-w-0">
               {activeTask ? (
@@ -202,6 +216,7 @@ export default async function TechnicianJrPage({
                   teamMembers={teamMembers.filter(
                     (member) => member.jr_team_asg_id === activeTask.jr_asg_id,
                   )}
+                  cmmsUrl={cmmsUrl}
                 />
               ) : (
                 <EmptyState />
@@ -216,7 +231,12 @@ export default async function TechnicianJrPage({
                 month={month}
                 preserve={{ queue: queueMode }}
               />
-              <QueueTabs basePath="/technician-jr" active={queueMode} month={month} />
+              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 sm:flex-nowrap">
+                <div className="min-w-[220px] flex-1">
+                  <QueueTabs basePath="/technician-jr" active={queueMode} month={month} />
+                </div>
+                <OpenCmmsButton cmmsUrl={cmmsUrl} />
+              </div>
             </div>
             <EmptyState />
           </div>
@@ -235,6 +255,7 @@ function TechnicianTaskQueue({
   totalPages,
   total,
   showAll,
+  cmmsUrl,
 }: {
   rows: TechnicianTaskRow[];
   activeAssignmentId: string;
@@ -244,6 +265,7 @@ function TechnicianTaskQueue({
   totalPages: number;
   total: number;
   showAll: boolean;
+  cmmsUrl: string;
 }) {
   return (
     <aside className="self-start rounded-xl border border-slate-200 bg-white p-4 shadow-sm xl:sticky xl:top-6">
@@ -271,7 +293,12 @@ function TechnicianTaskQueue({
           preserve={{ queue: queueMode }}
         />
       </div>
-      <QueueTabs basePath="/technician-jr" active={queueMode} month={month} compact />
+      <div className="mb-3 flex items-center gap-2">
+        <div className="min-w-0 flex-1">
+          <QueueTabs basePath="/technician-jr" active={queueMode} month={month} compact />
+        </div>
+        <OpenCmmsButton cmmsUrl={cmmsUrl} compact />
+      </div>
       <div className="space-y-2">
         {rows.map((row) => {
           const isActive = row.jr_asg_id === activeAssignmentId;
@@ -340,10 +367,12 @@ function TaskCard({
   task,
   technicianTeamCode,
   teamMembers,
+  cmmsUrl,
 }: {
   task: TechnicianTaskRow;
   technicianTeamCode: string;
   teamMembers: JrAssignmentTeamMember[];
+  cmmsUrl: string;
 }) {
   const isClosedByRequest =
     task.jr_req_status === "CLOSED" || task.jr_req_status === "IN_PROGRESS";
@@ -392,7 +421,7 @@ function TaskCard({
       <div className="mt-4 grid gap-x-6 gap-y-3 text-sm md:grid-cols-2">
         <InfoLine
           label="ผู้แจ้งงาน"
-          value={`${task.jr_req_emp_no || "-"} ${task.jr_req_emp_name || ""}`.trim()}
+          value={`${formatPersonDisplay(task.jr_req_emp_name, task.jr_req_emp_no)}`.trim()}
         />
         <InfoLine label="แผนก/หน่วยงาน" value={task.jr_req_dept || "-"} />
         <InfoLine label="Cost Center" value={task.jr_req_cc || "-"} />
@@ -416,6 +445,41 @@ function TaskCard({
       <AttachmentList
         attachments={parseTaskAttachments(task.attachments_json)}
       />
+
+      <div className="mt-4">
+        {isAccepted && cmmsUrl ? (
+          <a
+            href={cmmsUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="flex items-center justify-between gap-4 rounded-xl border border-slate-300 bg-[#111827] p-4 text-white shadow-sm transition hover:bg-black focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7f1d1d] focus-visible:ring-offset-2"
+          >
+            <div className="min-w-0">
+              <div className="text-sm font-extrabold">Open CMMS</div>
+              <div className="mt-1 text-xs font-semibold leading-5 text-slate-300">
+                เปิดระบบ CMMS เพื่อตรวจสอบหรือดำเนินการใบงานที่รับแล้ว
+              </div>
+            </div>
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-white/10">
+              <ExternalLink size={20} />
+            </div>
+          </a>
+        ) : (
+          <div className="flex items-center justify-between gap-4 rounded-xl border border-slate-200 bg-slate-100 p-4 text-slate-500">
+            <div className="min-w-0">
+              <div className="text-sm font-extrabold">Open CMMS</div>
+              <div className="mt-1 text-xs font-semibold leading-5">
+                {cmmsUrl
+                  ? "กรุณากดรับงานก่อน ระบบจึงจะแสดงปุ่มเปิด CMMS"
+                  : "ยังไม่ได้ตั้งค่า URL ของ CMMS"}
+              </div>
+            </div>
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-white">
+              <ExternalLink size={20} />
+            </div>
+          </div>
+        )}
+      </div>
 
       <TechnicianTeamPanel
         assignmentId={task.jr_asg_id}
@@ -558,6 +622,30 @@ function SummaryCard({
   );
 }
 
+function OpenCmmsButton({
+  cmmsUrl,
+  compact = false,
+}: {
+  cmmsUrl: string;
+  compact?: boolean;
+}) {
+  return (
+    <a
+      href={cmmsUrl}
+      target="_blank"
+      rel="noreferrer"
+      className={[
+        "ml-auto inline-flex shrink-0 items-center justify-center gap-2 rounded-lg bg-[#111827] font-bold text-white shadow-sm transition hover:bg-black focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7f1d1d] focus-visible:ring-offset-2",
+        compact ? "h-12 w-12 px-0" : "h-12 px-4 text-sm",
+      ].join(" ")}
+      title="Open CMMS"
+    >
+      <ExternalLink size={compact ? 19 : 17} />
+      {compact ? null : <span>Open CMMS</span>}
+    </a>
+  );
+}
+
 function QueueTabs({
   basePath,
   active,
@@ -578,7 +666,7 @@ function QueueTabs({
     <div
       className={[
         "grid gap-2 rounded-xl border border-slate-200 bg-slate-50 p-1",
-        compact ? "mb-3 grid-cols-2" : "grid-cols-2",
+        compact ? "grid-cols-2" : "grid-cols-2",
       ].join(" ")}
     >
       {tabs.map((tab) => {
@@ -738,10 +826,16 @@ async function getTechnicianTasks(
   monthRange: { startDate: string; endDate: string } | null,
 ) {
   await ensureJrAssignTable();
+
   const startDate = monthRange?.startDate ?? "1900-01-01";
   const endDate = monthRange?.endDate ?? "9999-12-31";
+  const userIdentityValues = getUserIdentityValues(user);
+  const safeIdentityValues =
+    userIdentityValues.length > 0
+      ? userIdentityValues
+      : ["__NO_MATCHING_USER_IDENTITY__"];
 
-  return await prisma.$queryRaw<TechnicianTaskRow[]>`
+  const query = Prisma.sql`
     SELECT TOP (100)
       CONVERT(varchar(30), a.jr_asg_id) AS jr_asg_id,
       a.jr_asg_unit,
@@ -779,34 +873,71 @@ async function getTechnicianTasks(
     LEFT JOIN dbo.jr_status s
       ON s.jr_status_code = r.jr_req_status
     WHERE (
-      a.jr_asg_emp_no = ${user.id}
-      OR ${isAdmin ? 1 : 0} = 1
+      ${isAdmin ? 1 : 0} = 1
+      OR a.jr_asg_emp_no IN (${Prisma.join(safeIdentityValues)})
+      OR REPLACE(a.jr_asg_emp_no, '-', '') IN (${Prisma.join(safeIdentityValues)})
+      OR a.jr_asg_email IN (${Prisma.join(safeIdentityValues)})
+      OR EXISTS (
+        SELECT 1
+        FROM dbo.emp_mstr emp
+        WHERE (
+          emp.emp_person_num = a.jr_asg_emp_no
+          OR emp.emp_scg_emp_id = a.jr_asg_emp_no
+          OR emp.emp_user_id = a.jr_asg_emp_no
+          OR emp.emp_email_bus = a.jr_asg_email
+        )
+        AND (
+          emp.emp_person_num IN (${Prisma.join(safeIdentityValues)})
+          OR emp.emp_scg_emp_id IN (${Prisma.join(safeIdentityValues)})
+          OR emp.emp_user_id IN (${Prisma.join(safeIdentityValues)})
+          OR emp.emp_email_bus IN (${Prisma.join(safeIdentityValues)})
+          OR REPLACE(emp.emp_person_num, '-', '') IN (${Prisma.join(safeIdentityValues)})
+          OR REPLACE(emp.emp_scg_emp_id, '-', '') IN (${Prisma.join(safeIdentityValues)})
+        )
+      )
     )
-      AND (
-        ${monthRange ? 1 : 0} = 0
-        OR (
-          r.jr_req_cr_dt >= ${startDate}
-          AND r.jr_req_cr_dt < ${endDate}
+    AND (
+      ${monthRange ? 1 : 0} = 0
+      OR (
+        r.jr_req_cr_dt >= ${startDate}
+        AND r.jr_req_cr_dt < ${endDate}
+      )
+    )
+    AND (
+      (
+        ${queueMode === "open" ? 1 : 0} = 1
+        AND a.jr_asg_status = ${"ASSIGNED"}
+      )
+      OR (
+        ${queueMode === "done" ? 1 : 0} = 1
+        AND (
+          a.jr_asg_status = ${"ACCEPTED"}
+          OR r.jr_req_status IN (${"IN_PROGRESS"}, ${"CLOSED"})
         )
       )
-      AND (
-        (
-          ${queueMode === "open" ? 1 : 0} = 1
-          AND a.jr_asg_status = ${"ASSIGNED"}
-        )
-        OR (
-          ${queueMode === "done" ? 1 : 0} = 1
-          AND (
-            a.jr_asg_status = ${"ACCEPTED"}
-            OR r.jr_req_status IN (${"IN_PROGRESS"}, ${"CLOSED"})
-          )
-        )
-      )
+    )
     ORDER BY
       CASE a.jr_asg_status WHEN 'ASSIGNED' THEN 1 ELSE 2 END,
       a.jr_asg_upd_dt DESC,
       a.jr_asg_id DESC
   `;
+
+  return prisma.$queryRaw<TechnicianTaskRow[]>(query);
+}
+
+function getUserIdentityValues(user: SessionUser) {
+  return Array.from(
+    new Set(
+      [user.id, user.username, user.email]
+        .flatMap((value) => {
+          const trimmed = value?.trim();
+          if (!trimmed) return [];
+          const normalizedEmployeeNo = trimmed.replace(/-/g, "");
+          return [trimmed, trimmed.toUpperCase(), normalizedEmployeeNo];
+        })
+        .filter(Boolean),
+    ),
+  );
 }
 
 function parseTaskAttachments(value: string | null) {
@@ -925,6 +1056,24 @@ function getTechnicianRoleCode(unitCode: string, teamCode: string) {
   const prefix = unitCode === "M" ? "MTN" : unitCode;
 
   return `${prefix}_${teamCode}`;
+}
+
+function getCmmsUrl() {
+  return (
+    process.env.CMMS_BASE_URL?.trim() ||
+    process.env.NEXT_PUBLIC_CMMS_BASE_URL?.trim() ||
+    "https://smartappce03.scgceramics.com/dev_cmmsadmin2025/"
+  );
+}
+
+function formatPersonDisplay(
+  name: string | null | undefined,
+  fallback: string | null | undefined = "",
+) {
+  const cleanName = name?.trim();
+  if (cleanName) return cleanName;
+
+  return fallback?.trim() || "-";
 }
 
 function getVisiblePages(page: number, totalPages: number) {

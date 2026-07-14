@@ -5,6 +5,7 @@ import { cacheUserPhoto, fetchLdapUserPhoto } from "@/lib/ldap-photo";
 import { prisma } from "@/lib/db";
 import { mapPlantCodeToCompanyCode } from "@/lib/roles";
 import { authenticateLocalLogin } from "@/lib/local-login";
+import { normalizePlantCode } from "@/lib/plant-codes";
 
 export const runtime = "nodejs";
 
@@ -288,13 +289,6 @@ function getNumberEnv(name: string, fallback: number) {
   const value = rawValue ? Number(rawValue) : NaN;
 
   return Number.isFinite(value) && value > 0 ? value : fallback;
-}
-
-function normalizePlantCode(value: unknown) {
-  const allowedPlantCodes = new Set(["NKIE", "HK", "NK1", "NK2"]);
-  const plantCode = typeof value === "string" ? value.trim().toUpperCase() : "";
-
-  return allowedPlantCodes.has(plantCode) ? plantCode : null;
 }
 
 function getErrorDetail(error: unknown) {

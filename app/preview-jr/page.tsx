@@ -121,6 +121,7 @@ export default async function PreviewJrPage({ searchParams }: PreviewJrPageProps
   const intent = getApprovalIntent(getValue(params.intent));
   const returnTarget = getPreviewReturnTarget(getValue(params.from));
   const reminded = getValue(params.reminded) === "1";
+  const approvalError = getValue(params.approvalError);
   const draft = draftId ? await getJrDraft(draftId, user) : null;
   const submitted = jrId ? await getSubmittedJr(jrId, user, isAdmin) : null;
   const currentApproval = jrId ? await getCurrentApproval(jrId) : null;
@@ -162,7 +163,7 @@ export default async function PreviewJrPage({ searchParams }: PreviewJrPageProps
         statusName: "Draft",
         creatorId: user.id,
         updaterId: user.id,
-        preparedBy: `${user.id} / ${user.name}`,
+        preparedBy: formatPersonDisplay(user.name, user.username),
         preparedAt: "",
         attachments: [],
         approverRows: [],
@@ -225,6 +226,12 @@ export default async function PreviewJrPage({ searchParams }: PreviewJrPageProps
         </div>
       ) : null}
 
+      {approvalError === "remark" ? (
+        <div className="no-print mx-auto mb-5 max-w-5xl rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold text-red-800">
+          กรุณากรอกเหตุผลก่อนกด Revise หรือ Reject
+        </div>
+      ) : null}
+
       <div className="mx-auto grid max-w-[1111px] gap-2 lg:grid-cols-[210px_minmax(0,880px)] print:block">
         <JrSideActions
           jrId={jrId}
@@ -263,7 +270,7 @@ export default async function PreviewJrPage({ searchParams }: PreviewJrPageProps
           <div className="print-compact-list space-y-3 text-[15px] leading-tight">
             <PreviewLine
               label="ชื่อผู้แจ้งงาน"
-              value={`${data.requesterId || "-"} ${data.requesterName || ""}`.trim()}
+              value={`${formatPersonDisplay(data.requesterName, data.requesterId)}`.trim()}
             />
             <PreviewLine label="รหัสเครื่องจักร" value={data.machineCode} />
             <PreviewLine label="ชื่อเครื่องจักร" value={data.machineName} />
@@ -557,7 +564,7 @@ async function getSubmittedJr(jrId: string, user: SessionUser, isAdmin: boolean)
       attachments,
       approvers: approvers
         .map((approver) =>
-          `${approver.jr_appr_emp_no || ""} ${approver.jr_appr_name || ""}`.trim(),
+          `${formatPersonDisplay(approver.jr_appr_name, approver.jr_appr_emp_no)}`.trim(),
         )
         .filter(Boolean)
         .join(", "),
@@ -572,7 +579,7 @@ async function getSubmittedJr(jrId: string, user: SessionUser, isAdmin: boolean)
       statusName: jr.jr_status_name || jr.jr_req_status || "",
       creatorId: jr.jr_req_cr_by || "",
       updaterId: jr.jr_req_upd_by || "",
-      preparedBy: `${jr.jr_req_emp_display || jr.jr_req_emp_no || "-"} ${jr.jr_req_emp_name || ""}`.trim(),
+      preparedBy: `${formatPersonDisplay(jr.jr_req_emp_name, jr.jr_req_emp_display || jr.jr_req_emp_no)}`.trim(),
       preparedAt: jr.jr_req_cr_dt || "",
       approverRows: approvers,
       technicianRows: technicians,
@@ -671,7 +678,7 @@ function ApprovalActions({
     <form
       action={withAppBasePath("/api/jr-approvals")}
       method="post"
-      className="mr-auto w-full max-w-5xl rounded-xl border border-slate-300 bg-white shadow-2xl"
+      className="mr-auto w-full max-w-5xl rounded-xl border border-slate-300 bg-white shadow-2xl has-[:invalid]:border-red-500 has-[:invalid]:ring-4 has-[:invalid]:ring-red-200"
     >
       <input type="hidden" name="jrId" value={jrId} />
       <input type="hidden" name="returnTo" value="/approval-jr" />
@@ -696,12 +703,16 @@ function ApprovalActions({
         <div className="px-5 py-4">
           <label className="block text-sm font-bold text-[#111827]">
             ความคิดเห็น
+            <span className="ml-2 text-xs font-semibold text-slate-500">
+              (Approve ไม่บังคับ, Revise/Reject บังคับ)
+            </span>
           </label>
           <textarea
             name="remark"
             rows={3}
-            className="mt-2 w-full resize-none rounded-md border border-slate-300 bg-slate-50 px-3 py-2 text-sm outline-none focus:border-[#7f1d1d] focus:bg-white"
-            placeholder="ใส่ความคิดเห็นถ้ามี"
+            required
+            className="mt-2 w-full resize-none rounded-md border border-slate-300 bg-slate-50 px-3 py-2 text-sm outline-none invalid:border-red-600 invalid:ring-4 invalid:ring-red-100 focus:border-[#7f1d1d] focus:bg-white"
+            placeholder="Approve ใส่หรือไม่ใส่ก็ได้, Revise/Reject กรุณาระบุเหตุผล"
           />
         </div>
 
@@ -709,6 +720,7 @@ function ApprovalActions({
           <button
             name="action"
             value="APPROVED"
+            formNoValidate
             className={[
               "h-10 rounded-md px-4 text-sm font-bold text-white shadow-sm hover:bg-green-700",
               intent === "approve"
@@ -827,9 +839,9 @@ function getIntentMessage(intent: "approve" | "revise" | "reject" | "") {
     case "approve":
       return "คุณกด Approve จากอีเมล กรุณาตรวจสอบเอกสารแล้วกดยืนยัน";
     case "revise":
-      return "คุณกด Revise จากอีเมล กรุณาใส่ความคิดเห็นก่อนส่งกลับแก้ไข";
+      return "คุณกด Revise จากอีเมล กรุณาตรวจสอบเอกสารแล้วกดยืนยัน";
     case "reject":
-      return "คุณกด Reject จากอีเมล กรุณาใส่เหตุผลก่อนยืนยัน";
+      return "คุณกด Reject จากอีเมล กรุณาตรวจสอบเอกสารแล้วกดยืนยัน";
     default:
       return "";
   }
@@ -1122,7 +1134,7 @@ function formatReceivedBy(technicians: JrTechnicianStampRow[]) {
 
   if (!firstTechnician) return "-";
 
-  return `${firstTechnician.jr_asg_emp_no || "-"} ${firstTechnician.jr_asg_emp_name || ""}`.trim();
+  return `${formatPersonDisplay(firstTechnician.jr_asg_emp_name, firstTechnician.jr_asg_emp_no)}`.trim();
 }
 
 function formatReceivedAt(technicians: JrTechnicianStampRow[]) {
@@ -1136,7 +1148,7 @@ function formatApprovedBy(approvers: JrApproverRow[]) {
 
   if (!approvedApprover) return "-";
 
-  return `${approvedApprover.jr_appr_emp_no || "-"} ${approvedApprover.jr_appr_name || ""}`.trim();
+  return `${formatPersonDisplay(approvedApprover.jr_appr_name, approvedApprover.jr_appr_emp_no)}`.trim();
 }
 
 function formatApprovedAt(approvers: JrApproverRow[]) {
@@ -1304,6 +1316,16 @@ function canCurrentUserManageSubmittedJr(
     .filter((value): value is string => Boolean(value));
 
   return userValues.some((value) => allowedValues.includes(value));
+}
+
+function formatPersonDisplay(
+  name: string | null | undefined,
+  fallback: string | null | undefined = "",
+) {
+  const cleanName = name?.trim();
+  if (cleanName) return cleanName;
+
+  return fallback?.trim() || "-";
 }
 
 function getPreviewNextPath(params: Record<string, string | string[] | undefined>) {

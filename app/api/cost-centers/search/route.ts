@@ -23,7 +23,7 @@ export async function GET(request: Request) {
   const query = searchParams.get("q")?.trim();
   const fastMode = searchParams.get("fast") === "1";
   const page = getPositiveInt(searchParams.get("page"), 1);
-  const pageSize = Math.min(getPositiveInt(searchParams.get("pageSize"), query ? 20 : 5), 50);
+  const pageSize = Math.min(getPositiveInt(searchParams.get("pageSize"), query ? 50 : 100), 500);
   const fetchSize = fastMode ? pageSize + 1 : pageSize;
   const offset = (page - 1) * pageSize;
   const codeLikeQuery = `${query ?? ""}%`;

@@ -1,9 +1,13 @@
 import { cookies } from "next/headers";
+import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/db";
 import {
   getCenterTeamCodeFromRoles,
+  getRoleAliasValues,
   getUserRoleAccess,
   hasDispatcherRoleCode,
+  isKnownTeamCode,
+  normalizeTeamCode,
   normalizeRole,
 } from "@/lib/roles";
 import { verifySessionToken } from "@/lib/session";
@@ -17,6 +21,8 @@ type TechnicianRow = {
   jr_role_name: string | null;
   jr_role_email: string | null;
   jr_role_role: string;
+  emp_person_num: string | null;
+  emp_scg_emp_id: string | null;
   emp_display_id: string | null;
   emp_user_id: string | null;
   emp_name: string | null;
@@ -53,8 +59,20 @@ export async function GET(request: Request) {
   const offset = (page - 1) * pageSize;
   const role = normalizeTechnicianRole(roleParam);
   const roleFamily = getTechnicianRoleFamily(role);
+  const roleTeamCode = role ? getRoleTeamCode(role) : null;
   const roleMatchValue = canSeeAllTeams && roleFamily ? `${roleFamily}_%` : role;
   const useRolePrefixMatch = canSeeAllTeams && Boolean(roleFamily);
+  const roleMatchValues = !useRolePrefixMatch && role
+    ? Array.from(
+        new Set([
+          ...getRoleAliasValues(role),
+          "TECHNICIAN",
+          "ADMIN",
+          "C_ADMIN",
+          ...(roleTeamCode ? [`C_${roleTeamCode}`] : []),
+        ]),
+      )
+    : ["__NO_ROLE__"];
 
   if (!role) {
     return Response.json({
@@ -87,6 +105,8 @@ export async function GET(request: Request) {
       role_user.jr_role_name,
       role_user.jr_role_email,
       role_user.jr_role_role,
+      employee.emp_person_num,
+      employee.emp_scg_emp_id,
       employee.emp_display_id,
       employee.emp_user_id,
       employee.emp_name,
@@ -97,6 +117,8 @@ export async function GET(request: Request) {
     OUTER APPLY (
       SELECT TOP (1)
         COALESCE(emp.emp_scg_emp_id, emp.emp_person_num, emp.emp_user_id) AS emp_display_id,
+        emp.emp_person_num,
+        emp.emp_scg_emp_id,
         emp.emp_user_id,
         LTRIM(RTRIM(CONCAT(
           COALESCE(emp.emp_th_firstname, emp.emp_en_firstname, ''),
@@ -130,10 +152,10 @@ export async function GET(request: Request) {
           ELSE 2
         END ASC
     ) employee
-    WHERE role_user.jr_role_status = ${"ACTIVE"}
+    WHERE LTRIM(RTRIM(role_user.jr_role_status)) = ${"ACTIVE"}
       AND (
-        (${useRolePrefixMatch ? 1 : 0} = 1 AND role_user.jr_role_role LIKE ${roleMatchValue})
-        OR (${useRolePrefixMatch ? 1 : 0} = 0 AND role_user.jr_role_role = ${roleMatchValue})
+        (${useRolePrefixMatch ? 1 : 0} = 1 AND LTRIM(RTRIM(role_user.jr_role_role)) LIKE ${roleMatchValue})
+        OR (${useRolePrefixMatch ? 1 : 0} = 0 AND LTRIM(RTRIM(role_user.jr_role_role)) IN (${Prisma.join(roleMatchValues)}))
       )
       AND (
         ${query ? 1 : 0} = 0
@@ -141,6 +163,8 @@ export async function GET(request: Request) {
         OR role_user.jr_role_username LIKE ${whereQuery}
         OR role_user.jr_role_name LIKE ${whereQuery}
         OR role_user.jr_role_email LIKE ${whereQuery}
+        OR employee.emp_person_num LIKE ${whereQuery}
+        OR employee.emp_scg_emp_id LIKE ${whereQuery}
         OR employee.emp_display_id LIKE ${whereQuery}
         OR employee.emp_user_id LIKE ${whereQuery}
         OR employee.emp_name LIKE ${whereQuery}
@@ -162,6 +186,8 @@ export async function GET(request: Request) {
     OUTER APPLY (
       SELECT TOP (1)
         COALESCE(emp.emp_scg_emp_id, emp.emp_person_num, emp.emp_user_id) AS emp_display_id,
+        emp.emp_person_num,
+        emp.emp_scg_emp_id,
         emp.emp_user_id,
         LTRIM(RTRIM(CONCAT(
           COALESCE(emp.emp_th_firstname, emp.emp_en_firstname, ''),
@@ -195,10 +221,10 @@ export async function GET(request: Request) {
           ELSE 2
         END ASC
     ) employee
-    WHERE role_user.jr_role_status = ${"ACTIVE"}
+    WHERE LTRIM(RTRIM(role_user.jr_role_status)) = ${"ACTIVE"}
       AND (
-        (${useRolePrefixMatch ? 1 : 0} = 1 AND role_user.jr_role_role LIKE ${roleMatchValue})
-        OR (${useRolePrefixMatch ? 1 : 0} = 0 AND role_user.jr_role_role = ${roleMatchValue})
+        (${useRolePrefixMatch ? 1 : 0} = 1 AND LTRIM(RTRIM(role_user.jr_role_role)) LIKE ${roleMatchValue})
+        OR (${useRolePrefixMatch ? 1 : 0} = 0 AND LTRIM(RTRIM(role_user.jr_role_role)) IN (${Prisma.join(roleMatchValues)}))
       )
       AND (
         ${query ? 1 : 0} = 0
@@ -206,6 +232,8 @@ export async function GET(request: Request) {
         OR role_user.jr_role_username LIKE ${whereQuery}
         OR role_user.jr_role_name LIKE ${whereQuery}
         OR role_user.jr_role_email LIKE ${whereQuery}
+        OR employee.emp_person_num LIKE ${whereQuery}
+        OR employee.emp_scg_emp_id LIKE ${whereQuery}
         OR employee.emp_display_id LIKE ${whereQuery}
         OR employee.emp_user_id LIKE ${whereQuery}
         OR employee.emp_name LIKE ${whereQuery}
@@ -234,7 +262,7 @@ export async function GET(request: Request) {
       department: row.emp_dept || row.jr_role_role,
       costCenter: row.emp_cost_center,
       email: row.emp_email || row.jr_role_email,
-      roleCode: row.jr_role_role,
+      roleCode: normalizeRole(row.jr_role_role),
       teamCode: getRoleTeamCode(row.jr_role_role),
     })),
     pagination: {
@@ -254,6 +282,14 @@ function normalizeTechnicianRole(value: string): string | null {
 
   if (["MTN_ALL", "UT_ALL", "ENG_ALL"].includes(normalizedValue)) {
     return normalizedValue;
+  }
+
+  const aliasMatch = normalizedValue.match(/^(MTN|UT|ENG)_(.+)$/);
+  if (aliasMatch) {
+    const normalizedTeamCode = normalizeTeamCode(aliasMatch[2]);
+    if (isKnownTeamCode(normalizedTeamCode)) {
+      return `${aliasMatch[1]}_${normalizedTeamCode}`;
+    }
   }
 
   const role = normalizeRole(normalizedValue);
@@ -276,8 +312,8 @@ function getTechnicianRoleFamily(role: string | null) {
 }
 
 function getRoleTeamCode(role: string) {
-  const match = role.match(/^(?:MTN|UT|ENG)_(NE1|HK1|NK1|NK2)$/);
-  return match?.[1] ?? null;
+  const match = role.match(/^(?:MTN|UT|ENG|C)_([A-Z0-9]+)$/);
+  return match ? normalizeTeamCode(match[1]) : null;
 }
 
 function getPositiveInt(value: string | null, fallback: number) {

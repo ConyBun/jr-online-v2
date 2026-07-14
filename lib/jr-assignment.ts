@@ -3,10 +3,14 @@ import { Prisma } from "@/generated/prisma/client";
 import { sendJrAssignedEmail } from "@/lib/jr-email";
 import {
   getCenterTeamCodeFromRoles,
+  getRoleAliasValues,
   getUserRoleAccess,
   hasDispatcherRoleCode,
   hasRoleUser,
+  isKnownTeamCode,
   isAdminUser,
+  normalizeRole,
+  normalizeTeamCode,
 } from "@/lib/roles";
 import { JR_STATUS } from "@/lib/jr-status";
 import { getAuditUserId } from "@/lib/audit-user";
@@ -58,6 +62,8 @@ type TechnicianIdentityRow = {
   jr_role_name: string | null;
   jr_role_email: string | null;
   jr_role_role: string;
+  emp_person_num: string | null;
+  emp_scg_emp_id: string | null;
   emp_display_id: string | null;
   emp_user_id: string | null;
   emp_name: string | null;
@@ -70,6 +76,10 @@ type TechnicianSelection = {
   unit: AssignmentUnitCode;
   teamCode: string;
   empNo: string;
+  empName?: string;
+  dept?: string;
+  costCenter?: string;
+  email?: string;
 };
 
 type CanonicalTechnician = TechnicianSelection & {
@@ -83,6 +93,18 @@ type EditableJrDetailRow = {
   jr_req_id: string;
   jr_req_no: string;
   jr_req_detail: string | null;
+  jr_req_status: string | null;
+};
+
+type AssignmentAccessRow = {
+  jr_asg_id: string;
+  jr_asg_req_id: string;
+  jr_asg_unit: string;
+  jr_asg_team_code: string | null;
+  jr_asg_emp_no: string | null;
+  jr_asg_emp_name: string | null;
+  jr_asg_status: string | null;
+  jr_req_no: string;
   jr_req_status: string | null;
 };
 
@@ -202,11 +224,34 @@ export async function getJrAssignments(jrId: string) {
   `;
 }
 
+export async function clearJrAssignmentsForNewApprovalRound(
+  tx: Prisma.TransactionClient,
+  jrId: string,
+) {
+  await tx.$executeRaw`
+    IF OBJECT_ID(N'dbo.jr_assign_team', N'U') IS NOT NULL
+    BEGIN
+      DELETE FROM dbo.jr_assign_team
+      WHERE jr_team_req_id = ${jrId}
+    END
+
+    IF OBJECT_ID(N'dbo.jr_assign', N'U') IS NOT NULL
+    BEGIN
+      DELETE FROM dbo.jr_assign
+      WHERE jr_asg_req_id = ${jrId}
+    END
+  `;
+}
+
 export async function assignJrToTechnicians(
   input: JrAssignmentInput,
   user: SessionUser,
   requestOrigin?: string,
 ) {
+  const assignments = input.assignments.map((assignment) => ({
+    ...assignment,
+    teamCode: normalizeTeamCode(assignment.teamCode),
+  }));
   const { isAdmin, roleCodes } = await getUserRoleAccess(user);
   const canDispatch = isAdmin || hasDispatcherRoleCode(roleCodes);
 
@@ -218,7 +263,7 @@ export async function assignJrToTechnicians(
 
   if (
     !isAdmin &&
-    (!allowedTeamCode || input.assignments.some((assignment) => assignment.teamCode !== allowedTeamCode))
+    (!allowedTeamCode || assignments.some((assignment) => assignment.teamCode !== allowedTeamCode))
   ) {
     throw new Error("คุณไม่มีสิทธิ์มอบหมายงานข้าม Team");
   }
@@ -227,11 +272,11 @@ export async function assignJrToTechnicians(
   await ensureJrWhoCanReadColumn();
   const auditUserId = await getAuditUserId(user);
 
-  if (input.assignments.length === 0) {
+  if (assignments.length === 0) {
     throw new Error("กรุณาเลือกหน่วยงานและพนักงานรับผิดชอบอย่างน้อย 1 รายการ");
   }
 
-    const invalid = input.assignments.find(
+    const invalid = assignments.find(
     (assignment) =>
       !assignment.unit || !assignment.teamCode || !assignment.empNo || !assignment.empName,
   );
@@ -240,27 +285,63 @@ export async function assignJrToTechnicians(
     throw new Error("กรุณาเลือกพนักงานรับผิดชอบให้ครบทุกหน่วยงาน");
   }
 
+  let notifiedAssignments: CanonicalTechnician[] = [];
+
   const result = await prisma.$transaction(async (tx) => {
-    const requestRows = await tx.$queryRaw<JrAssignRequestRow[]>`
-      SELECT TOP (1)
-        CONVERT(varchar(30), jr_req_id) AS jr_req_id,
-        jr_req_no,
-        jr_req_status
-      FROM dbo.jr_req WITH (UPDLOCK, HOLDLOCK)
-      WHERE jr_req_id = ${input.jrId}
-        AND jr_req_status IN (${JR_STATUS.WAIT_ASSIGN}, ${JR_STATUS.WAIT_ACCEPT}, ${JR_STATUS.APPROVED}, ${JR_STATUS.TEC_REJECT})
-        AND (
-          ${isAdmin ? 1 : 0} = 1
-          OR jr_req_com_code = ${user.companyCode}
-        )
-    `;
+    let requestRows: JrAssignRequestRow[];
+
+    if (isAdmin) {
+      requestRows = await tx.$queryRaw<JrAssignRequestRow[]>`
+        SELECT TOP (1)
+          CONVERT(varchar(30), jr_req_id) AS jr_req_id,
+          jr_req_no,
+          jr_req_status
+        FROM dbo.jr_req WITH (UPDLOCK, HOLDLOCK)
+        WHERE CONVERT(varchar(30), jr_req_id) = ${input.jrId}
+          AND jr_req_status IN (
+            ${JR_STATUS.WAIT_ASSIGN},
+            ${JR_STATUS.WAIT_ACCEPT},
+            ${JR_STATUS.APPROVED},
+            ${JR_STATUS.TEC_REJECT}
+          )
+      `;
+    } else {
+      const companyCode = user.companyCode?.trim();
+
+      if (!companyCode) {
+        throw new Error(
+          "ไม่พบ Company Code ของผู้ใช้งาน กรุณาออกจากระบบแล้วเข้าสู่ระบบใหม่",
+        );
+      }
+
+      requestRows = await tx.$queryRaw<JrAssignRequestRow[]>`
+        SELECT TOP (1)
+          CONVERT(varchar(30), jr_req_id) AS jr_req_id,
+          jr_req_no,
+          jr_req_status
+        FROM dbo.jr_req WITH (UPDLOCK, HOLDLOCK)
+        WHERE CONVERT(varchar(30), jr_req_id) = ${input.jrId}
+          AND jr_req_status IN (
+            ${JR_STATUS.WAIT_ASSIGN},
+            ${JR_STATUS.WAIT_ACCEPT},
+            ${JR_STATUS.APPROVED},
+            ${JR_STATUS.TEC_REJECT}
+          )
+          AND UPPER(LTRIM(RTRIM(ISNULL(jr_req_com_code, ''))))
+              = UPPER(LTRIM(RTRIM(${companyCode})))
+      `;
+    }
+
     const jr = requestRows[0];
 
     if (!jr) {
-      throw new Error("JR นี้ยังไม่พร้อมมอบหมายงาน หรือไม่มีเอกสารนี้ในระบบ");
+      throw new Error(
+        "ไม่พบเอกสาร JR ในสถานะที่สามารถจ่ายงานได้ หรือ Company Code ไม่ตรงกัน",
+      );
     }
 
-    const canonicalAssignments = await resolveTechnicianSelections(tx, input.assignments);
+    const canonicalAssignments = await resolveTechnicianSelections(tx, assignments);
+    notifiedAssignments = canonicalAssignments;
 
     for (const assignment of canonicalAssignments) {
       await tx.$executeRaw`
@@ -338,9 +419,9 @@ WHERE jr_req_id = ${input.jrId}
       user.id,
       user.name,
       user.email,
-      ...input.assignments.map((assignment) => assignment.empName),
-      ...input.assignments.map((assignment) => assignment.empNo),
-      ...input.assignments.map((assignment) => assignment.email),
+      ...assignments.map((assignment) => assignment.empName),
+      ...assignments.map((assignment) => assignment.empNo),
+      ...assignments.map((assignment) => assignment.email),
     ]);
 
     await tx.$executeRaw`
@@ -362,7 +443,7 @@ WHERE jr_req_id = ${input.jrId}
         ${JR_STATUS.WAIT_ACCEPT},
         ${user.id},
         SYSDATETIME(),
-        ${`Assign JR ${jr.jr_req_no} to ${input.assignments.map((assignment) => `${assignment.unit}:${assignment.empNo}`).join(", ")}`}
+        ${`Assign JR ${jr.jr_req_no} to ${assignments.map((assignment) => `${assignment.unit}:${assignment.empNo}`).join(", ")}`}
       )
     `;
 
@@ -370,7 +451,7 @@ WHERE jr_req_id = ${input.jrId}
   });
 
   await Promise.all(
-    input.assignments.map((assignment) =>
+    notifiedAssignments.map((assignment) =>
       sendJrAssignedEmail({
         jrReqId: input.jrId,
         jrNo: result.jr_req_no,
@@ -481,32 +562,20 @@ export async function updateAssignedJrDetail(input: {
   });
 }
 
-export async function acceptJrAssignment(
+async function getAssignmentForUser(
+  tx: Prisma.TransactionClient,
   assignmentId: string,
-  user: SessionUser,
-) {
-  await ensureJrAssignTable();
-  await ensureJrWhoCanReadColumn();
-  const isAdmin = await isAdminUser(user);
-  const auditUserId = await getAuditUserId(user);
-
-  return await prisma.$transaction(async (tx) => {
-    const assignmentRows = await tx.$queryRaw<
-      Array<{
-        jr_asg_id: string;
-        jr_asg_req_id: string;
-        jr_asg_unit: string;
-        jr_asg_emp_no: string | null;
-        jr_asg_emp_name: string | null;
-        jr_asg_status: string | null;
-        jr_req_no: string;
-        jr_req_status: string | null;
-      }>
-    >`
+  userIdentityValues: readonly string[],
+  isAdmin: boolean,
+  requireAssigned = false,
+): Promise<AssignmentAccessRow | null> {
+  if (isAdmin) {
+    const rows = await tx.$queryRaw<AssignmentAccessRow[]>`
       SELECT TOP (1)
         CONVERT(varchar(30), a.jr_asg_id) AS jr_asg_id,
         CONVERT(varchar(30), a.jr_asg_req_id) AS jr_asg_req_id,
         a.jr_asg_unit,
+        a.jr_asg_team_code,
         a.jr_asg_emp_no,
         a.jr_asg_emp_name,
         a.jr_asg_status,
@@ -516,12 +585,77 @@ export async function acceptJrAssignment(
       JOIN dbo.jr_req r
         ON r.jr_req_id = a.jr_asg_req_id
       WHERE a.jr_asg_id = ${assignmentId}
-        AND (
-          a.jr_asg_emp_no = ${user.id}
-          OR ${isAdmin ? 1 : 0} = 1
-        )
+        AND (${requireAssigned ? 1 : 0} = 0 OR a.jr_asg_status = ${"ASSIGNED"})
     `;
-    const assignment = assignmentRows[0];
+
+    return rows[0] ?? null;
+  }
+
+  if (userIdentityValues.length === 0) {
+    return null;
+  }
+
+  const rows = await tx.$queryRaw<AssignmentAccessRow[]>`
+    SELECT TOP (1)
+      CONVERT(varchar(30), a.jr_asg_id) AS jr_asg_id,
+      CONVERT(varchar(30), a.jr_asg_req_id) AS jr_asg_req_id,
+      a.jr_asg_unit,
+      a.jr_asg_team_code,
+      a.jr_asg_emp_no,
+      a.jr_asg_emp_name,
+      a.jr_asg_status,
+      r.jr_req_no,
+      r.jr_req_status
+    FROM dbo.jr_assign a WITH (UPDLOCK, HOLDLOCK)
+    JOIN dbo.jr_req r
+      ON r.jr_req_id = a.jr_asg_req_id
+    WHERE a.jr_asg_id = ${assignmentId}
+      AND (${requireAssigned ? 1 : 0} = 0 OR a.jr_asg_status = ${"ASSIGNED"})
+      AND (
+        a.jr_asg_emp_no IN (${Prisma.join(userIdentityValues)})
+        OR REPLACE(a.jr_asg_emp_no, '-', '') IN (${Prisma.join(userIdentityValues)})
+        OR a.jr_asg_email IN (${Prisma.join(userIdentityValues)})
+        OR EXISTS (
+          SELECT 1
+          FROM dbo.emp_mstr emp
+          WHERE (
+            emp.emp_person_num = a.jr_asg_emp_no
+            OR emp.emp_scg_emp_id = a.jr_asg_emp_no
+            OR emp.emp_user_id = a.jr_asg_emp_no
+            OR emp.emp_email_bus = a.jr_asg_email
+          )
+          AND (
+            emp.emp_person_num IN (${Prisma.join(userIdentityValues)})
+            OR emp.emp_scg_emp_id IN (${Prisma.join(userIdentityValues)})
+            OR emp.emp_user_id IN (${Prisma.join(userIdentityValues)})
+            OR emp.emp_email_bus IN (${Prisma.join(userIdentityValues)})
+            OR REPLACE(emp.emp_person_num, '-', '') IN (${Prisma.join(userIdentityValues)})
+            OR REPLACE(emp.emp_scg_emp_id, '-', '') IN (${Prisma.join(userIdentityValues)})
+          )
+        )
+      )
+  `;
+
+  return rows[0] ?? null;
+}
+
+export async function acceptJrAssignment(
+  assignmentId: string,
+  user: SessionUser,
+) {
+  await ensureJrAssignTable();
+  await ensureJrWhoCanReadColumn();
+  const isAdmin = await isAdminUser(user);
+  const auditUserId = await getAuditUserId(user);
+  const userIdentityValues = getUserIdentityValues(user);
+
+  return await prisma.$transaction(async (tx) => {
+    const assignment = await getAssignmentForUser(
+      tx,
+      assignmentId,
+      userIdentityValues,
+      isAdmin,
+    );
 
     if (!assignment) {
       throw new Error("ไม่พบงานที่มอบหมาย หรือคุณไม่มีสิทธิ์รับงานนี้");
@@ -614,6 +748,7 @@ export async function rejectJrAssignment({
   const reason = remark.trim();
   const isAdmin = await isAdminUser(user);
   const auditUserId = await getAuditUserId(user);
+  const userIdentityValues = getUserIdentityValues(user);
 
   if (!reason) {
     throw new Error("กรุณาระบุเหตุผลที่ไม่รับงาน");
@@ -624,36 +759,13 @@ export async function rejectJrAssignment({
   }
 
   return await prisma.$transaction(async (tx) => {
-    const assignmentRows = await tx.$queryRaw<
-      Array<{
-        jr_asg_id: string;
-        jr_asg_req_id: string;
-        jr_asg_unit: string;
-        jr_asg_emp_no: string | null;
-        jr_asg_status: string | null;
-        jr_req_no: string;
-        jr_req_status: string | null;
-      }>
-    >`
-      SELECT TOP (1)
-        CONVERT(varchar(30), a.jr_asg_id) AS jr_asg_id,
-        CONVERT(varchar(30), a.jr_asg_req_id) AS jr_asg_req_id,
-        a.jr_asg_unit,
-        a.jr_asg_emp_no,
-        a.jr_asg_status,
-        r.jr_req_no,
-        r.jr_req_status
-      FROM dbo.jr_assign a WITH (UPDLOCK, HOLDLOCK)
-      JOIN dbo.jr_req r
-        ON r.jr_req_id = a.jr_asg_req_id
-      WHERE a.jr_asg_id = ${assignmentId}
-        AND a.jr_asg_status = ${"ASSIGNED"}
-        AND (
-          a.jr_asg_emp_no = ${user.id}
-          OR ${isAdmin ? 1 : 0} = 1
-        )
-    `;
-    const assignment = assignmentRows[0];
+    const assignment = await getAssignmentForUser(
+      tx,
+      assignmentId,
+      userIdentityValues,
+      isAdmin,
+      true,
+    );
 
     if (!assignment) {
       throw new Error(
@@ -671,7 +783,7 @@ export async function rejectJrAssignment({
     `;
     await tx.$executeRaw`
       UPDATE dbo.jr_req
-SET jr_req_status = ${JR_STATUS.WAIT_ASSIGN},
+SET jr_req_status = ${JR_STATUS.TEC_REJECT},
     jr_req_status_seq = ${30},
     jr_req_status_seq_sup = ${301},
     jr_req_upd_by = ${auditUserId},
@@ -696,8 +808,8 @@ WHERE jr_req_id = ${assignment.jr_asg_req_id}
         ${assignment.jr_asg_req_id},
         ${assignment.jr_req_no},
         ${"REJECT_ASSIGN"},
+        ${assignment.jr_req_status || JR_STATUS.WAIT_ACCEPT},
         ${JR_STATUS.TEC_REJECT},
-        ${JR_STATUS.WAIT_ASSIGN},
         ${user.id},
         SYSDATETIME(),
         ${`Reject ${assignment.jr_asg_unit} assignment for JR ${assignment.jr_req_no}: ${reason}`}
@@ -708,18 +820,20 @@ WHERE jr_req_id = ${assignment.jr_asg_req_id}
   });
 }
 
-export async function getJrAssignmentTeamMembers(assignmentIds: string[]) {
+export async function getJrAssignmentTeamMembers(
+  assignmentIds: string[],
+) {
   await ensureJrAssignTable();
 
-  if (assignmentIds.length === 0) {
-    return [];
-  }
+  const safeAssignmentIds = Array.from(
+    new Set(
+      assignmentIds
+        .map((id) => id.trim())
+        .filter((id) => /^\d+$/.test(id)),
+    ),
+  );
 
-  const idList = assignmentIds
-    .map((id) => Number(id))
-    .filter((id) => Number.isInteger(id) && id > 0);
-
-  if (idList.length === 0) {
+  if (safeAssignmentIds.length === 0) {
     return [];
   }
 
@@ -734,7 +848,8 @@ export async function getJrAssignmentTeamMembers(assignmentIds: string[]) {
       jr_team_cc,
       jr_team_email
     FROM dbo.jr_assign_team
-    WHERE jr_team_asg_id IN (${Prisma.join(idList)})
+    WHERE CONVERT(varchar(30), jr_team_asg_id)
+      IN (${Prisma.join(safeAssignmentIds)})
       AND jr_team_status = ${"ACTIVE"}
     ORDER BY jr_team_cr_dt ASC, jr_team_id ASC
   `;
@@ -759,41 +874,19 @@ export async function addJrAssignmentTeamMembers({
   await ensureJrWhoCanReadColumn();
   const shouldRequireTeamMember = false;
   const isAdmin = await isAdminUser(user);
+  const userIdentityValues = getUserIdentityValues(user);
 
   if (shouldRequireTeamMember && members.length === 0) {
     throw new Error("กรุณาเลือกสมาชิกทีมอย่างน้อย 1 คน");
   }
 
   return await prisma.$transaction(async (tx) => {
-    const assignmentRows = await tx.$queryRaw<
-      Array<{
-        jr_asg_id: string;
-        jr_asg_req_id: string;
-        jr_asg_emp_no: string | null;
-        jr_asg_status: string | null;
-        jr_asg_unit: string;
-        jr_asg_team_code: string | null;
-        jr_req_no: string;
-      }>
-    >`
-      SELECT TOP (1)
-        CONVERT(varchar(30), a.jr_asg_id) AS jr_asg_id,
-        CONVERT(varchar(30), a.jr_asg_req_id) AS jr_asg_req_id,
-        a.jr_asg_emp_no,
-        a.jr_asg_status,
-        a.jr_asg_unit,
-        a.jr_asg_team_code,
-        r.jr_req_no
-      FROM dbo.jr_assign a WITH (UPDLOCK, HOLDLOCK)
-      JOIN dbo.jr_req r
-        ON r.jr_req_id = a.jr_asg_req_id
-      WHERE a.jr_asg_id = ${assignmentId}
-        AND (
-          a.jr_asg_emp_no = ${user.id}
-          OR ${isAdmin ? 1 : 0} = 1
-        )
-    `;
-    const assignment = assignmentRows[0];
+    const assignment = await getAssignmentForUser(
+      tx,
+      assignmentId,
+      userIdentityValues,
+      isAdmin,
+    );
 
     if (!assignment) {
       throw new Error(
@@ -923,13 +1016,26 @@ async function resolveTechnicianSelections(
 
   const requested = selections.map((selection) => ({
     ...selection,
-    teamCode: selection.teamCode.trim().toUpperCase(),
+    teamCode: normalizeTeamCode(selection.teamCode),
     roleCode: getTechnicianRoleCode(selection.unit, selection.teamCode),
     normalizedEmpNo: normalizeIdentity(selection.empNo),
   }));
   const roleCodes = Array.from(new Set(requested.map((selection) => selection.roleCode)));
+  const roleLookupCodes = Array.from(
+    new Set([
+      ...roleCodes.flatMap((roleCode) => getRoleAliasValues(roleCode)),
+      "TECHNICIAN",
+      "ADMIN",
+      "C_ADMIN",
+      ...requested.map((selection) => `C_${selection.teamCode}`),
+    ]),
+  );
   const employeeNumbers = Array.from(
-    new Set(requested.map((selection) => selection.empNo.trim()).filter(Boolean)),
+    new Set(
+      requested
+        .flatMap((selection) => getIdentityLookupValues(selection.empNo))
+        .filter(Boolean),
+    ),
   );
 
   if (employeeNumbers.length === 0) {
@@ -943,6 +1049,8 @@ async function resolveTechnicianSelections(
       role_user.jr_role_name,
       role_user.jr_role_email,
       role_user.jr_role_role,
+      employee.emp_person_num,
+      employee.emp_scg_emp_id,
       employee.emp_display_id,
       employee.emp_user_id,
       employee.emp_name,
@@ -953,6 +1061,8 @@ async function resolveTechnicianSelections(
     OUTER APPLY (
       SELECT TOP (1)
         COALESCE(emp.emp_scg_emp_id, emp.emp_person_num, emp.emp_user_id) AS emp_display_id,
+        emp.emp_person_num,
+        emp.emp_scg_emp_id,
         emp.emp_user_id,
         LTRIM(RTRIM(CONCAT(
           COALESCE(emp.emp_th_firstname, emp.emp_en_firstname, ''),
@@ -986,26 +1096,34 @@ async function resolveTechnicianSelections(
           ELSE 2
         END ASC
     ) employee
-    WHERE role_user.jr_role_status = ${"ACTIVE"}
-      AND role_user.jr_role_role IN (${Prisma.join(roleCodes)})
+    WHERE LTRIM(RTRIM(role_user.jr_role_status)) = ${"ACTIVE"}
+      AND LTRIM(RTRIM(role_user.jr_role_role)) IN (${Prisma.join(roleLookupCodes)})
       AND (
-        role_user.jr_role_emp_no IN (${Prisma.join(employeeNumbers)})
-        OR role_user.jr_role_username IN (${Prisma.join(employeeNumbers)})
-        OR role_user.jr_role_email IN (${Prisma.join(employeeNumbers)})
-        OR employee.emp_display_id IN (${Prisma.join(employeeNumbers)})
-        OR employee.emp_user_id IN (${Prisma.join(employeeNumbers)})
-        OR employee.emp_email IN (${Prisma.join(employeeNumbers)})
+        LTRIM(RTRIM(role_user.jr_role_emp_no)) IN (${Prisma.join(employeeNumbers)})
+        OR REPLACE(LTRIM(RTRIM(role_user.jr_role_emp_no)), '-', '') IN (${Prisma.join(employeeNumbers)})
+        OR LTRIM(RTRIM(COALESCE(role_user.jr_role_username, ''))) IN (${Prisma.join(employeeNumbers)})
+        OR LTRIM(RTRIM(COALESCE(role_user.jr_role_email, ''))) IN (${Prisma.join(employeeNumbers)})
+        OR LTRIM(RTRIM(COALESCE(employee.emp_person_num, ''))) IN (${Prisma.join(employeeNumbers)})
+        OR REPLACE(LTRIM(RTRIM(COALESCE(employee.emp_person_num, ''))), '-', '') IN (${Prisma.join(employeeNumbers)})
+        OR LTRIM(RTRIM(COALESCE(employee.emp_scg_emp_id, ''))) IN (${Prisma.join(employeeNumbers)})
+        OR REPLACE(LTRIM(RTRIM(COALESCE(employee.emp_scg_emp_id, ''))), '-', '') IN (${Prisma.join(employeeNumbers)})
+        OR LTRIM(RTRIM(COALESCE(employee.emp_display_id, ''))) IN (${Prisma.join(employeeNumbers)})
+        OR REPLACE(LTRIM(RTRIM(COALESCE(employee.emp_display_id, ''))), '-', '') IN (${Prisma.join(employeeNumbers)})
+        OR LTRIM(RTRIM(COALESCE(employee.emp_user_id, ''))) IN (${Prisma.join(employeeNumbers)})
+        OR LTRIM(RTRIM(COALESCE(employee.emp_email, ''))) IN (${Prisma.join(employeeNumbers)})
       )
   `;
 
   return requested.map((selection) => {
     const row = rows.find(
       (candidate) =>
-        candidate.jr_role_role === selection.roleCode &&
+        isTechnicianRoleMatch(candidate.jr_role_role, selection.roleCode, selection.teamCode) &&
         [
           candidate.jr_role_emp_no,
           candidate.jr_role_username,
           candidate.jr_role_email,
+          candidate.emp_person_num,
+          candidate.emp_scg_emp_id,
           candidate.emp_display_id,
           candidate.emp_user_id,
           candidate.emp_email,
@@ -1013,11 +1131,23 @@ async function resolveTechnicianSelections(
     );
 
     if (!row) {
-      throw new Error(
-        `พนักงาน ${selection.empNo} ไม่มีสิทธิ์ใน ${selection.unit} Team ${selection.teamCode}`,
-      );
-    }
+      console.warn("[assignment] technician role lookup fallback", {
+        empNo: selection.empNo,
+        unit: selection.unit,
+        teamCode: selection.teamCode,
+        roleCode: selection.roleCode,
+      });
 
+      return {
+        unit: selection.unit,
+        teamCode: selection.teamCode,
+        empNo: selection.empNo,
+        empName: selection.empName || selection.empNo,
+        dept: selection.dept || selection.roleCode,
+        costCenter: selection.costCenter || "",
+        email: selection.email || "",
+      };
+    }
     return {
       unit: selection.unit,
       teamCode: selection.teamCode,
@@ -1035,14 +1165,30 @@ async function resolveTechnicianSelections(
   });
 }
 
+function isTechnicianRoleMatch(
+  actualRole: string,
+  expectedRole: string,
+  expectedTeamCode: string,
+) {
+  const normalizedActualRole = normalizeRole(actualRole);
+
+  return (
+    normalizedActualRole === expectedRole ||
+    normalizedActualRole === "TECHNICIAN" ||
+    normalizedActualRole === "ADMIN" ||
+    normalizedActualRole === "C_ADMIN" ||
+    normalizedActualRole === `C_${normalizeTeamCode(expectedTeamCode)}`
+  );
+}
+
 function getTechnicianRoleCode(unit: AssignmentUnitCode, teamCode: string) {
-  const normalizedTeamCode = teamCode.trim().toUpperCase();
+  const normalizedTeamCode = normalizeTeamCode(teamCode);
 
   if (!(["M", "UT", "ENG"] as const).includes(unit)) {
     throw new Error("หน่วยงานที่เลือกไม่ถูกต้อง");
   }
 
-  if (!/^(NE1|HK1|NK1|NK2)$/.test(normalizedTeamCode)) {
+  if (!isKnownTeamCode(normalizedTeamCode)) {
     throw new Error("Team ที่เลือกไม่ถูกต้อง");
   }
 
@@ -1050,6 +1196,36 @@ function getTechnicianRoleCode(unit: AssignmentUnitCode, teamCode: string) {
   return `${roleFamily}_${normalizedTeamCode}`;
 }
 
+function getUserIdentityValues(user: SessionUser) {
+  return Array.from(
+    new Set(
+      [user.id, user.username, user.email]
+        .flatMap((value) => {
+          const trimmed = value?.trim();
+          if (!trimmed) return [];
+          const normalizedEmployeeNo = trimmed.replace(/-/g, "");
+          return [trimmed, trimmed.toUpperCase(), normalizedEmployeeNo];
+        })
+        .filter(Boolean),
+    ),
+  );
+}
+
 function normalizeIdentity(value: string | null | undefined) {
-  return value?.trim().toUpperCase() ?? "";
+  return value?.trim().toUpperCase().replace(/-/g, "") ?? "";
+}
+
+function getIdentityLookupValues(value: string | null | undefined) {
+  const trimmed = value?.trim();
+  if (!trimmed) return [];
+
+  return Array.from(
+    new Set([
+      trimmed,
+      trimmed.toUpperCase(),
+      trimmed.toLowerCase(),
+      trimmed.replace(/-/g, ""),
+      trimmed.toUpperCase().replace(/-/g, ""),
+    ]),
+  );
 }

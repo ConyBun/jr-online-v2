@@ -36,6 +36,24 @@ export function getMissingJrFields(formData: FormData) {
     });
   }
 
+  const accountingCostType = getJrFormValue(formData, "accountingCostType").toUpperCase();
+  const budgetNo = getJrFormValue(formData, "budgetNo");
+  const attachmentCount = Number(getJrFormValue(formData, "attachmentCount") || "0");
+
+  if (accountingCostType === "CAPEX" && !budgetNo) {
+    missingFields.push({
+      name: "budgetNo",
+      label: "CAPEX ต้องกรอกเลขที่งบประมาณ",
+    });
+  }
+
+  if (accountingCostType === "CAPEX" && attachmentCount <= 0) {
+    missingFields.push({
+      name: "attachmentCount",
+      label: "CAPEX ที่ระบุเลขที่งบประมาณต้องแนบไฟล์",
+    });
+  }
+
   return missingFields;
 }
 

@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db";
+import { mapPlantCodeToConfiguredTeamCode } from "@/lib/plant-codes";
 import type { SessionUser } from "@/lib/session";
 
 type CmmsJrbSourceRow = {
@@ -147,10 +148,11 @@ export async function syncAcceptedJrToCmmsHist({
       AND t.jr_team_status = ${"ACTIVE"}
   `;
 
-  const memberText = uniqueValues(memberRows.map((row) => row.emp_no || row.cmms_user_id))
+  const memberCodes = uniqueValues(memberRows.map((row) => row.emp_no || row.cmms_user_id))
     .map((value) => value.toUpperCase())
-    .slice(0, 20)
-    .join(",");
+    .slice(0, 20);
+
+  const memberText = memberCodes.join(",");
 
   const detail = source.jr_req_detail || "";
 
@@ -279,6 +281,13 @@ export async function syncAcceptedJrToCmmsHist({
           SYSDATETIME()
         );
     `;
+
+    await replaceJrpEngineeringDetails({
+      jrpId,
+      plant,
+      memberCodes,
+      actor,
+    });
 
     return {
       status: "synced" as const,
@@ -423,6 +432,13 @@ export async function syncAcceptedJrToCmmsHist({
       );
   `;
 
+  await replaceJrbEngineeringDetails({
+    jrbId,
+    plant,
+    memberCodes,
+    actor,
+  });
+
   return {
     status: "synced" as const,
     target: "jrb_hist" as const,
@@ -476,6 +492,90 @@ async function getNextJrpId(plant: string) {
   const nextNumber = (rows[0]?.nbr || 0) + 1;
 
   return `${prefix}-${String(nextNumber).padStart(5, "0")}`;
+}
+
+async function replaceJrbEngineeringDetails({
+  jrbId,
+  plant,
+  memberCodes,
+  actor,
+}: {
+  jrbId: string;
+  plant: string;
+  memberCodes: string[];
+  actor: string | null;
+}) {
+  await prisma.$executeRaw`
+    DELETE FROM [dev_cmms2025].[dbo].[jrb_eng_det]
+    WHERE jrb_eng_jrb_id = ${jrbId}
+  `;
+
+  for (const [index, memberCode] of memberCodes.entries()) {
+    await prisma.$executeRaw`
+      INSERT INTO [dev_cmms2025].[dbo].[jrb_eng_det] (
+        jrb_eng_id,
+        jrb_eng_jrb_id,
+        jrb_eng_plant,
+        jrb_eng_emp_code,
+        jrb_eng_create_by,
+        jrb_eng_create_date,
+        jrb_eng_update_by,
+        jrb_eng_update_date
+      )
+      VALUES (
+        ${truncate(`${jrbId}-${String(index + 1).padStart(4, "0")}`, 30)},
+        ${truncate(jrbId, 20)},
+        ${truncate(plant, 8)},
+        ${truncate(memberCode, 30)},
+        ${actor},
+        SYSDATETIME(),
+        ${actor},
+        SYSDATETIME()
+      )
+    `;
+  }
+}
+
+async function replaceJrpEngineeringDetails({
+  jrpId,
+  plant,
+  memberCodes,
+  actor,
+}: {
+  jrpId: string;
+  plant: string;
+  memberCodes: string[];
+  actor: string | null;
+}) {
+  await prisma.$executeRaw`
+    DELETE FROM [dev_cmms2025].[dbo].[jrp_eng_det]
+    WHERE jrp_eng_jrp_id = ${jrpId}
+  `;
+
+  for (const [index, memberCode] of memberCodes.entries()) {
+    await prisma.$executeRaw`
+      INSERT INTO [dev_cmms2025].[dbo].[jrp_eng_det] (
+        jrp_eng_id,
+        jrp_eng_jrp_id,
+        jrp_eng_plant,
+        jrp_eng_emp_code,
+        jrp_eng_create_by,
+        jrp_eng_create_date,
+        jrp_eng_update_by,
+        jrp_eng_update_date
+      )
+      VALUES (
+        ${truncate(`${jrpId}-${String(index + 1).padStart(4, "0")}`, 30)},
+        ${truncate(jrpId, 20)},
+        ${truncate(plant, 8)},
+        ${truncate(memberCode, 30)},
+        ${actor},
+        SYSDATETIME(),
+        ${actor},
+        SYSDATETIME()
+      )
+    `;
+  }
 }
 
 function uniqueValues(values: Array<string | null>) {
@@ -540,25 +640,20 @@ function mapProjectJobType(value: string | null) {
 
   const upperWorkType = workType.toUpperCase();
 
-  if (
-    upperWorkType === "CAPEX" ||
-    upperWorkType === "IMPRV" ||
-    upperWorkType === "OTHER" ||
-    upperWorkType === "RECON"
-  ) {
-    return upperWorkType;
-  }
-
-  if (workType.includes("งานงบประมาณ") || workType.includes("งานโครงการ")) {
+  if (upperWorkType === "CAPEX" || workType.includes("งานงบประมาณ")) {
     return "CAPEX";
   }
 
-  if (workType.includes("งานปรับปรุง") || workType.includes("งานความปลอดภัย")) {
-    return "IMPRV";
+  if (upperWorkType === "REP" || workType.includes("งานแจ้งซ่อม")) {
+    return "Rep";
   }
 
-  if (workType.includes("งานแจ้งซ่อม") || workType.includes("งานเร่งด่วน")) {
-    return "RECON";
+  if (upperWorkType === "REPEM" || workType.includes("งานเร่งด่วน")) {
+    return "RepEm";
+  }
+
+  if (upperWorkType === "SAFETY" || workType.includes("งานความปลอดภัย")) {
+    return "Safety";
   }
 
   if (workType.includes("งานอื่น") || workType.includes("อื่น")) {
@@ -581,15 +676,8 @@ function truncate(value: string | null | undefined, maxLength: number) {
   return text ? text.slice(0, maxLength) : null;
 }
 
-const CMMS_PLANT_MAP: Record<string, string> = {
-  NKIE: "NE1",
-  NK1: "NK1",
-  NK2: "NK2",
-  HK: "HK1",
-};
-
 function mapCmmsPlantCode(value: string | null | undefined) {
   const plant = value?.trim().toUpperCase() || "";
 
-  return CMMS_PLANT_MAP[plant] || plant || "DEF";
+  return mapPlantCodeToConfiguredTeamCode(plant) || plant || "DEF";
 }

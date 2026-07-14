@@ -92,7 +92,7 @@ export default function WorkTypeApprovalRule({
   const searchAbortController = useRef<AbortController | null>(null);
   const managerResolveRequestId = useRef(0);
   const isBreakdown = selectedWorkType.includes("Breakdown");
-  const isUrgent = selectedWorkType === workTypes[1];
+  const isUrgent = selectedWorkType.includes("เร่งด่วน");
 
   const approverText = useMemo(
     () => approvers.map((approver) => approver.value.trim()).filter(Boolean).join(", "),
@@ -310,7 +310,7 @@ export default function WorkTypeApprovalRule({
               label={type}
               checked={selectedWorkType === type}
               onChange={() => selectWorkType(type)}
-              featured={index === 4}
+              featured={index === 0}
             />
           ))}
         </div>

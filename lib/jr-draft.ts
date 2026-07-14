@@ -347,6 +347,7 @@ export function getJrDraftData(formData: FormData): JrDraftData {
     attachmentNames: getString(formData, "attachmentNames"),
     attachmentCount: getString(formData, "attachmentCount"),
     attachmentMeta: getString(formData, "attachmentMeta"),
+    attachmentExistingTouched: getString(formData, "attachmentExistingTouched"),
   };
 }
 
@@ -500,6 +501,7 @@ export function emptyJrDraftData(): JrDraftData {
     attachmentNames: "",
     attachmentCount: "",
     attachmentMeta: "",
+    attachmentExistingTouched: "0",
   };
 }
 

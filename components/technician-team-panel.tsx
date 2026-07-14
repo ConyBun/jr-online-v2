@@ -5,7 +5,6 @@ import type { ReactNode } from "react";
 import { Plus, Search, Trash2, Users, X } from "lucide-react";
 import LookupPagination from "@/components/lookup-pagination";
 import SubmitConfirmButton from "@/components/submit-confirm-button";
-import { withAppBasePath } from "@/lib/app-paths";
 
 type Employee = {
   rowKey?: string;
@@ -118,7 +117,7 @@ export default function TechnicianTeamPanel({
         pageSize: "10",
         fast: "1",
       });
-      const response = await fetch(`${withAppBasePath("/api/technicians/search")}?${params.toString()}`, {
+      const response = await fetch(`api/technicians/search?${params.toString()}`, {
         signal: abortController.signal,
       });
 
@@ -251,7 +250,7 @@ export default function TechnicianTeamPanel({
       {!readOnly ? (
         <div className="mt-3 flex flex-wrap justify-end gap-3">
           <form
-            action={acceptOnSubmit ? withAppBasePath("/api/jr-assignments/accept") : withAppBasePath("/api/jr-assignments/team")}
+            action={acceptOnSubmit ? "api/jr-assignments/accept" : "api/jr-assignments/team"}
             method="post"
           >
             <input type="hidden" name="assignmentId" value={assignmentId} />

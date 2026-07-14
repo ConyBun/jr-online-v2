@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { addJrAssignmentTeamMembers } from "@/lib/jr-assignment";
 import { verifySessionToken } from "@/lib/session";
 import { syncJrWhoCanReadForAssignmentId } from "@/lib/jr-who-can-read";
-import { withAppBasePath } from "@/lib/app-paths";
+import { withRequestBasePath } from "@/lib/request-base-url";
 
 export const runtime = "nodejs";
 
@@ -20,7 +20,7 @@ export async function POST(request: Request) {
   const token = cookieStore.get("session")?.value;
 
   if (!token) {
-    redirect(withAppBasePath("/login"));
+    redirect(withRequestBasePath(request, "/login"));
   }
 
   const user = await verifySessionToken(token);
@@ -29,7 +29,7 @@ export async function POST(request: Request) {
   const teamMembersText = getString(formData, "teamMembers");
 
   if (!assignmentId) {
-    redirect(withAppBasePath("/technician-jr"));
+    redirect(withRequestBasePath(request, "/technician-jr"));
   }
 
   let members: TeamMemberInput[] = [];
@@ -61,10 +61,10 @@ export async function POST(request: Request) {
     ]);
   } catch (error) {
     const message = error instanceof Error ? error.message : "Add team failed";
-    redirect(withAppBasePath(`/technician-jr?error=${encodeURIComponent(message)}`));
+    redirect(withRequestBasePath(request, `/technician-jr?error=${encodeURIComponent(message)}`));
   }
 
-  redirect(withAppBasePath("/technician-jr?teamSaved=1"));
+  redirect(withRequestBasePath(request, "/technician-jr?teamSaved=1"));
 }
 
 function getString(formData: FormData, name: string) {

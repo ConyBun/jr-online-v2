@@ -5,7 +5,7 @@ import { acceptJrAssignment, addJrAssignmentTeamMembers } from "@/lib/jr-assignm
 import { sendJrAssignmentAcceptedEmailFromAssignment } from "@/lib/jr-email";
 import { verifySessionToken } from "@/lib/session";
 import { syncJrWhoCanReadForAssignmentId } from "@/lib/jr-who-can-read";
-import { withAppBasePath } from "@/lib/app-paths";
+import { getRequestBaseUrl, withRequestBasePath } from "@/lib/request-base-url";
 
 export const runtime = "nodejs";
 
@@ -22,7 +22,7 @@ export async function POST(request: Request) {
   const token = cookieStore.get("session")?.value;
 
   if (!token) {
-    redirect(withAppBasePath("/login"));
+    redirect(withRequestBasePath(request, "/login"));
   }
 
   const user = await verifySessionToken(token);
@@ -31,13 +31,19 @@ export async function POST(request: Request) {
   const teamMembersText = getString(formData, "teamMembers");
 
   if (!assignmentId) {
-    redirect(withAppBasePath("/technician-jr"));
+    redirect(withRequestBasePath(request, "/technician-jr"));
   }
+
+  const members = parseTeamMembers(teamMembersText);
 
   try {
     await acceptJrAssignment(assignmentId, user);
-    const members = parseTeamMembers(teamMembersText);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Accept failed";
+    redirect(withRequestBasePath(request, `/technician-jr?error=${encodeURIComponent(message)}`));
+  }
 
+  try {
     if (members.length > 0) {
       await addJrAssignmentTeamMembers({
         assignmentId,
@@ -51,7 +57,11 @@ export async function POST(request: Request) {
         })),
       });
     }
+  } catch (teamError) {
+    console.error("[assignment] team member sync after accept failed", teamError);
+  }
 
+  try {
     await syncJrWhoCanReadForAssignmentId(assignmentId, [
       user.id,
       user.username,
@@ -59,27 +69,26 @@ export async function POST(request: Request) {
       user.email,
       ...members.flatMap((member) => [member.id, member.name, member.email]),
     ]);
-
-    await syncAcceptedJrToCmmsHist({
-      assignmentId,
-      user,
-    }).catch((cmmsError) => {
-      console.error("[cmms] hist sync failed", cmmsError);
-    });
-
-    await sendJrAssignmentAcceptedEmailFromAssignment({
-      assignmentId,
-      acceptedBy: user,
-      requestOrigin: new URL(request.url).origin,
-    }).catch((mailError) => {
-      console.error("[mail] assignment accepted notification failed", mailError);
-    });
-  } catch (error) {
-    const message = error instanceof Error ? error.message : "Accept failed";
-    redirect(withAppBasePath(`/technician-jr?error=${encodeURIComponent(message)}`));
+  } catch (syncError) {
+    console.error("[assignment] whoCanRead sync after accept failed", syncError);
   }
 
-  redirect(withAppBasePath("/technician-jr?accepted=1"));
+  await syncAcceptedJrToCmmsHist({
+    assignmentId,
+    user,
+  }).catch((cmmsError) => {
+    console.error("[cmms] hist sync failed", cmmsError);
+  });
+
+  await sendJrAssignmentAcceptedEmailFromAssignment({
+    assignmentId,
+    acceptedBy: user,
+    requestOrigin: getRequestBaseUrl(request),
+  }).catch((mailError) => {
+    console.error("[mail] assignment accepted notification failed", mailError);
+  });
+
+  redirect(withRequestBasePath(request, "/technician-jr?accepted=1"));
 }
 
 function getString(formData: FormData, name: string) {

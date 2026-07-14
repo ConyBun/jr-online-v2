@@ -194,7 +194,7 @@ export default async function ApprovalJrPage({ searchParams }: ApprovalJrPagePro
                   <div className="font-semibold text-slate-600">{approval.jr_req_date}</div>
                   <div className="min-w-0">
                     <div className="truncate font-bold text-[#111827]">
-                      {approval.jr_req_emp_no || "-"} {approval.jr_req_emp_name || ""}
+                      {formatPersonDisplay(approval.jr_req_emp_name, approval.jr_req_emp_no)}
                     </div>
                     <div className="truncate text-xs text-slate-500">
                       {approval.jr_req_dept || "-"} / {approval.jr_req_mc_code || "-"}
@@ -265,7 +265,7 @@ export default async function ApprovalJrPage({ searchParams }: ApprovalJrPagePro
                   </div>
                   <div className="min-w-0">
                     <div className="truncate font-bold text-[#111827]">
-                      {approval.jr_req_emp_no || "-"} {approval.jr_req_emp_name || ""}
+                      {formatPersonDisplay(approval.jr_req_emp_name, approval.jr_req_emp_no)}
                     </div>
                     <div className="truncate text-xs text-slate-500">
                       {approval.jr_appr_remark || approval.jr_req_dept || "-"}
@@ -766,6 +766,16 @@ async function getApprovalDebugInfo(
     pendingRows: pendingSampleRows.map((row) => row.jr_req_no || "-"),
     doneRows: doneSampleRows.map((row) => row.jr_req_no || "-"),
   };
+}
+
+function formatPersonDisplay(
+  name: string | null | undefined,
+  fallback: string | null | undefined = "",
+) {
+  const cleanName = name?.trim();
+  if (cleanName) return cleanName;
+
+  return fallback?.trim() || "-";
 }
 
 function getVisiblePages(page: number, totalPages: number) {

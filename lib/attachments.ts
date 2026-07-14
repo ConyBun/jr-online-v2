@@ -3,8 +3,8 @@ import { mkdir, readFile, rename, stat, unlink, writeFile } from "fs/promises";
 import path from "path";
 import { getUploadRoot, isPathInside, toStoredUploadPath } from "@/lib/upload-paths";
 
-export const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024;
-export const MAX_TOTAL_SIZE_BYTES = 50 * 1024 * 1024;
+export const MAX_FILE_SIZE_BYTES = 100 * 1024 * 1024;
+export const MAX_TOTAL_SIZE_BYTES = 300 * 1024 * 1024;
 export const MAX_ATTACHMENT_COUNT = 50;
 
 const TEMP_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -241,7 +241,135 @@ function detectAllowedFileType(fileName: string, reportedMimeType: string, bytes
     return "image/png";
   }
 
+  if (extension === "docx") {
+    if (!allowsReportedMimeType("application/vnd.openxmlformats-officedocument.wordprocessingml.document")) {
+      throw new Error("FILE_TYPE_MISMATCH");
+    }
+
+    assertZipSignature(bytes);
+    return "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+  }
+
+  if (extension === "xlsx") {
+    if (!allowsReportedMimeType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")) {
+      throw new Error("FILE_TYPE_MISMATCH");
+    }
+
+    assertZipSignature(bytes);
+    return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+  }
+
+  if (extension === "pptx") {
+    if (!allowsReportedMimeType("application/vnd.openxmlformats-officedocument.presentationml.presentation")) {
+      throw new Error("FILE_TYPE_MISMATCH");
+    }
+
+    assertZipSignature(bytes);
+    return "application/vnd.openxmlformats-officedocument.presentationml.presentation";
+  }
+
+  if (extension === "doc") {
+    if (!allowsReportedMimeType("application/msword", "application/vnd.ms-word")) {
+      throw new Error("FILE_TYPE_MISMATCH");
+    }
+
+    assertCompoundDocumentSignature(bytes);
+    return "application/msword";
+  }
+
+  if (extension === "xls") {
+    if (!allowsReportedMimeType("application/vnd.ms-excel", "application/msexcel")) {
+      throw new Error("FILE_TYPE_MISMATCH");
+    }
+
+    assertCompoundDocumentSignature(bytes);
+    return "application/vnd.ms-excel";
+  }
+
+  if (extension === "ppt") {
+    if (!allowsReportedMimeType("application/vnd.ms-powerpoint", "application/mspowerpoint")) {
+      throw new Error("FILE_TYPE_MISMATCH");
+    }
+
+    assertCompoundDocumentSignature(bytes);
+    return "application/vnd.ms-powerpoint";
+  }
+
+  if (extension === "mp4" || extension === "m4v") {
+    if (!allowsReportedMimeType("video/mp4", "video/x-m4v")) {
+      throw new Error("FILE_TYPE_MISMATCH");
+    }
+
+    assertIsoBaseMediaSignature(bytes);
+    return "video/mp4";
+  }
+
+  if (extension === "mov") {
+    if (!allowsReportedMimeType("video/quicktime")) {
+      throw new Error("FILE_TYPE_MISMATCH");
+    }
+
+    assertIsoBaseMediaSignature(bytes);
+    return "video/quicktime";
+  }
+
+  if (extension === "webm") {
+    if (!allowsReportedMimeType("video/webm")) {
+      throw new Error("FILE_TYPE_MISMATCH");
+    }
+
+    assertWebmSignature(bytes);
+    return "video/webm";
+  }
+
+  if (extension === "avi") {
+    if (!allowsReportedMimeType("video/x-msvideo", "video/avi", "video/msvideo")) {
+      throw new Error("FILE_TYPE_MISMATCH");
+    }
+
+    assertAviSignature(bytes);
+    return "video/x-msvideo";
+  }
+
   throw new Error("FILE_TYPE_NOT_ALLOWED");
+}
+
+function assertZipSignature(bytes: Buffer) {
+  if (bytes.length < 4 || bytes[0] !== 0x50 || bytes[1] !== 0x4b) {
+    throw new Error("INVALID_FILE_SIGNATURE");
+  }
+}
+
+function assertCompoundDocumentSignature(bytes: Buffer) {
+  const signature = Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]);
+
+  if (bytes.length < signature.length || !bytes.subarray(0, signature.length).equals(signature)) {
+    throw new Error("INVALID_FILE_SIGNATURE");
+  }
+}
+
+function assertIsoBaseMediaSignature(bytes: Buffer) {
+  if (bytes.length < 12 || bytes.subarray(4, 8).toString("ascii") !== "ftyp") {
+    throw new Error("INVALID_FILE_SIGNATURE");
+  }
+}
+
+function assertWebmSignature(bytes: Buffer) {
+  const signature = Buffer.from([0x1a, 0x45, 0xdf, 0xa3]);
+
+  if (bytes.length < signature.length || !bytes.subarray(0, signature.length).equals(signature)) {
+    throw new Error("INVALID_FILE_SIGNATURE");
+  }
+}
+
+function assertAviSignature(bytes: Buffer) {
+  if (
+    bytes.length < 12 ||
+    bytes.subarray(0, 4).toString("ascii") !== "RIFF" ||
+    bytes.subarray(8, 12).toString("ascii") !== "AVI "
+  ) {
+    throw new Error("INVALID_FILE_SIGNATURE");
+  }
 }
 
 function validateTempAttachmentMeta(value: unknown, expectedTempId: string) {
