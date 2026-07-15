@@ -84,6 +84,15 @@ type DrilldownRow = {
   assigned_to: string | null;
 };
 
+type MonthlyTrendRow = {
+  monthKey: string;
+  total: unknown;
+  waitApprove: unknown;
+  waitAssign: unknown;
+  waitAccept: unknown;
+  closed: unknown;
+};
+
 const openStatuses = new Set([
   "WAIT_APPROVE",
   "WAIT_ASSIGN",
@@ -111,8 +120,10 @@ export default async function AdminDashboardPage({
   if (!access.isAdmin) redirect("/main");
 
   const params = (await searchParams) ?? {};
+  const viewMode = getValue(params.view) === "year" ? "year" : "month";
   const month = normalizeMonth(getValue(params.month));
-  const monthRange = getMonthRange(month);
+  const year = normalizeYear(getValue(params.year) || month.slice(0, 4));
+  const dateRange = viewMode === "year" ? getYearRange(year) : getMonthRange(month);
   const today = getBangkokDateKey();
   const [
     statusRows,
@@ -121,13 +132,15 @@ export default async function AdminDashboardPage({
     workloadRows,
     recentRows,
     drilldownRows,
+    monthlyTrendRows,
   ] = await Promise.all([
-    getStatusCounts(monthRange),
+    getStatusCounts(dateRange),
     getOverdueRows(today),
     getApprovalBottlenecks(),
-    getAssignmentWorkload(monthRange),
-    getRecentRows(monthRange),
-    getDrilldownRows(monthRange),
+    getAssignmentWorkload(dateRange),
+    getRecentRows(dateRange),
+    getDrilldownRows(dateRange),
+    viewMode === "year" ? getMonthlyTrendRows(year) : Promise.resolve([]),
   ]);
   const statusCounts = statusRows.map((row) => ({
     ...row,
@@ -174,12 +187,11 @@ export default async function AdminDashboardPage({
           </div>
 
           <div className="flex w-full flex-col gap-3 lg:w-auto lg:flex-row lg:items-center">
-            <div className="rounded-lg bg-white/5 p-2">
-              <RouteMonthPicker
-                basePath="/admin/dashboard"
-                month={month}
-              />
-            </div>
+            <DashboardPeriodControls
+              viewMode={viewMode}
+              month={month}
+              year={year}
+            />
             <UserIdentityBlock
               name={user.name as string}
               username={user.username as string}
@@ -234,6 +246,12 @@ export default async function AdminDashboardPage({
             drilldownItems={drilldownItems}
           />
         </div>
+
+        {viewMode === "year" ? (
+          <div className="mb-6">
+            <YearTrendPanel rows={monthlyTrendRows} year={year} />
+          </div>
+        ) : null}
 
         <section className="mb-6 grid gap-6 xl:grid-cols-[minmax(0,1.15fr)_minmax(360px,0.85fr)]">
           <Panel
@@ -417,6 +435,171 @@ function Panel({
       </div>
       {children}
     </section>
+  );
+}
+
+function DashboardPeriodControls({
+  viewMode,
+  month,
+  year,
+}: {
+  viewMode: "month" | "year";
+  month: string;
+  year: string;
+}) {
+  const previousYear = String(Number(year) - 1);
+  const nextYear = String(Number(year) + 1);
+
+  return (
+    <div className="flex flex-col gap-2 rounded-lg bg-white/5 p-2">
+      <div className="grid grid-cols-2 rounded-md bg-black/20 p-1">
+        <Link
+          href={`/admin/dashboard?month=${month}`}
+          className={[
+            "flex h-8 items-center justify-center rounded px-3 text-xs font-bold",
+            viewMode === "month"
+              ? "bg-white text-[#111827]"
+              : "text-slate-300 hover:bg-white/10 hover:text-white",
+          ].join(" ")}
+        >
+          Month
+        </Link>
+        <Link
+          href={`/admin/dashboard?view=year&year=${year}`}
+          className={[
+            "flex h-8 items-center justify-center rounded px-3 text-xs font-bold",
+            viewMode === "year"
+              ? "bg-white text-[#111827]"
+              : "text-slate-300 hover:bg-white/10 hover:text-white",
+          ].join(" ")}
+        >
+          Year
+        </Link>
+      </div>
+
+      {viewMode === "year" ? (
+        <div className="flex items-center gap-2">
+          <Link
+            href={`/admin/dashboard?view=year&year=${previousYear}`}
+            className="flex h-9 min-w-9 items-center justify-center rounded-md bg-white text-sm font-bold text-[#111827] hover:bg-slate-100"
+          >
+            {"<"}
+          </Link>
+          <div className="flex h-9 min-w-28 items-center justify-center rounded-md border border-white/10 bg-[#111827] px-4 text-sm font-bold text-white">
+            {year}
+          </div>
+          <Link
+            href={`/admin/dashboard?view=year&year=${nextYear}`}
+            className="flex h-9 min-w-9 items-center justify-center rounded-md bg-white text-sm font-bold text-[#111827] hover:bg-slate-100"
+          >
+            {">"}
+          </Link>
+        </div>
+      ) : (
+        <RouteMonthPicker
+          basePath="/admin/dashboard"
+          month={month}
+        />
+      )}
+    </div>
+  );
+}
+
+function YearTrendPanel({ rows, year }: { rows: MonthlyTrendRow[]; year: string }) {
+  const trendRows = buildYearTrendRows(rows, year);
+  const maxTotal = Math.max(1, ...trendRows.map((row) => row.total));
+
+  return (
+    <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+      <div className="mb-5 flex flex-col gap-2 border-b border-slate-100 pb-4 lg:flex-row lg:items-end lg:justify-between">
+        <div>
+          <h2 className="text-lg font-bold text-[#111827]">Year Trend</h2>
+          <p className="mt-0.5 text-sm text-slate-500">
+            จำนวน JR รายเดือนในปี {year} แยกสีตามสถานะที่ต้องติดตาม
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2 text-[11px] font-bold">
+          <span className="rounded-full bg-amber-100 px-2.5 py-1 text-amber-800">Approve</span>
+          <span className="rounded-full bg-blue-100 px-2.5 py-1 text-blue-800">Assign</span>
+          <span className="rounded-full bg-red-100 px-2.5 py-1 text-red-800">Accept</span>
+          <span className="rounded-full bg-green-100 px-2.5 py-1 text-green-800">Closed</span>
+        </div>
+      </div>
+
+      <div className="grid min-h-72 grid-cols-[44px_minmax(0,1fr)] gap-3 overflow-hidden rounded-xl border border-slate-200 bg-slate-50 px-4 pb-4 pt-8">
+        <YearChartScale maxTotal={maxTotal} />
+        <div className="relative min-w-0">
+          <YearChartGrid />
+          <div className="relative flex items-end gap-3 overflow-x-auto pb-1">
+            {trendRows.map((row) => (
+              <div key={row.monthKey} className="flex min-w-[82px] flex-[0_0_88px] flex-col items-center justify-end gap-2 lg:flex-1">
+                <div className="rounded-full bg-white px-2 py-0.5 text-xs font-bold tabular-nums text-[#111827] shadow-sm ring-1 ring-slate-200">
+                  {row.total}
+                </div>
+                <div className="flex h-48 w-full items-end rounded-md bg-white px-2 py-2 shadow-sm">
+                  <div
+                    className="flex w-full flex-col justify-end overflow-hidden rounded-t-md bg-slate-200"
+                    style={{ height: Math.max(10, Math.round((row.total / maxTotal) * 150)) }}
+                  >
+                    <StackSegment value={row.closed} total={row.total} className="bg-green-600" />
+                    <StackSegment value={row.waitAccept} total={row.total} className="bg-red-500" />
+                    <StackSegment value={row.waitAssign} total={row.total} className="bg-blue-600" />
+                    <StackSegment value={row.waitApprove} total={row.total} className="bg-amber-500" />
+                  </div>
+                </div>
+                <div className="text-center">
+                  <div className="text-xs font-bold text-[#111827]">{row.monthLabel}</div>
+                  <div className="text-[11px] font-semibold text-slate-500">
+                    ปิด {row.closed}
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function YearChartScale({ maxTotal }: { maxTotal: number }) {
+  const middleTotal = Math.round(maxTotal / 2);
+
+  return (
+    <div className="flex h-64 flex-col justify-between border-r border-slate-200 pr-2 pb-14 pt-3 text-right text-[11px] font-bold tabular-nums text-slate-500">
+      <span>{maxTotal}</span>
+      <span>{middleTotal}</span>
+      <span>0</span>
+    </div>
+  );
+}
+
+function YearChartGrid() {
+  return (
+    <div className="pointer-events-none absolute inset-x-0 bottom-16 top-5 flex flex-col justify-between">
+      <span className="border-t border-dashed border-slate-200" />
+      <span className="border-t border-dashed border-slate-200" />
+      <span className="border-t border-slate-200" />
+    </div>
+  );
+}
+
+function StackSegment({
+  value,
+  total,
+  className,
+}: {
+  value: number;
+  total: number;
+  className: string;
+}) {
+  if (value <= 0 || total <= 0) return null;
+
+  return (
+    <div
+      className={className}
+      style={{ height: `${Math.max(8, (value / total) * 100)}%` }}
+    />
   );
 }
 
@@ -732,6 +915,24 @@ async function getDrilldownRows(range: { startDate: string; endDate: string }) {
   `;
 }
 
+async function getMonthlyTrendRows(year: string) {
+  return await prisma.$queryRaw<MonthlyTrendRow[]>`
+    SELECT
+      CONVERT(varchar(7), r.jr_req_cr_dt, 120) AS monthKey,
+      COUNT(1) AS total,
+      SUM(CASE WHEN r.jr_req_status = ${"WAIT_APPROVE"} THEN 1 ELSE 0 END) AS waitApprove,
+      SUM(CASE WHEN r.jr_req_status IN (${"WAIT_ASSIGN"}, ${"APPROVED"}, ${"TEC_REJECT"}) THEN 1 ELSE 0 END) AS waitAssign,
+      SUM(CASE WHEN r.jr_req_status IN (${"WAIT_ACCEPT"}, ${"ASSIGNED"}) THEN 1 ELSE 0 END) AS waitAccept,
+      SUM(CASE WHEN r.jr_req_status = ${"CLOSED"} THEN 1 ELSE 0 END) AS closed
+    FROM dbo.jr_req r
+    WHERE r.jr_req_cr_dt >= ${`${year}-01-01`}
+      AND r.jr_req_cr_dt < ${`${Number(year) + 1}-01-01`}
+      AND r.jr_req_status <> ${"DRAFT"}
+    GROUP BY CONVERT(varchar(7), r.jr_req_cr_dt, 120)
+    ORDER BY monthKey ASC
+  `;
+}
+
 function getStatusTotal(rows: Array<{ status: string; total: number }>, statuses: string[]) {
   const allowed = new Set(statuses);
   return rows
@@ -815,6 +1016,39 @@ function getResponsibleLabel(row: DrilldownRow) {
   }
 }
 
+function buildYearTrendRows(rows: MonthlyTrendRow[], year: string) {
+  const byMonth = new Map(rows.map((row) => [row.monthKey, row]));
+  const monthLabels = [
+    "Jan",
+    "Feb",
+    "Mar",
+    "Apr",
+    "May",
+    "Jun",
+    "Jul",
+    "Aug",
+    "Sep",
+    "Oct",
+    "Nov",
+    "Dec",
+  ];
+
+  return monthLabels.map((monthLabel, index) => {
+    const monthKey = `${year}-${pad2(index + 1)}`;
+    const row = byMonth.get(monthKey);
+
+    return {
+      monthKey,
+      monthLabel,
+      total: toNumber(row?.total),
+      waitApprove: toNumber(row?.waitApprove),
+      waitAssign: toNumber(row?.waitAssign),
+      waitAccept: toNumber(row?.waitAccept),
+      closed: toNumber(row?.closed),
+    };
+  });
+}
+
 function normalizeMonth(value: string) {
   if (/^\d{4}-\d{2}$/.test(value)) {
     return value;
@@ -823,10 +1057,25 @@ function normalizeMonth(value: string) {
   return getBangkokMonthKey();
 }
 
+function normalizeYear(value: string) {
+  if (/^\d{4}$/.test(value)) {
+    return value;
+  }
+
+  return getBangkokMonthKey().slice(0, 4);
+}
+
 function getMonthRange(monthKey: string) {
   return {
     startDate: `${monthKey}-01`,
     endDate: `${shiftMonth(monthKey, 1)}-01`,
+  };
+}
+
+function getYearRange(year: string) {
+  return {
+    startDate: `${year}-01-01`,
+    endDate: `${Number(year) + 1}-01-01`,
   };
 }
 

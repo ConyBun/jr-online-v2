@@ -58,47 +58,53 @@ export default function DashboardStatusDrilldown({
       </div>
 
       {visibleItems.length > 0 ? (
-        <div className="grid gap-5 xl:grid-cols-[minmax(0,0.95fr)_minmax(360px,1.05fr)]">
+        <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,0.95fr)_minmax(360px,1.05fr)]">
           <div className="min-h-[260px] rounded-xl border border-slate-200 bg-slate-50 p-4">
-            <div className="flex h-64 items-end gap-3 overflow-x-auto pb-2">
-              {visibleItems.map((item) => {
-                const active = item.status === activeItem?.status;
-                const height = item.total > 0 ? Math.max(24, Math.round((item.total / maxTotal) * 190)) : 10;
+            <div className="grid grid-cols-[44px_minmax(0,1fr)] gap-3">
+              <ChartScale maxTotal={maxTotal} />
+              <div className="relative min-w-0">
+                <ChartGrid />
+                <div className="relative flex h-64 items-end gap-3 overflow-x-auto pb-2">
+                  {visibleItems.map((item) => {
+                    const active = item.status === activeItem?.status;
+                    const height = item.total > 0 ? Math.max(24, Math.round((item.total / maxTotal) * 150)) : 10;
 
-                return (
-                  <button
-                    key={item.status}
-                    type="button"
-                    onClick={() => setActiveStatus(item.status)}
-                    className="group flex min-w-[86px] flex-1 flex-col items-center justify-end gap-2 rounded-lg px-2 py-2 text-center transition hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7f1d1d]"
-                  >
-                    <div className="text-xs font-bold text-[#111827] tabular-nums">
-                      {item.total}
-                    </div>
-                    <div
-                      className={[
-                        "w-full rounded-t-md transition-all",
-                        item.total === 0 ? "opacity-35" : "",
-                        getBarClass(item.color, active),
-                      ].join(" ")}
-                      style={{ height }}
-                      aria-hidden="true"
-                    />
-                    <div className="w-full">
-                      <div className="truncate text-[11px] font-bold text-[#111827]">
-                        {item.status}
-                      </div>
-                      <div className="truncate text-[11px] font-semibold text-slate-500">
-                        {item.label}
-                      </div>
-                    </div>
-                  </button>
-                );
-              })}
+                    return (
+                      <button
+                        key={item.status}
+                        type="button"
+                        onClick={() => setActiveStatus(item.status)}
+                        className="group flex min-w-[88px] flex-[0_0_96px] flex-col items-center justify-end gap-2 rounded-lg px-2 py-2 text-center transition hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7f1d1d] sm:flex-1"
+                      >
+                        <div className="rounded-full bg-white px-2 py-0.5 text-xs font-bold text-[#111827] tabular-nums shadow-sm ring-1 ring-slate-200">
+                          {item.total}
+                        </div>
+                        <div
+                          className={[
+                            "w-full rounded-t-md transition-all",
+                            item.total === 0 ? "opacity-35" : "",
+                            getBarClass(item.color, active),
+                          ].join(" ")}
+                          style={{ height }}
+                          aria-hidden="true"
+                        />
+                        <div className="w-full">
+                          <div className="truncate text-[11px] font-bold text-[#111827]">
+                            {item.status}
+                          </div>
+                          <div className="truncate text-[11px] font-semibold text-slate-500">
+                            {item.label}
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
             </div>
           </div>
 
-          <div className="space-y-2">
+          <div className="max-h-[560px] space-y-2 overflow-y-auto pr-1">
             {activeRows.length > 0 ? (
               activeRows.map((item) => (
                 <Link
@@ -140,6 +146,28 @@ export default function DashboardStatusDrilldown({
         </div>
       )}
     </section>
+  );
+}
+
+function ChartScale({ maxTotal }: { maxTotal: number }) {
+  const middleTotal = Math.round(maxTotal / 2);
+
+  return (
+    <div className="flex h-64 flex-col justify-between border-r border-slate-200 pr-2 pb-10 pt-3 text-right text-[11px] font-bold tabular-nums text-slate-500">
+      <span>{maxTotal}</span>
+      <span>{middleTotal}</span>
+      <span>0</span>
+    </div>
+  );
+}
+
+function ChartGrid() {
+  return (
+    <div className="pointer-events-none absolute inset-x-0 bottom-12 top-5 flex flex-col justify-between">
+      <span className="border-t border-dashed border-slate-200" />
+      <span className="border-t border-dashed border-slate-200" />
+      <span className="border-t border-slate-200" />
+    </div>
   );
 }
 
