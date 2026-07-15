@@ -167,6 +167,7 @@ html[data-view-mode="mobile"] .view-mode-switcher-mobile {
   outline: 2px solid #dc2626;
   outline-offset: 3px;
   background-color: #fef2f2;
+  box-shadow: 0 0 0 1px rgba(220, 38, 38, 0.12);
 }
 
 @media (prefers-reduced-motion: reduce) {

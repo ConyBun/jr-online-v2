@@ -124,6 +124,23 @@ export default function JrSubmitReadiness() {
 
   const isReady = missingFields !== null && missingFields.length === 0;
 
+  const handleSectionClick = (section: FormSection) => {
+    const form = wrapperRef.current?.closest("form");
+    const sectionMissingFields = currentMissingFields.filter((field) =>
+      section.fields.includes(field.name),
+    );
+
+    if (form && sectionMissingFields.length > 0) {
+      showErrorsRef.current = true;
+      updateInvalidAnchors(form, currentMissingFields);
+      window.dispatchEvent(new CustomEvent(JR_FORM_VALIDATION_EVENT));
+      scrollToFirstMissingField(form, sectionMissingFields[0]?.name, section.id);
+      return;
+    }
+
+    scrollToSection(section.id);
+  };
+
   return (
     <section
       ref={wrapperRef}
@@ -164,7 +181,7 @@ export default function JrSubmitReadiness() {
               <button
                 key={section.id}
                 type="button"
-                onClick={() => scrollToSection(section.id)}
+                onClick={() => handleSectionClick(section)}
                 className="flex min-h-10 items-center gap-2 rounded-md bg-white/[0.07] px-2.5 text-left transition-colors hover:bg-white/[0.12] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-300 motion-reduce:transition-none"
               >
                 <span
@@ -204,4 +221,31 @@ export default function JrSubmitReadiness() {
 function scrollToSection(id: string) {
   const section = document.getElementById(id);
   section?.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+function scrollToFirstMissingField(
+  form: HTMLFormElement,
+  fieldName: string | undefined,
+  fallbackSectionId: string,
+) {
+  if (!fieldName) {
+    scrollToSection(fallbackSectionId);
+    return;
+  }
+
+  const anchors = Array.from(form.querySelectorAll<HTMLElement>("[data-jr-field]"));
+  const anchor = anchors.find((item) =>
+    (item.dataset.jrField ?? "").split(/\s+/).includes(fieldName),
+  );
+  const namedField = form.elements.namedItem(fieldName);
+  const focusTarget =
+    namedField instanceof HTMLElement && namedField.getAttribute("type") !== "hidden"
+      ? namedField
+      : anchor?.querySelector<HTMLElement>("input:not([type='hidden']), select, textarea, button");
+
+  (anchor ?? document.getElementById(fallbackSectionId))?.scrollIntoView({
+    behavior: "smooth",
+    block: "center",
+  });
+  focusTarget?.focus({ preventScroll: true });
 }
