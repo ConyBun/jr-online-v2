@@ -152,6 +152,7 @@ export default async function AdminDashboardPage({
   const waitApproveCount = getStatusTotal(statusCounts, ["WAIT_APPROVE"]);
   const waitAssignCount = getStatusTotal(statusCounts, ["WAIT_ASSIGN", "APPROVED", "TEC_REJECT"]);
   const waitAcceptCount = getStatusTotal(statusCounts, ["WAIT_ACCEPT", "ASSIGNED"]);
+  const statusChartItems = getStatusChartItems(statusCounts);
 
   return (
     <main className="flex min-h-screen bg-[#0f1115] text-[#111827]">
@@ -229,12 +230,7 @@ export default async function AdminDashboardPage({
 
         <div className="mb-6">
           <DashboardStatusDrilldown
-            items={statusCounts.map((row) => ({
-              status: row.status,
-              label: row.statusName,
-              total: row.total,
-              color: row.statusColor,
-            }))}
+            items={statusChartItems}
             drilldownItems={drilldownItems}
           />
         </div>
@@ -741,6 +737,37 @@ function getStatusTotal(rows: Array<{ status: string; total: number }>, statuses
   return rows
     .filter((row) => allowed.has(row.status))
     .reduce((sum, row) => sum + row.total, 0);
+}
+
+function getStatusChartItems(
+  rows: Array<{
+    status: string;
+    statusName: string;
+    statusColor: string | null;
+    total: number;
+  }>,
+) {
+  const byStatus = new Map(rows.map((row) => [row.status, row]));
+  const defaultStatuses = [
+    { status: "WAIT_APPROVE", label: "รออนุมัติ", color: "amber" },
+    { status: "WAIT_ASSIGN", label: "รอมอบหมาย", color: "blue" },
+    { status: "WAIT_ACCEPT", label: "รอช่างรับงาน", color: "amber" },
+    { status: "ACCEPTED", label: "รับงานแล้ว", color: "green" },
+    { status: "CLOSED", label: "ปิดงานแล้ว", color: "green" },
+    { status: "REVISE", label: "ส่งกลับแก้ไข", color: "amber" },
+    { status: "REJECTED", label: "ไม่อนุมัติ", color: "red" },
+  ];
+
+  return defaultStatuses.map((item) => {
+    const row = byStatus.get(item.status);
+
+    return {
+      status: item.status,
+      label: row?.statusName || item.label,
+      total: row?.total ?? 0,
+      color: row?.statusColor || item.color,
+    };
+  });
 }
 
 function getStatusClass(color: string | null) {

@@ -32,7 +32,7 @@ export default function DashboardStatusDrilldown({
   items,
   drilldownItems,
 }: DashboardStatusDrilldownProps) {
-  const visibleItems = useMemo(() => items.filter((item) => item.total > 0), [items]);
+  const visibleItems = useMemo(() => items, [items]);
   const defaultStatus = visibleItems[0]?.status ?? "";
   const [activeStatus, setActiveStatus] = useState(defaultStatus);
   const maxTotal = Math.max(1, ...visibleItems.map((item) => item.total));
@@ -63,7 +63,7 @@ export default function DashboardStatusDrilldown({
             <div className="flex h-64 items-end gap-3 overflow-x-auto pb-2">
               {visibleItems.map((item) => {
                 const active = item.status === activeItem?.status;
-                const height = Math.max(24, Math.round((item.total / maxTotal) * 190));
+                const height = item.total > 0 ? Math.max(24, Math.round((item.total / maxTotal) * 190)) : 10;
 
                 return (
                   <button
@@ -78,6 +78,7 @@ export default function DashboardStatusDrilldown({
                     <div
                       className={[
                         "w-full rounded-t-md transition-all",
+                        item.total === 0 ? "opacity-35" : "",
                         getBarClass(item.color, active),
                       ].join(" ")}
                       style={{ height }}
