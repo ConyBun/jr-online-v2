@@ -9,6 +9,7 @@ import {
   ClipboardList,
   FilePlus2,
   Home,
+  LayoutDashboard,
   LogOut,
   MessageCircleQuestion,
   ShieldCheck,
@@ -32,6 +33,7 @@ type ActiveMenu =
   | "approval"
   | "assigned"
   | "technician"
+  | "dashboard"
   | "admin"
   | "qa";
 
@@ -46,6 +48,7 @@ const menuItems = [
   { key: "approval", href: "/approval-jr", label: "รออนุมัติ", icon: <Stamp size={34} /> },
   { key: "assigned", href: "/assigned-jr", label: "มอบหมายงาน", icon: <Users size={34} /> },
   { key: "technician", href: "/technician-jr", label: "งานช่าง", icon: <Wrench size={34} /> },
+  { key: "dashboard", href: "/admin/dashboard", label: "Dashboard", icon: <LayoutDashboard size={34} /> },
   { key: "admin", href: "/admin/users", label: "Admin", icon: <ShieldCheck size={34} /> },
   { key: "qa", href: "/help", label: "คู่มือการใช้งาน", icon: <MessageCircleQuestion size={34} /> },
 ] satisfies Array<{
@@ -85,6 +88,7 @@ export default async function AppSidebar({ active }: AppSidebarProps) {
   const canViewAssigned = isAdmin || hasDispatcherRoleCode(roleCodes);
   const canViewTechnician = isAdmin || hasTechnicianRoleCode(roleCodes);
   const visibleMenuItems = menuItems.filter((item) => {
+    if (item.key === "dashboard") return isAdmin;
     if (item.key === "admin") return isAdmin;
     if (item.key === "approval") return canViewApproval;
     if (item.key === "assigned") return canViewAssigned;
