@@ -14,6 +14,9 @@ import {
   Users,
 } from "lucide-react";
 import AppSidebar from "@/components/app-sidebar";
+import DashboardStatusDrilldown, {
+  type DashboardDrilldownItem,
+} from "@/components/dashboard-status-drilldown";
 import RouteMonthPicker from "@/components/route-month-picker";
 import UserIdentityBlock from "@/components/user-identity-block";
 import { prisma } from "@/lib/db";
@@ -68,6 +71,19 @@ type RecentRow = {
   jr_req_upd_dt: string | null;
 };
 
+type DrilldownRow = {
+  jr_req_id: string;
+  jr_req_no: string;
+  jr_req_status: string;
+  jr_status_name: string;
+  jr_req_emp_name: string | null;
+  jr_req_work_type: string | null;
+  jr_req_mc_code: string | null;
+  jr_req_cr_dt: string | null;
+  current_approver: string | null;
+  assigned_to: string | null;
+};
+
 const openStatuses = new Set([
   "WAIT_APPROVE",
   "WAIT_ASSIGN",
@@ -104,16 +120,29 @@ export default async function AdminDashboardPage({
     approvalRows,
     workloadRows,
     recentRows,
+    drilldownRows,
   ] = await Promise.all([
     getStatusCounts(monthRange),
     getOverdueRows(today),
     getApprovalBottlenecks(),
     getAssignmentWorkload(monthRange),
     getRecentRows(monthRange),
+    getDrilldownRows(monthRange),
   ]);
   const statusCounts = statusRows.map((row) => ({
     ...row,
     total: toNumber(row.total),
+  }));
+  const drilldownItems: DashboardDrilldownItem[] = drilldownRows.map((row) => ({
+    id: row.jr_req_id,
+    jrNo: row.jr_req_no,
+    status: row.jr_req_status,
+    statusName: row.jr_status_name,
+    openedBy: row.jr_req_emp_name || "-",
+    responsible: getResponsibleLabel(row),
+    createdAt: row.jr_req_cr_dt || "-",
+    workType: row.jr_req_work_type || "-",
+    machineCode: row.jr_req_mc_code || "-",
   }));
   const totalJr = statusCounts.reduce((sum, row) => sum + row.total, 0);
   const openCount = statusCounts
@@ -197,6 +226,18 @@ export default async function AdminDashboardPage({
             tone="success"
           />
         </section>
+
+        <div className="mb-6">
+          <DashboardStatusDrilldown
+            items={statusCounts.map((row) => ({
+              status: row.status,
+              label: row.statusName,
+              total: row.total,
+              color: row.statusColor,
+            }))}
+            drilldownItems={drilldownItems}
+          />
+        </div>
 
         <section className="mb-6 grid gap-6 xl:grid-cols-[minmax(0,1.15fr)_minmax(360px,0.85fr)]">
           <Panel
@@ -625,6 +666,76 @@ async function getRecentRows(range: { startDate: string; endDate: string }) {
   `;
 }
 
+async function getDrilldownRows(range: { startDate: string; endDate: string }) {
+  return await prisma.$queryRaw<DrilldownRow[]>`
+    SELECT TOP (120)
+      CONVERT(varchar(30), r.jr_req_id) AS jr_req_id,
+      r.jr_req_no,
+      COALESCE(r.jr_req_status, '-') AS jr_req_status,
+      COALESCE(s.jr_status_name, r.jr_req_status, '-') AS jr_status_name,
+      r.jr_req_emp_name,
+      r.jr_req_work_type,
+      r.jr_req_mc_code,
+      CONVERT(varchar(16), r.jr_req_cr_dt, 120) AS jr_req_cr_dt,
+      current_approval.current_approver,
+      current_assignment.assigned_to
+    FROM dbo.jr_req r
+    LEFT JOIN dbo.jr_status s
+      ON s.jr_status_code = r.jr_req_status
+    OUTER APPLY (
+      SELECT TOP (1)
+        COALESCE(
+          NULLIF(LTRIM(RTRIM(ap.jr_appr_name)), ''),
+          NULLIF(LTRIM(RTRIM(CONCAT(
+            COALESCE(emp.emp_th_firstname, emp.emp_en_firstname, ''),
+            ' ',
+            COALESCE(emp.emp_th_lastname, emp.emp_en_lastname, '')
+          ))), ''),
+          ap.jr_appr_emp_no
+        ) AS current_approver
+      FROM dbo.jr_appr ap
+      LEFT JOIN dbo.emp_mstr emp
+        ON emp.emp_person_num = ap.jr_appr_emp_no
+        OR emp.emp_scg_emp_id = ap.jr_appr_emp_no
+        OR emp.emp_user_id = ap.jr_appr_emp_no
+      WHERE ap.jr_appr_req_id = r.jr_req_id
+        AND ap.jr_appr_status = ${"WAIT"}
+      ORDER BY ap.jr_appr_seq ASC
+    ) current_approval
+    OUTER APPLY (
+      SELECT
+        STRING_AGG(
+          COALESCE(
+            NULLIF(LTRIM(RTRIM(a.jr_asg_emp_name)), ''),
+            NULLIF(LTRIM(RTRIM(a.jr_asg_emp_no)), ''),
+            NULLIF(LTRIM(RTRIM(a.jr_asg_unit)), '')
+          ),
+          ', '
+        ) AS assigned_to
+      FROM dbo.jr_assign a
+      WHERE a.jr_asg_req_id = r.jr_req_id
+        AND a.jr_asg_status IN (${"ASSIGNED"}, ${"ACCEPTED"})
+    ) current_assignment
+    WHERE r.jr_req_cr_dt >= ${range.startDate}
+      AND r.jr_req_cr_dt < ${range.endDate}
+      AND r.jr_req_status <> ${"DRAFT"}
+    ORDER BY
+      CASE COALESCE(r.jr_req_status, '-')
+        WHEN 'WAIT_APPROVE' THEN 1
+        WHEN 'WAIT_ASSIGN' THEN 2
+        WHEN 'APPROVED' THEN 3
+        WHEN 'WAIT_ACCEPT' THEN 4
+        WHEN 'ASSIGNED' THEN 5
+        WHEN 'ACCEPTED' THEN 6
+        WHEN 'IN_PROGRESS' THEN 7
+        WHEN 'CLOSED' THEN 8
+        ELSE 9
+      END,
+      r.jr_req_upd_dt DESC,
+      r.jr_req_id DESC
+  `;
+}
+
 function getStatusTotal(rows: Array<{ status: string; total: number }>, statuses: string[]) {
   const allowed = new Set(statuses);
   return rows
@@ -648,6 +759,32 @@ function getStatusClass(color: string | null) {
       return "bg-blue-100 text-blue-800";
     default:
       return "bg-slate-200 text-slate-800";
+  }
+}
+
+function getResponsibleLabel(row: DrilldownRow) {
+  switch (row.jr_req_status) {
+    case "WAIT_APPROVE":
+      return row.current_approver || "ผู้อนุมัติลำดับถัดไป";
+    case "WAIT_ASSIGN":
+    case "APPROVED":
+    case "TEC_REJECT":
+      return "Admin / C_ADMIN";
+    case "WAIT_ACCEPT":
+    case "ASSIGNED":
+      return row.assigned_to || "ช่างที่ได้รับมอบหมาย";
+    case "ACCEPTED":
+    case "IN_PROGRESS":
+      return row.assigned_to || "ช่างผู้รับงาน";
+    case "REVISE":
+      return row.jr_req_emp_name || "ผู้เปิดรายการ";
+    case "CLOSED":
+      return "ปิดงานแล้ว";
+    case "REJECTED":
+    case "REJECT":
+      return "สิ้นสุดการอนุมัติ";
+    default:
+      return row.current_approver || row.assigned_to || "ผู้รับผิดชอบตามสถานะ";
   }
 }
 
