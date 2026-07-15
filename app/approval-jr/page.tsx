@@ -90,8 +90,8 @@ export default async function ApprovalJrPage({ searchParams }: ApprovalJrPagePro
           />
         </header>
 
-        <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-          <div className="mb-5 flex items-center justify-between gap-4">
+        <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6">
+          <div className="mb-5 flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
             <div className="flex items-center gap-3">
               <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#7f1d1d] text-white">
                 <Stamp size={22} />
@@ -105,7 +105,7 @@ export default async function ApprovalJrPage({ searchParams }: ApprovalJrPagePro
                 </p>
               </div>
             </div>
-            <div className="flex flex-wrap items-center justify-end gap-3">
+            <div className="flex flex-wrap items-center gap-3 xl:justify-end">
               <RouteMonthPicker
                 basePath="/approval-jr"
                 month={month}
@@ -143,7 +143,7 @@ export default async function ApprovalJrPage({ searchParams }: ApprovalJrPagePro
             </div>
           </div>
 
-          <form action="/approval-jr" className="mb-5 grid gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3 md:grid-cols-[1fr_auto]">
+          <form action="/approval-jr" className="mb-5 grid gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3 md:grid-cols-[minmax(0,1fr)_auto]">
             <input type="hidden" name="month" value={month} />
             {showAllMonths ? <input type="hidden" name="all" value="1" /> : null}
             {activeView === "done" ? <input type="hidden" name="view" value="done" /> : null}
@@ -165,8 +165,8 @@ export default async function ApprovalJrPage({ searchParams }: ApprovalJrPagePro
             ) : null}
           </form>
 
-          <div className="overflow-hidden rounded-xl border border-slate-200">
-            <div className="grid grid-cols-[150px_145px_1fr_130px_90px_270px] bg-[#181b22] px-4 py-3 text-xs font-bold text-white">
+          <div className="overflow-x-auto rounded-xl border border-slate-200">
+            <div className="grid min-w-[885px] grid-cols-[150px_145px_1fr_130px_90px_270px] bg-[#181b22] px-4 py-3 text-xs font-bold text-white">
               <div>JR No.</div>
               <div>วันที่สร้าง</div>
               <div>ผู้แจ้งงาน</div>
@@ -179,7 +179,7 @@ export default async function ApprovalJrPage({ searchParams }: ApprovalJrPagePro
               pendingPageInfo.items.map((approval) => (
                 <article
                   key={`${approval.jr_req_id}-${approval.jr_appr_seq}`}
-                  className="grid grid-cols-[150px_145px_1fr_130px_90px_270px] items-center border-t border-slate-200 px-4 py-3 text-sm"
+                  className="grid min-w-[885px] grid-cols-[150px_145px_1fr_130px_90px_270px] items-center border-t border-slate-200 px-4 py-3 text-sm"
                 >
                   <div className="font-bold text-[#7f1d1d]">{approval.jr_req_no}</div>
                   <div className="font-semibold text-slate-600">{approval.jr_req_date}</div>
@@ -248,7 +248,7 @@ export default async function ApprovalJrPage({ searchParams }: ApprovalJrPagePro
               donePageInfo.items.map((approval) => (
                 <article
                   key={`${approval.jr_req_id}-${approval.jr_appr_seq}-${approval.jr_appr_status}`}
-                  className="grid grid-cols-[150px_145px_1fr_130px_90px_270px] items-center border-t border-slate-200 px-4 py-3 text-sm"
+                  className="grid min-w-[885px] grid-cols-[150px_145px_1fr_130px_90px_270px] items-center border-t border-slate-200 px-4 py-3 text-sm"
                 >
                   <div className="font-bold text-[#7f1d1d]">{approval.jr_req_no}</div>
                   <div className="font-semibold text-slate-600">

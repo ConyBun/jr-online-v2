@@ -24,7 +24,15 @@ import RequesterCostCenterField from "@/components/requester-cost-center-field";
 import Image from "next/image";
 import { verifySessionToken } from "@/lib/session";
 import { prisma } from "@/lib/db";
-import { CheckCircle2, Download, FileUp, RotateCcw, Trash2 } from "lucide-react";
+import {
+  CheckCircle2,
+  ClipboardList,
+  FileUp,
+  RotateCcw,
+  Save,
+  Send,
+  Trash2,
+} from "lucide-react";
 import { withAppBasePath } from "@/lib/app-paths";
 
 export const dynamic = "force-dynamic";
@@ -172,8 +180,8 @@ export default async function CreateJrPage({
       >
         <input type="hidden" name="draftId" value={draftId} />
         <input type="hidden" name="jrId" value={jrId} />
-        <div className="flex items-end justify-between gap-6 border-b border-slate-300 pb-4">
-          <div className="flex items-end gap-4">
+        <div className="flex flex-col gap-5 rounded-xl border border-slate-800 bg-[#181b22] p-4 text-white shadow-xl sm:p-5 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex min-w-0 flex-col gap-4 sm:flex-row sm:items-end">
             <ReadOnlyField
               name="jrNo"
               label="JR NO."
@@ -181,11 +189,14 @@ export default async function CreateJrPage({
               required
               featured
             />
-            <p className="pb-1 text-[12px] font-medium text-[#7f1d1d]">
+            <div className="hidden h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-white/10 text-red-200 sm:flex">
+              <ClipboardList size={19} />
+            </div>
+            <p className="max-w-2xl pb-1 text-[12px] font-medium leading-5 text-slate-300">
               เลข JR จะออกอัตโนมัติหลังจากบันทึกใบ JR ส่งให้นายอนุมัติ
             </p>
           </div>
-          <div className="flex justify-end">
+          <div className="flex justify-start rounded-lg bg-white px-4 py-3 shadow-sm lg:justify-end">
             <Image
               src={withAppBasePath("/logo_scg.png")}
               alt="SCG Decor"
@@ -345,7 +356,7 @@ export default async function CreateJrPage({
               </div>
             ) : null}
 
-            <div className="mt-6 flex flex-wrap items-center justify-end gap-3 rounded-xl bg-[#181b22] p-3 shadow-xl">
+            <div className="mt-6 flex flex-wrap items-center justify-end gap-3 rounded-xl border border-slate-800 bg-[#181b22] p-3 shadow-xl">
               <JrFormChangeStatus isEditMode={isEditDraft || isEditRevise} />
               {isEditDraft || isEditRevise ? (
                 <SubmitConfirmButton
@@ -358,8 +369,8 @@ export default async function CreateJrPage({
                   title="ยืนยันการบันทึก"
                   message="ต้องการบันทึกข้อมูลที่แก้ไขไว้ก่อน โดยยังไม่ Submit ใช่หรือไม่?"
                   confirmLabel="บันทึก"
-                  icon={null}
-                  className="flex h-10 min-w-28 items-center justify-center rounded-md bg-[#7f1d1d] px-4 text-xs font-semibold text-white shadow-md hover:bg-[#991b1b]"
+                  icon={<Save size={16} />}
+                  className="flex h-10 min-w-28 items-center justify-center gap-2 rounded-md bg-[#7f1d1d] px-4 text-xs font-semibold text-white shadow-md hover:bg-[#991b1b] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-200"
                 >
                   บันทึก
                 </SubmitConfirmButton>
@@ -369,7 +380,8 @@ export default async function CreateJrPage({
                   title="ยืนยันการ Submit"
                   message="ต้องการ Submit JR และส่งเมลไปหาผู้อนุมัติเลยหรือไม่?"
                   confirmLabel="Submit"
-                  className="flex h-10 min-w-32 items-center justify-center gap-2 rounded-md bg-[#16a34a] px-4 text-xs font-semibold text-white shadow-md hover:bg-[#15803d]"
+                  icon={<Send size={16} />}
+                  className="flex h-10 min-w-32 items-center justify-center gap-2 rounded-md bg-[#16a34a] px-4 text-xs font-semibold text-white shadow-md hover:bg-[#15803d] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-200"
                   validateJrBeforeConfirm
                 />
               ) : (
@@ -378,15 +390,15 @@ export default async function CreateJrPage({
                   title="ยืนยันการบันทึก"
                   message="ต้องการบันทึกเป็น Draft เพื่อเก็บไว้ก่อนใช่หรือไม่?"
                   confirmLabel="บันทึก"
-                  icon={<Download size={18} className="text-black" />}
-                  className="flex h-10 min-w-28 items-center justify-center gap-3 rounded-md bg-[#7f1d1d] px-4 text-xs font-semibold text-white shadow-md hover:bg-[#991b1b]"
+                  icon={<Save size={16} />}
+                  className="flex h-10 min-w-28 items-center justify-center gap-2 rounded-md bg-[#7f1d1d] px-4 text-xs font-semibold text-white shadow-md hover:bg-[#991b1b] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-200"
                 >
                   บันทึก
                 </SubmitConfirmButton>
               )}
               <CancelConfirmLink
                 href={isSubmitMode ? "/my-jr" : "/main"}
-                className="flex h-10 min-w-28 items-center justify-center rounded-md bg-white px-4 text-xs font-bold text-[#111827] hover:bg-slate-100"
+                className="flex h-10 min-w-28 items-center justify-center gap-2 rounded-md bg-white px-4 text-xs font-bold text-[#111827] hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
               >
                 ยกเลิก
               </CancelConfirmLink>
@@ -453,9 +465,12 @@ function FieldGroup({
   return (
     <section
       id={id}
-      className={`rounded-xl border border-slate-200 bg-white p-4 shadow-sm ${className}`}
+      className={`rounded-xl border border-slate-200 bg-white p-5 shadow-sm ${className}`}
     >
-      <h2 className="mb-3 text-sm font-semibold text-[#7f1d1d]">{title}</h2>
+      <div className="mb-4 flex items-center gap-2 border-b border-slate-100 pb-3">
+        <span className="h-2 w-2 rounded-full bg-[#7f1d1d]" aria-hidden="true" />
+        <h2 className="text-sm font-bold text-[#111827]">{title}</h2>
+      </div>
       {children}
     </section>
   );
@@ -493,7 +508,14 @@ function ReadOnlyField({
 }) {
   return (
     <div className={className}>
-      <Label required={required}>{label}</Label>
+      {featured ? (
+        <label className="block text-[13px] font-semibold leading-5 text-slate-200">
+          {label}
+          {required ? <span className="text-red-300">*</span> : null}
+        </label>
+      ) : (
+        <Label required={required}>{label}</Label>
+      )}
       <input
         name={name}
         value={value}
