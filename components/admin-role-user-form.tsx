@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, Pencil, Search, ShieldCheck, UserRound, X } from "lucide-react";
+import SpeechSearchButton from "@/components/speech-search-button";
 import SubmitConfirmButton from "@/components/submit-confirm-button";
 import { PLANT_OPTIONS } from "@/lib/plant-codes";
 import type { JrRole, JrRoleUserRow } from "@/lib/roles";
@@ -373,14 +374,11 @@ export default function AdminRoleUserForm({
                 className="min-w-0 flex-1 rounded-l-md border border-r-0 border-slate-300 px-3 text-sm text-slate-700 outline-none focus:border-[#7f1d1d]"
                 autoFocus
               />
-              <button
-                type="button"
-                onClick={() => searchEmployees(query)}
-                className="flex w-28 items-center justify-center gap-2 rounded-r-md bg-[#7f1d1d] text-xs font-semibold text-white hover:bg-[#991b1b]"
-              >
-                <Search size={16} />
-                Search
-              </button>
+              <SpeechSearchButton
+                onText={setQuery}
+                title="พูดเพื่อค้นหาพนักงาน"
+                className="h-10 rounded-r-md"
+              />
             </div>
 
             {error ? <p className="mt-2 text-xs text-red-600">{error}</p> : null}
@@ -457,7 +455,7 @@ export default function AdminRoleUserForm({
                   ) : (
                     <tr>
                       <td colSpan={6} className="px-3 py-5 text-center text-xs text-slate-500">
-                        Type a keyword and press Search.
+                        Type a keyword or use voice search.
                       </td>
                     </tr>
                   )}

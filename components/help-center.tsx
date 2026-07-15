@@ -15,6 +15,7 @@ import {
   Users,
   Wrench,
 } from "lucide-react";
+import SpeechSearchButton from "@/components/speech-search-button";
 import type { HelpSection } from "@/lib/help-content";
 
 type HelpCenterProps = {
@@ -98,6 +99,11 @@ export default function HelpCenter({ sections, initialSection, roleLabels }: Hel
                 onChange={(event) => setQuery(event.target.value)}
                 placeholder="ค้นหา เช่น ส่ง JR, อนุมัติ, เลือกช่าง"
                 className="min-w-0 flex-1 bg-transparent text-sm font-medium outline-none placeholder:text-slate-500"
+              />
+              <SpeechSearchButton
+                onText={setQuery}
+                title="พูดเพื่อค้นหาวิธีใช้งาน"
+                className="h-9 rounded-md"
               />
             </span>
           </label>

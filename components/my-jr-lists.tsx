@@ -20,6 +20,7 @@ import {
   XCircle,
 } from "lucide-react";
 import LookupPagination from "@/components/lookup-pagination";
+import SpeechSearchButton from "@/components/speech-search-button";
 import SubmitConfirmButton from "@/components/submit-confirm-button";
 import { withAppBasePath } from "@/lib/app-paths";
 
@@ -188,24 +189,31 @@ export default function MyJrLists({
             <span className="mb-1 block text-xs font-semibold text-slate-500">
               ค้นหา
             </span>
-            <div className="relative flex h-11">
-              <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={17} aria-hidden="true" />
-              <input
-                value={keyword}
-                onChange={(event) => updateKeyword(event.target.value)}
-                placeholder="ค้นหา JR No., รายการ, ผู้แจ้ง, สถานะ หรืออื่นๆ..."
-                className="min-w-0 flex-1 rounded-md border border-slate-300 bg-white py-2 pl-10 pr-10 text-sm font-semibold text-[#111827] outline-none transition-colors placeholder:font-normal placeholder:text-slate-500 focus:border-[#7f1d1d] focus:ring-1 focus:ring-[#7f1d1d]"
+            <div className="flex h-11">
+              <div className="relative min-w-0 flex-1">
+                <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={17} aria-hidden="true" />
+                <input
+                  value={keyword}
+                  onChange={(event) => updateKeyword(event.target.value)}
+                  placeholder="ค้นหา JR No., รายการ, ผู้แจ้ง, สถานะ หรืออื่นๆ..."
+                  className="h-full w-full min-w-0 rounded-l-md border border-r-0 border-slate-300 bg-white py-2 pl-10 pr-10 text-sm font-semibold text-[#111827] outline-none transition-colors placeholder:font-normal placeholder:text-slate-500 focus:border-[#7f1d1d] focus:ring-1 focus:ring-[#7f1d1d]"
+                />
+                {keyword ? (
+                  <button
+                    type="button"
+                    onClick={() => updateKeyword("")}
+                    aria-label="ล้างคำค้นหา"
+                    className="absolute right-1.5 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md text-slate-500 transition-colors hover:bg-slate-100 hover:text-[#111827] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7f1d1d]"
+                  >
+                    <X size={16} aria-hidden="true" />
+                  </button>
+                ) : null}
+              </div>
+              <SpeechSearchButton
+                onText={updateKeyword}
+                title="พูดเพื่อค้นหาใบ JR"
+                className="h-11 rounded-r-md"
               />
-              {keyword ? (
-                <button
-                  type="button"
-                  onClick={() => updateKeyword("")}
-                  aria-label="ล้างคำค้นหา"
-                  className="absolute right-1.5 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md text-slate-500 transition-colors hover:bg-slate-100 hover:text-[#111827] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7f1d1d]"
-                >
-                  <X size={16} aria-hidden="true" />
-                </button>
-              ) : null}
             </div>
           </label>
         </div>
@@ -714,12 +722,101 @@ function paginate<T>(items: T[], requestedPage: number) {
 function includesKeyword(values: Array<string | null | undefined>, keyword: string) {
   if (!keyword) return true;
 
-  return values.some((value) => normalizeSearch(value ?? "").includes(keyword));
+  const keywordVariants = getKeywordVariants(keyword);
+
+  return values.some((value) => {
+    const normalizedValue = normalizeSearch(value ?? "");
+    return keywordVariants.some(
+      (variant) => normalizedValue.includes(variant) || variant.includes(normalizedValue),
+    );
+  });
 }
 
 function normalizeSearch(value: string) {
-  return value.trim().toLocaleLowerCase("th-TH");
+  return value
+    .trim()
+    .toLocaleLowerCase("th-TH")
+    .replace(/[๐-๙]/g, (digit) => String("๐๑๒๓๔๕๖๗๘๙".indexOf(digit)))
+    .replace(/[\u0e30-\u0e3a\u0e40-\u0e4e]/g, "")
+    .replace(/[^a-z0-9ก-ฮ]+/g, "");
 }
+
+function getKeywordVariants(keyword: string) {
+  const normalizedKeyword = normalizeSearch(keyword);
+  const variants = new Set([normalizedKeyword]);
+
+  for (const [canonicalValue, aliases] of WORK_TYPE_SEARCH_ALIASES) {
+    const normalizedAliases = aliases.map(normalizeSearch);
+    if (
+      normalizedAliases.some(
+        (alias) => normalizedKeyword.includes(alias) || alias.includes(normalizedKeyword),
+      )
+    ) {
+      variants.add(canonicalValue);
+    }
+  }
+
+  return Array.from(variants).filter(Boolean);
+}
+
+const WORK_TYPE_SEARCH_ALIASES: Array<[string, string[]]> = [
+  [
+    "breakdown",
+    [
+      "breakdown",
+      "เบรกดาวน",
+      "เบรคดาวน",
+      "เบกดาวน",
+      "เครองเสย",
+      "งานเสย",
+      "งานbreakdown",
+    ],
+  ],
+  [
+    "capex",
+    [
+      "capex",
+      "ซเอเพก",
+      "ซเอเพค",
+      "แคปเอก",
+      "แคปเอกซ",
+      "งบประมาณ",
+      "งานงบประมาณ",
+    ],
+  ],
+  [
+    "repair",
+    [
+      "repair",
+      "rep",
+      "รแพร",
+      "รเพร",
+      "ซอมทวไป",
+      "แจงซอม",
+      "งานแจงซอม",
+    ],
+  ],
+  [
+    "งานรงดวน",
+    [
+      "งานเรงดวน",
+      "เรงดวน",
+      "ดวน",
+      "repem",
+      "emergency",
+    ],
+  ],
+  [
+    "งานความปลอดภย",
+    [
+      "งานความปลอดภย",
+      "ความปลอดภย",
+      "เซฟต",
+      "เซฟตี้",
+      "safety",
+    ],
+  ],
+];
 
 function getStatusClass(color: string | null) {
   switch (color) {

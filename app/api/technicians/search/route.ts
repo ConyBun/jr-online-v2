@@ -11,6 +11,7 @@ import {
   normalizeRole,
 } from "@/lib/roles";
 import { verifySessionToken } from "@/lib/session";
+import { buildThaiInitialLikePattern, getThaiFuzzyScore } from "@/lib/thai-fuzzy-search";
 
 export const runtime = "nodejs";
 
@@ -178,8 +179,21 @@ export async function GET(request: Request) {
     OFFSET ${offset} ROWS FETCH NEXT ${fetchSize} ROWS ONLY
   `;
 
-  const hasNextPage = fastMode && rows.length > pageSize;
-  const visibleRows = hasNextPage ? rows.slice(0, pageSize) : rows;
+  const rowsWithFuzzy = query && page === 1 && rows.length < fetchSize
+    ? mergeTechnicianRowsWithFuzzyMatches(
+        query,
+        rows,
+        await getFuzzyTechnicianRows({
+          query,
+          useRolePrefixMatch,
+          roleMatchValue,
+          roleMatchValues,
+        }),
+        fetchSize,
+      )
+    : rows;
+  const hasNextPage = fastMode && rowsWithFuzzy.length > pageSize;
+  const visibleRows = hasNextPage ? rowsWithFuzzy.slice(0, pageSize) : rowsWithFuzzy;
   const countRows = fastMode ? null : await prisma.$queryRaw<Array<{ total: number }>>`
     SELECT COUNT(1) AS total
     FROM dbo.jr_role_user role_user
@@ -299,6 +313,144 @@ function normalizeTechnicianRole(value: string): string | null {
   }
 
   return null;
+}
+
+async function getFuzzyTechnicianRows({
+  query,
+  useRolePrefixMatch,
+  roleMatchValue,
+  roleMatchValues,
+}: {
+  query: string;
+  useRolePrefixMatch: boolean;
+  roleMatchValue: string | null;
+  roleMatchValues: string[];
+}) {
+  const initialLikePattern = buildThaiInitialLikePattern(query);
+  if (!initialLikePattern) return [];
+
+  const rows = await prisma.$queryRaw<TechnicianRow[]>`
+    SELECT TOP (200)
+      CONVERT(varchar(30), role_user.jr_role_id) AS jr_role_id,
+      role_user.jr_role_emp_no,
+      role_user.jr_role_username,
+      role_user.jr_role_name,
+      role_user.jr_role_email,
+      role_user.jr_role_role,
+      employee.emp_person_num,
+      employee.emp_scg_emp_id,
+      employee.emp_display_id,
+      employee.emp_user_id,
+      employee.emp_name,
+      employee.emp_dept,
+      employee.emp_cost_center,
+      employee.emp_email
+    FROM dbo.jr_role_user role_user
+    OUTER APPLY (
+      SELECT TOP (1)
+        COALESCE(emp.emp_scg_emp_id, emp.emp_person_num, emp.emp_user_id) AS emp_display_id,
+        emp.emp_person_num,
+        emp.emp_scg_emp_id,
+        emp.emp_user_id,
+        LTRIM(RTRIM(CONCAT(
+          COALESCE(emp.emp_th_firstname, emp.emp_en_firstname, ''),
+          ' ',
+          COALESCE(emp.emp_th_lastname, emp.emp_en_lastname, '')
+        ))) AS emp_name,
+        COALESCE(
+          emp.emp_en_div,
+          emp.emp_th_div,
+          emp.emp_en_dept,
+          emp.emp_th_dept,
+          emp.emp_en_sec,
+          emp.emp_th_sec
+        ) AS emp_dept,
+        emp.emp_cc_code AS emp_cost_center,
+        emp.emp_email_bus AS emp_email
+      FROM dbo.emp_mstr emp
+      WHERE emp.emp_person_num = role_user.jr_role_emp_no
+        OR emp.emp_scg_emp_id = role_user.jr_role_emp_no
+        OR emp.emp_user_id = role_user.jr_role_username
+        OR emp.emp_user_id = role_user.jr_role_emp_no
+        OR emp.emp_email_bus = role_user.jr_role_email
+      ORDER BY
+        CASE
+          WHEN emp.emp_person_num = role_user.jr_role_emp_no
+            OR emp.emp_scg_emp_id = role_user.jr_role_emp_no
+          THEN 0
+          WHEN emp.emp_user_id = role_user.jr_role_username
+            OR emp.emp_user_id = role_user.jr_role_emp_no
+          THEN 1
+          ELSE 2
+        END ASC
+    ) employee
+    WHERE LTRIM(RTRIM(role_user.jr_role_status)) = ${"ACTIVE"}
+      AND (
+        (${useRolePrefixMatch ? 1 : 0} = 1 AND LTRIM(RTRIM(role_user.jr_role_role)) LIKE ${roleMatchValue})
+        OR (${useRolePrefixMatch ? 1 : 0} = 0 AND LTRIM(RTRIM(role_user.jr_role_role)) IN (${Prisma.join(roleMatchValues)}))
+      )
+      AND (
+        role_user.jr_role_name LIKE ${initialLikePattern}
+        OR employee.emp_name LIKE ${initialLikePattern}
+      )
+    ORDER BY
+      COALESCE(employee.emp_name, role_user.jr_role_name) ASC,
+      COALESCE(employee.emp_display_id, role_user.jr_role_emp_no) ASC
+  `;
+
+  return rows
+    .map((row) => ({
+      row,
+      score: getTechnicianFuzzyScore(query, row),
+    }))
+    .filter((item) => item.score >= 35)
+    .sort((left, right) => right.score - left.score)
+    .map((item) => item.row);
+}
+
+function mergeTechnicianRowsWithFuzzyMatches(
+  query: string,
+  exactRows: TechnicianRow[],
+  fuzzyRows: TechnicianRow[],
+  fetchSize: number,
+) {
+  const seenKeys = new Set(exactRows.map(getTechnicianUniqueKey));
+  const rankedFuzzyRows = fuzzyRows
+    .filter((row) => {
+      const key = getTechnicianUniqueKey(row);
+      if (seenKeys.has(key)) return false;
+      seenKeys.add(key);
+      return true;
+    })
+    .sort((left, right) => getTechnicianFuzzyScore(query, right) - getTechnicianFuzzyScore(query, left));
+
+  return [...exactRows, ...rankedFuzzyRows].slice(0, fetchSize);
+}
+
+function getTechnicianFuzzyScore(query: string, row: TechnicianRow) {
+  return getThaiFuzzyScore(query, [
+    row.emp_name,
+    row.jr_role_name,
+    row.emp_user_id,
+    row.jr_role_username,
+    row.emp_display_id,
+    row.emp_scg_emp_id,
+    row.emp_person_num,
+    row.jr_role_emp_no,
+    row.emp_email,
+    row.jr_role_email,
+    row.emp_cost_center,
+  ]);
+}
+
+function getTechnicianUniqueKey(row: TechnicianRow) {
+  return [
+    row.jr_role_id,
+    row.emp_display_id,
+    row.jr_role_emp_no,
+    row.emp_user_id,
+    row.jr_role_username,
+  ].find((value) => value?.trim()) ?? "";
 }
 
 function getTechnicianRoleFamily(role: string | null) {

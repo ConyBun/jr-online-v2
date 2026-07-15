@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Mic, MicOff } from "lucide-react";
+import { normalizeSpeechText } from "@/lib/speech-text-normalize";
 
 type WorkDetailDictationFieldProps = {
   name: string;
@@ -59,6 +60,11 @@ type SpeechSupport = {
   message: string;
 };
 
+type DictationRange = {
+  start: number;
+  end: number;
+};
+
 export default function WorkDetailDictationField({
   name,
   defaultValue = "",
@@ -67,6 +73,7 @@ export default function WorkDetailDictationField({
 }: WorkDetailDictationFieldProps) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const recognitionRef = useRef<SpeechRecognition | null>(null);
+  const dictationRangeRef = useRef<DictationRange | null>(null);
   const [value, setValue] = useState(defaultValue);
   const [isListening, setIsListening] = useState(false);
   const [message, setMessage] = useState("");
@@ -77,7 +84,7 @@ export default function WorkDetailDictationField({
     };
   }, []);
 
-  const appendTranscript = (text: string) => {
+  const replaceDictationText = (text: string) => {
     const cleanedText = text.trim();
     if (!cleanedText) return;
 
@@ -86,16 +93,27 @@ export default function WorkDetailDictationField({
       const insertText = normalizeInsertText(cleanedText);
 
       if (!textarea) {
-        return current ? `${current}\n${insertText}` : insertText;
+        const nextValue = current ? `${current}\n${insertText}` : insertText;
+        dictationRangeRef.current = {
+          start: nextValue.length - insertText.length,
+          end: nextValue.length,
+        };
+        return nextValue;
       }
 
-      const start = textarea.selectionStart ?? current.length;
-      const end = textarea.selectionEnd ?? current.length;
+      const existingRange = dictationRangeRef.current;
+      const start = existingRange?.start ?? textarea.selectionStart ?? current.length;
+      const end = existingRange?.end ?? textarea.selectionEnd ?? current.length;
       const prefix = current.slice(0, start);
       const suffix = current.slice(end);
       const spacer = prefix && !prefix.endsWith("\n") && !prefix.endsWith(" ") ? " " : "";
       const nextValue = `${prefix}${spacer}${insertText}${suffix}`;
       const nextCursor = (prefix + spacer + insertText).length;
+
+      dictationRangeRef.current = {
+        start: start + spacer.length,
+        end: nextCursor,
+      };
 
       requestAnimationFrame(() => {
         textarea.focus();
@@ -109,6 +127,7 @@ export default function WorkDetailDictationField({
   const stopListening = () => {
     recognitionRef.current?.stop();
     setIsListening(false);
+    dictationRangeRef.current = null;
   };
 
   const startListening = () => {
@@ -120,6 +139,7 @@ export default function WorkDetailDictationField({
     }
 
     recognitionRef.current?.stop();
+    dictationRangeRef.current = null;
 
     const recognition = new support.Recognition();
     recognition.lang = "th-TH";
@@ -127,43 +147,36 @@ export default function WorkDetailDictationField({
     recognition.interimResults = true;
 
     recognition.onresult = (event) => {
-      let finalText = "";
-      let interimText = "";
+      let dictatedText = "";
 
-      for (let index = event.resultIndex; index < event.results.length; index += 1) {
-        const result = event.results[index];
-        if (result?.isFinal) {
-          finalText += result[0]?.transcript ?? "";
-        } else {
-          interimText += result?.[0]?.transcript ?? "";
-        }
+      for (let index = 0; index < event.results.length; index += 1) {
+        dictatedText += event.results[index]?.[0]?.transcript ?? "";
       }
 
-      appendTranscript(finalText);
-
-      if (interimText.trim()) {
-        setMessage(`กำลังฟัง: ${interimText.trim()}`);
-      }
+      replaceDictationText(dictatedText);
     };
 
     recognition.onerror = (event) => {
       setMessage(getSpeechErrorMessage(event.error));
       setIsListening(false);
+      dictationRangeRef.current = null;
     };
 
     recognition.onend = () => {
       setIsListening(false);
+      dictationRangeRef.current = null;
     };
 
     recognitionRef.current = recognition;
 
     try {
       recognition.start();
-      setMessage("กำลังฟังเสียง พูดรายละเอียดงานได้เลย");
+      setMessage("");
       setIsListening(true);
     } catch {
       setMessage("เริ่มฟังเสียงไม่สำเร็จ กรุณาลองใหม่อีกครั้ง");
       setIsListening(false);
+      dictationRangeRef.current = null;
     }
   };
 
@@ -203,7 +216,10 @@ export default function WorkDetailDictationField({
           name={name}
           required={required}
           value={value}
-          onChange={(event) => setValue(event.target.value)}
+          onChange={(event) => {
+            dictationRangeRef.current = null;
+            setValue(event.target.value);
+          }}
           placeholder={placeholder}
           className="h-[150px] w-full resize-y whitespace-pre-wrap border-0 bg-white p-3 text-slate-700 outline-none"
         />
@@ -250,10 +266,7 @@ function getSpeechSupport(): SpeechSupport {
 }
 
 function normalizeInsertText(text: string) {
-  const trimmed = text.trim();
-  if (!trimmed) return "";
-
-  return /[.!?。！？]$/.test(trimmed) ? trimmed : `${trimmed}`;
+  return normalizeSpeechText(text);
 }
 
 function getSpeechErrorMessage(error: string) {

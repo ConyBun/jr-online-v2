@@ -1,8 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AlertTriangle, Building2, CheckCircle2, Clock3, Search, Send, UserRound, X } from "lucide-react";
+import { AlertTriangle, Building2, CheckCircle2, Clock3, RotateCcw, Send, UserRound, X } from "lucide-react";
+import { createPortal } from "react-dom";
 import LookupPagination from "@/components/lookup-pagination";
+import SpeechSearchButton from "@/components/speech-search-button";
 import SubmitConfirmButton from "@/components/submit-confirm-button";
 import { PLANT_OPTIONS } from "@/lib/plant-codes";
 
@@ -41,6 +43,7 @@ type AssignmentPanelProps = {
   defaultTeamCode?: string;
   allowAllTeams?: boolean;
   initialAssignments?: Array<{
+    id?: string | null;
     unit: string;
     teamCode?: string | null;
     empNo: string | null;
@@ -107,6 +110,12 @@ export default function AssignmentPanel({
   });
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState("");
+  const [recallTarget, setRecallTarget] = useState<{
+    id: string;
+    unit: string;
+    empName: string;
+    empNo: string;
+  } | null>(null);
   const searchRequestId = useRef(0);
   const searchAbortController = useRef<AbortController | null>(null);
   const rejectedAssignments = initialAssignments.filter(
@@ -117,11 +126,16 @@ export default function AssignmentPanel({
       .filter((assignment) => assignment.status !== "REJECTED")
       .map((assignment) => [assignment.unit, assignment.status || "ASSIGNED"]),
   );
+  const hasAssignmentHistory = initialAssignments.length > 0;
 
   const toggleUnit = (unitCode: string) => {
     if (lockedAssignments[unitCode]) return;
 
     setSelectedUnits((current) => {
+      if (hasAssignmentHistory && !current.includes(unitCode)) {
+        return current;
+      }
+
       if (current.includes(unitCode)) {
         const next = current.filter((code) => code !== unitCode);
         setResponsibleByUnit((currentResponsible) => {
@@ -324,6 +338,7 @@ export default function AssignmentPanel({
           const checked = selectedUnits.includes(unit.code);
           const lockedStatus = lockedAssignments[unit.code];
           const isLocked = Boolean(lockedStatus);
+          const isDisabledByAssignmentHistory = hasAssignmentHistory && !checked;
           const rejectedAssignment = rejectedAssignments.find(
             (assignment) => assignment.unit === unit.code,
           );
@@ -335,6 +350,8 @@ export default function AssignmentPanel({
               className={`flex min-h-[74px] gap-2 rounded-lg border p-3 transition ${
                 isLocked
                   ? "cursor-not-allowed border-slate-300 bg-slate-100 text-slate-500"
+                  : isDisabledByAssignmentHistory
+                  ? "cursor-not-allowed border-slate-200 bg-slate-100 text-slate-400 opacity-80"
                   : isRejected
                   ? "border-red-300 bg-red-50 text-red-950"
                   : checked
@@ -347,7 +364,7 @@ export default function AssignmentPanel({
                 name="assignmentUnit"
                 value={unit.code}
                 checked={checked}
-                disabled={isLocked}
+                disabled={isLocked || isDisabledByAssignmentHistory}
                 onChange={() => toggleUnit(unit.code)}
                 className="mt-1 h-4 w-4 accent-[#7f1d1d] disabled:cursor-not-allowed"
               />
@@ -376,6 +393,11 @@ export default function AssignmentPanel({
                     )}
                   </div>
                 ) : null}
+                {isDisabledByAssignmentHistory ? (
+                  <div className="mt-2 inline-flex items-center gap-1 rounded-full bg-slate-200 px-2 py-0.5 text-[11px] font-bold text-slate-500">
+                    จ่ายงานแล้ว เพิ่มหน่วยงานไม่ได้
+                  </div>
+                ) : null}
               </div>
             </label>
           );
@@ -396,11 +418,15 @@ export default function AssignmentPanel({
               const lockedStatus = lockedAssignments[unitCode];
               const isLocked = Boolean(lockedStatus);
               const isRejected = initialAssignment?.status === "REJECTED";
+              const canRecall = Boolean(
+                initialAssignment?.id &&
+                initialAssignment?.status === "ASSIGNED",
+              );
 
               return (
                 <div
                   key={unitCode}
-                  className="grid gap-2 rounded-md border border-slate-200 bg-slate-50 p-2.5 sm:grid-cols-[52px_1fr_140px] sm:items-center"
+                  className="grid gap-2 rounded-md border border-slate-200 bg-slate-50 p-2.5 sm:grid-cols-[52px_1fr_220px] sm:items-center"
                 >
                   <div className="text-sm font-bold text-[#7f1d1d]">{unitCode}</div>
                   <input type="hidden" name={`${unitCode}_teamCode`} value={teamByUnit[unitCode] ?? ""} />
@@ -459,18 +485,37 @@ export default function AssignmentPanel({
                       )}
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => openEmployeeLookup(unitCode)}
-                    disabled={isLocked || (!allowAllTeams && !teamByUnit[unitCode])}
-                    className="flex h-8 items-center justify-center gap-2 rounded-md bg-[#111827] px-3 text-xs font-semibold text-white hover:bg-black disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-600"
-                  >
-                    {isLocked ? <Clock3 size={15} /> : <UserRound size={15} />}
-                    {isLocked ? (
-                      lockedStatus === "ACCEPTED" ? "รับงานแล้ว" : "รอตอบรับ"
-                    ) : teamByUnit[unitCode] || allowAllTeams ? null : "เลือกทีม"}
-                    {teamByUnit[unitCode] || isLocked || allowAllTeams ? "ค้นหาช่าง" : ""}
-                  </button>
+                  <div className="flex flex-col gap-2">
+                    {canRecall ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setRecallTarget({
+                            id: initialAssignment?.id || "",
+                            unit: unitCode,
+                            empName: initialAssignment?.empName || employee?.name || "-",
+                            empNo: initialAssignment?.empNo || employee?.id || "-",
+                          })
+                        }
+                        className="flex h-9 items-center justify-center gap-2 rounded-md border border-red-200 bg-red-600 px-3 text-xs font-extrabold text-white shadow-md hover:bg-red-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600 focus-visible:ring-offset-2"
+                      >
+                        <RotateCcw size={15} />
+                        ดึงงานกลับ
+                      </button>
+                    ) : null}
+                    <button
+                      type="button"
+                      onClick={() => openEmployeeLookup(unitCode)}
+                      disabled={isLocked || (!allowAllTeams && !teamByUnit[unitCode])}
+                      className="flex h-8 items-center justify-center gap-2 rounded-md bg-[#111827] px-3 text-xs font-semibold text-white hover:bg-black disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-600"
+                    >
+                      {isLocked ? <Clock3 size={15} /> : <UserRound size={15} />}
+                      {isLocked ? (
+                        lockedStatus === "ACCEPTED" ? "รับงานแล้ว" : "รอตอบรับ"
+                      ) : teamByUnit[unitCode] || allowAllTeams ? null : "เลือกทีม"}
+                      {teamByUnit[unitCode] || isLocked || allowAllTeams ? "ค้นหาช่าง" : ""}
+                    </button>
+                  </div>
                 </div>
               );
             })}
@@ -514,7 +559,96 @@ export default function AssignmentPanel({
           onSelect={selectEmployee}
         />
       ) : null}
+      <RecallAssignmentModal
+        jrId={jrId}
+        target={recallTarget}
+        onClose={() => setRecallTarget(null)}
+      />
     </>
+  );
+}
+
+function RecallAssignmentModal({
+  jrId,
+  target,
+  onClose,
+}: {
+  jrId: string;
+  target: {
+    id: string;
+    unit: string;
+    empName: string;
+    empNo: string;
+  } | null;
+  onClose: () => void;
+}) {
+  if (!target || typeof document === "undefined") return null;
+
+  return createPortal(
+    <div className="fixed inset-0 z-[220] flex items-center justify-center bg-black/55 px-4">
+      <form
+        action="api/jr-assignments/recall"
+        method="post"
+        className="w-full max-w-lg rounded-xl border border-red-200 bg-white p-5 text-[#111827] shadow-2xl"
+      >
+        <input type="hidden" name="jrId" value={jrId} />
+        <input type="hidden" name="assignmentId" value={target.id} />
+        <div className="flex items-start justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-red-50 text-red-700">
+              <RotateCcw size={24} />
+            </div>
+            <div>
+              <h2 className="text-base font-bold">ยืนยันดึงงานกลับจากช่างคนนี้หรือไม่?</h2>
+              <p className="mt-1 text-sm leading-6 text-slate-600">
+                {target.unit} · {target.empName} ({target.empNo}) จะถูกดึงกลับมารอมอบหมายใหม่
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+            aria-label="ปิด"
+          >
+            <X size={18} />
+          </button>
+        </div>
+
+        <label className="mt-4 block">
+          <span className="mb-1 block text-sm font-bold text-[#111827]">
+            เหตุผลในการดึงงานกลับ <span className="text-red-600">*</span>
+          </span>
+          <textarea
+            name="reason"
+            required
+            minLength={3}
+            maxLength={1000}
+            rows={4}
+            placeholder="เช่น มอบหมายผิดคน"
+            className="w-full resize-y rounded-md border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-[#111827] outline-none focus:border-red-600 focus:ring-2 focus:ring-red-100"
+          />
+        </label>
+
+        <div className="mt-5 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+          <button
+            type="button"
+            onClick={onClose}
+            className="h-10 rounded-md border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            ยกเลิก
+          </button>
+          <button
+            type="submit"
+            className="flex h-10 items-center justify-center gap-2 rounded-md bg-red-600 px-5 text-sm font-extrabold text-white shadow-md hover:bg-red-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600 focus-visible:ring-offset-2"
+          >
+            <RotateCcw size={16} />
+            ยืนยันดึงงานกลับ
+          </button>
+        </div>
+      </form>
+    </div>,
+    document.body,
   );
 }
 
@@ -577,14 +711,11 @@ function EmployeeLookupModal({
             className="min-w-0 flex-1 rounded-l-md border border-r-0 border-slate-300 px-3 text-sm text-slate-700 outline-none focus:border-[#7f1d1d]"
             autoFocus
           />
-          <button
-            type="button"
-            onClick={onSearch}
-            className="flex w-24 items-center justify-center gap-2 rounded-r-md bg-[#7f1d1d] text-xs font-semibold text-white hover:bg-[#991b1b]"
-          >
-            <Search size={16} />
-            ค้นหา
-          </button>
+          <SpeechSearchButton
+            onText={setQuery}
+            title="พูดเพื่อค้นหาช่าง"
+            className="rounded-r-md"
+          />
         </div>
 
           {error ? <p className="mt-2 text-xs text-red-600">{error}</p> : null}
@@ -652,7 +783,7 @@ function EmployeeLookupModal({
               ) : (
                 <tr>
                   <td colSpan={5} className="px-3 py-5 text-center text-xs text-slate-500">
-                    พิมพ์คำค้นหาแล้วกดค้นหา
+                    พิมพ์คำค้นหาหรือกดพูดค้นหา
                   </td>
                 </tr>
               )}

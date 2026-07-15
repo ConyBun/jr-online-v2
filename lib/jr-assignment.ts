@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/db";
 import { Prisma } from "@/generated/prisma/client";
-import { sendJrAssignedEmail } from "@/lib/jr-email";
+import { sendJrAssignedEmail, sendJrAssignmentRecalledEmail } from "@/lib/jr-email";
 import {
   getCenterTeamCodeFromRoles,
   getRoleAliasValues,
@@ -30,6 +30,13 @@ export type JrAssignmentInput = {
     costCenter: string;
     email: string;
   }>;
+};
+
+type JrAssignmentRecallInput = {
+  assignmentId: string;
+  reason: string;
+  user: SessionUser;
+  requestOrigin?: string;
 };
 
 type JrAssignmentRow = {
@@ -103,6 +110,7 @@ type AssignmentAccessRow = {
   jr_asg_team_code: string | null;
   jr_asg_emp_no: string | null;
   jr_asg_emp_name: string | null;
+  jr_asg_email?: string | null;
   jr_asg_status: string | null;
   jr_req_no: string;
   jr_req_status: string | null;
@@ -506,11 +514,8 @@ export async function updateAssignedJrDetail(input: {
       WHERE jr_req_id = ${jrId}
         AND jr_req_status IN (
           ${JR_STATUS.WAIT_ASSIGN},
-          ${JR_STATUS.WAIT_ACCEPT},
           ${JR_STATUS.APPROVED},
-          ${JR_STATUS.ACCEPTED},
-          ${JR_STATUS.TEC_REJECT},
-          ${JR_STATUS.IN_PROGRESS}
+          ${JR_STATUS.TEC_REJECT}
         )
         AND (
           ${isAdmin ? 1 : 0} = 1
@@ -818,6 +823,143 @@ WHERE jr_req_id = ${assignment.jr_asg_req_id}
 
     return assignment;
   });
+}
+
+export async function recallJrAssignment({
+  assignmentId,
+  reason,
+  user,
+  requestOrigin,
+}: JrAssignmentRecallInput) {
+  await ensureJrAssignTable();
+  await ensureJrWhoCanReadColumn();
+
+  const trimmedAssignmentId = assignmentId.trim();
+  const recallReason = reason.trim();
+  const { isAdmin, roleCodes } = await getUserRoleAccess(user);
+  const canDispatch = isAdmin || hasDispatcherRoleCode(roleCodes);
+  const auditUserId = await getAuditUserId(user);
+
+  if (!canDispatch) {
+    throw new Error("คุณไม่มีสิทธิ์ดึงงานกลับ");
+  }
+
+  if (!/^\d+$/.test(trimmedAssignmentId)) {
+    throw new Error("ไม่พบข้อมูลงานที่ต้องการดึงกลับ");
+  }
+
+  if (!recallReason) {
+    throw new Error("กรุณาระบุเหตุผลในการดึงงานกลับ");
+  }
+
+  if (recallReason.length > 1000) {
+    throw new Error("เหตุผลต้องไม่เกิน 1000 ตัวอักษร");
+  }
+
+  const allowedTeamCode = getCenterTeamCodeFromRoles(roleCodes, user.plantCode);
+
+  const recalledAssignment = await prisma.$transaction(async (tx) => {
+    const rows = await tx.$queryRaw<AssignmentAccessRow[]>`
+      SELECT TOP (1)
+        CONVERT(varchar(30), a.jr_asg_id) AS jr_asg_id,
+        CONVERT(varchar(30), a.jr_asg_req_id) AS jr_asg_req_id,
+        a.jr_asg_unit,
+        a.jr_asg_team_code,
+        a.jr_asg_emp_no,
+        a.jr_asg_emp_name,
+        a.jr_asg_email,
+        a.jr_asg_status,
+        r.jr_req_no,
+        r.jr_req_status
+      FROM dbo.jr_assign a WITH (UPDLOCK, HOLDLOCK)
+      INNER JOIN dbo.jr_req r WITH (UPDLOCK, HOLDLOCK)
+        ON r.jr_req_id = a.jr_asg_req_id
+      WHERE a.jr_asg_id = ${trimmedAssignmentId}
+        AND a.jr_asg_status = ${"ASSIGNED"}
+        AND a.jr_asg_accept_dt IS NULL
+        AND r.jr_req_status IN (${JR_STATUS.WAIT_ACCEPT}, ${"ASSIGNED"})
+    `;
+    const assignment = rows[0];
+
+    if (!assignment) {
+      throw new Error("ดึงงานกลับได้เฉพาะงานที่จ่ายให้ช่างแล้วและช่างยังไม่กดรับงาน");
+    }
+
+    const assignmentTeamCode = normalizeTeamCode(assignment.jr_asg_team_code);
+
+    if (!isAdmin && (!allowedTeamCode || assignmentTeamCode !== allowedTeamCode)) {
+      throw new Error("คุณไม่มีสิทธิ์ดึงงานกลับข้าม Team");
+    }
+
+    await tx.$executeRaw`
+      UPDATE dbo.jr_assign
+      SET jr_asg_status = ${"RECALLED"},
+          jr_asg_remark = ${recallReason},
+          jr_asg_upd_by = ${user.id},
+          jr_asg_upd_dt = SYSDATETIME()
+      WHERE jr_asg_id = ${trimmedAssignmentId}
+    `;
+
+    await tx.$executeRaw`
+      UPDATE dbo.jr_assign_team
+      SET jr_team_status = ${"INACTIVE"},
+          jr_team_upd_by = ${user.id},
+          jr_team_upd_dt = SYSDATETIME()
+      WHERE jr_team_asg_id = ${trimmedAssignmentId}
+        AND jr_team_status = ${"ACTIVE"}
+    `;
+
+    await tx.$executeRaw`
+      UPDATE dbo.jr_req
+      SET jr_req_status = ${JR_STATUS.WAIT_ASSIGN},
+          jr_req_status_seq = ${30},
+          jr_req_status_seq_sup = ${301},
+          jr_req_upd_by = ${auditUserId},
+          jr_req_upd_dt = SYSDATETIME()
+      WHERE jr_req_id = ${assignment.jr_asg_req_id}
+    `;
+
+    await syncJrWhoCanReadUsers(tx, assignment.jr_asg_req_id);
+
+    await tx.$executeRaw`
+      INSERT INTO dbo.jr_log (
+        jr_log_req_id,
+        jr_log_req_no,
+        jr_log_action,
+        jr_log_from,
+        jr_log_to,
+        jr_log_by,
+        jr_log_dt,
+        jr_log_remark
+      )
+      VALUES (
+        ${assignment.jr_asg_req_id},
+        ${assignment.jr_req_no},
+        ${"RECALL_ASSIGN"},
+        ${assignment.jr_req_status || JR_STATUS.WAIT_ACCEPT},
+        ${JR_STATUS.WAIT_ASSIGN},
+        ${user.id},
+        SYSDATETIME(),
+        ${`Recall ${assignment.jr_asg_unit} assignment from ${assignment.jr_asg_emp_no || assignment.jr_asg_emp_name || "-"} for JR ${assignment.jr_req_no}: ${recallReason}`}
+      )
+    `;
+
+    return assignment;
+  });
+
+  await sendJrAssignmentRecalledEmail({
+    jrReqId: recalledAssignment.jr_asg_req_id,
+    jrNo: recalledAssignment.jr_req_no,
+    unit: recalledAssignment.jr_asg_unit,
+    technicianName: recalledAssignment.jr_asg_emp_name || recalledAssignment.jr_asg_emp_no || "-",
+    technicianEmail: recalledAssignment.jr_asg_email || null,
+    reason: recallReason,
+    requestOrigin,
+  }).catch((error) => {
+    console.error("[mail] assignment recall notification failed", error);
+  });
+
+  return recalledAssignment;
 }
 
 export async function getJrAssignmentTeamMembers(

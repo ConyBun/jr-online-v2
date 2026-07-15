@@ -1,7 +1,8 @@
 "use client";
 
-import { Plus, Trash2, User } from "lucide-react";
+import { Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
+import SpeechSearchButton from "@/components/speech-search-button";
 
 type ApproverRow = {
   id: number;
@@ -50,13 +51,11 @@ export default function ApprovalListBuilder() {
                 placeholder="รหัสพนักงาน / ชื่อ-นามสกุล"
                 className="min-w-0 flex-1 rounded-l-md border border-r-0 border-slate-300 px-4 text-center text-sm text-slate-700 outline-none focus:border-[#7f1d1d]"
               />
-              <button
-                type="button"
-                className="flex w-12 items-center justify-center rounded-r-md bg-[#7f1d1d] text-white"
-                title="ค้นหาผู้อนุมัติ"
-              >
-                <User size={22} />
-              </button>
+              <SpeechSearchButton
+                onText={(text) => updateApprover(approver.id, text)}
+                title="พูดเพื่อกรอกผู้อนุมัติ"
+                className="h-10 rounded-r-md"
+              />
             </div>
             <button
               type="button"

@@ -4,6 +4,7 @@ import { unstable_noStore as noStore } from "next/cache";
 import { redirect } from "next/navigation";
 import { Prisma } from "@/generated/prisma/client";
 import AppSidebar from "@/components/app-sidebar";
+import FormSpeechSearchField from "@/components/form-speech-search-field";
 import RouteMonthPicker from "@/components/route-month-picker";
 import SubmitConfirmButton from "@/components/submit-confirm-button";
 import UserIdentityBlock from "@/components/user-identity-block";
@@ -15,7 +16,7 @@ import {
   type PendingApprovalRow,
 } from "@/lib/jr-approval";
 import { verifySessionToken } from "@/lib/session";
-import { CheckCircle2, Eye, RotateCcw, Search, Stamp, XCircle } from "lucide-react";
+import { CheckCircle2, Eye, RotateCcw, Stamp, XCircle } from "lucide-react";
 import { withAppBasePath } from "@/lib/app-paths";
 
 type ApprovalJrPageProps = {
@@ -148,21 +149,11 @@ export default async function ApprovalJrPage({ searchParams }: ApprovalJrPagePro
             {activeView === "done" ? <input type="hidden" name="view" value="done" /> : null}
             <label className="block">
               <span className="mb-1 block text-xs font-bold text-slate-500">ค้นหาเอกสาร</span>
-              <div className="flex h-10">
-                <input
-                  name="q"
-                  defaultValue={query}
-                  placeholder="ค้นหา JR No., ชื่อผู้แจ้ง, แผนก, ประเภทงาน, รหัสเครื่องจักร..."
-                  className="min-w-0 flex-1 rounded-l-md border border-r-0 border-slate-300 bg-white px-3 text-sm font-semibold text-[#111827] outline-none focus:border-[#7f1d1d]"
-                />
-                <button
-                  type="submit"
-                  className="flex w-12 items-center justify-center rounded-r-md bg-[#7f1d1d] text-white hover:bg-[#991b1b]"
-                  aria-label="ค้นหา"
-                >
-                  <Search size={18} />
-                </button>
-              </div>
+              <FormSpeechSearchField
+                name="q"
+                defaultValue={query}
+                placeholder="ค้นหา JR No., ชื่อผู้แจ้ง, แผนก, ประเภทงาน, รหัสเครื่องจักร..."
+              />
             </label>
             {query ? (
               <Link

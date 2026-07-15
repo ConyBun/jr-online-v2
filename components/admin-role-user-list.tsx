@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import { Pencil, Search, UserCheck, UserX } from "lucide-react";
 import LookupPagination from "@/components/lookup-pagination";
+import SpeechSearchButton from "@/components/speech-search-button";
 import SubmitConfirmButton from "@/components/submit-confirm-button";
 import type { JrRoleUserRow } from "@/lib/roles";
 import { withAppBasePath } from "@/lib/app-paths";
@@ -170,18 +171,28 @@ export default function AdminRoleUserList({ roleUsers }: { roleUsers: JrRoleUser
             Showing {pageInfo.items.length} of {filteredRoleUsers.length} filtered users
           </div>
         </div>
-        <label className="flex h-10 min-w-0 rounded-md border border-slate-300 bg-white sm:w-80">
-          <span className="flex w-10 items-center justify-center text-slate-400">
-            <Search size={16} />
+        <label className="flex h-10 min-w-0 rounded-md sm:w-80">
+          <span className="flex min-w-0 flex-1 rounded-l-md border border-r-0 border-slate-300 bg-white">
+            <span className="flex w-10 items-center justify-center text-slate-400">
+              <Search size={16} />
+            </span>
+            <input
+              value={query}
+              onChange={(event) => {
+                setQuery(event.target.value);
+                setPage(1);
+              }}
+              placeholder={`Search ${currentGroup.label}`}
+              className="min-w-0 flex-1 bg-transparent pr-3 text-sm font-semibold text-[#111827] outline-none placeholder:text-slate-500"
+            />
           </span>
-          <input
-            value={query}
-            onChange={(event) => {
-              setQuery(event.target.value);
+          <SpeechSearchButton
+            onText={(text) => {
+              setQuery(text);
               setPage(1);
             }}
-            placeholder={`Search ${currentGroup.label}`}
-            className="min-w-0 flex-1 rounded-r-md bg-transparent pr-3 text-sm font-semibold text-[#111827] outline-none placeholder:text-slate-500"
+            title="พูดเพื่อค้นหาผู้ใช้งาน"
+            className="h-10 rounded-r-md"
           />
         </label>
       </div>

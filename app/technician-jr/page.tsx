@@ -11,6 +11,7 @@ import {
   Wrench,
 } from "lucide-react";
 import AppSidebar from "@/components/app-sidebar";
+import PageSectionNavigator, { type PageSectionNavigatorItem } from "@/components/page-section-navigator";
 import RouteMonthPicker from "@/components/route-month-picker";
 import SuccessNoticeModal from "@/components/success-notice-modal";
 import TechnicianAssignmentActions from "@/components/technician-assignment-actions";
@@ -210,14 +211,27 @@ export default async function TechnicianJrPage({
             />
             <section className="min-w-0">
               {activeTask ? (
-                <TaskCard
-                  task={activeTask}
-                  technicianTeamCode={technicianTeamCode}
-                  teamMembers={teamMembers.filter(
-                    (member) => member.jr_team_asg_id === activeTask.jr_asg_id,
-                  )}
-                  cmmsUrl={cmmsUrl}
-                />
+                <div className="space-y-5">
+                  <PageSectionNavigator
+                    title="สถานะหน้างานช่าง"
+                    items={getTechnicianNavigatorItems({
+                      task: activeTask,
+                      teamCount: teamMembers.filter(
+                        (member) => member.jr_team_asg_id === activeTask.jr_asg_id,
+                      ).length,
+                      attachmentCount: parseTaskAttachments(activeTask.attachments_json).length,
+                      hasCmmsUrl: Boolean(cmmsUrl),
+                    })}
+                  />
+                  <TaskCard
+                    task={activeTask}
+                    technicianTeamCode={technicianTeamCode}
+                    teamMembers={teamMembers.filter(
+                      (member) => member.jr_team_asg_id === activeTask.jr_asg_id,
+                    )}
+                    cmmsUrl={cmmsUrl}
+                  />
+                </div>
               ) : (
                 <EmptyState />
               )}
@@ -418,6 +432,7 @@ function TaskCard({
         </div>
       </div>
 
+      <div id="technician-section-detail" className="scroll-mt-28">
       <div className="mt-4 grid gap-x-6 gap-y-3 text-sm md:grid-cols-2">
         <InfoLine
           label="ผู้แจ้งงาน"
@@ -441,10 +456,22 @@ function TaskCard({
           {task.jr_req_detail || "-"}
         </p>
       </div>
+      </div>
 
+      <div id="technician-section-files" className="scroll-mt-28">
       <AttachmentList
         attachments={parseTaskAttachments(task.attachments_json)}
       />
+
+      <div id="technician-section-open-jr" className="mt-4 flex scroll-mt-28 flex-wrap justify-end gap-3">
+        <Link
+          href={`/preview-jr?jrId=${encodeURIComponent(task.jr_req_id)}&from=technician`}
+          className="flex h-10 items-center gap-2 rounded-md border border-slate-300 bg-white px-4 text-sm font-bold text-[#111827] hover:bg-slate-100"
+        >
+          <Eye size={16} />
+          ดูใบงาน JR
+        </Link>
+      </div>
 
       <div className="mt-4">
         {isAccepted && cmmsUrl ? (
@@ -480,7 +507,9 @@ function TaskCard({
           </div>
         )}
       </div>
+      </div>
 
+      <div id="technician-section-team" className="scroll-mt-28">
       <TechnicianTeamPanel
         assignmentId={task.jr_asg_id}
         technicianRoleCode={getTechnicianRoleCode(task.jr_asg_unit, technicianTeamCode)}
@@ -506,18 +535,54 @@ function TaskCard({
             email: member.jr_team_email,
           }))}
       />
-
-      <div className="mt-4 flex flex-wrap justify-end gap-3">
-        <Link
-          href={`/preview-jr?jrId=${encodeURIComponent(task.jr_req_id)}&from=technician`}
-          className="flex h-10 items-center gap-2 rounded-md border border-slate-300 bg-white px-4 text-sm font-bold text-[#111827] hover:bg-slate-100"
-        >
-          <Eye size={16} />
-          ดูใบงาน JR
-        </Link>
       </div>
+
     </article>
   );
+}
+
+function getTechnicianNavigatorItems({
+  task,
+  teamCount,
+  attachmentCount,
+  hasCmmsUrl,
+}: {
+  task: TechnicianTaskRow;
+  teamCount: number;
+  attachmentCount: number;
+  hasCmmsUrl: boolean;
+}): PageSectionNavigatorItem[] {
+  const isClosedByRequest =
+    task.jr_req_status === "CLOSED" || task.jr_req_status === "IN_PROGRESS";
+  const isAccepted = task.jr_asg_status === "ACCEPTED" || isClosedByRequest;
+  const isAssigned = task.jr_asg_status === "ASSIGNED" && !isAccepted;
+
+  return [
+    {
+      id: "technician-section-detail",
+      label: "รายละเอียดงาน",
+      status: task.jr_req_detail ? "ready" : "attention",
+      hint: "ข้อมูล JR และรายละเอียดงาน",
+    },
+    {
+      id: "technician-section-open-jr",
+      label: "ดูใบงาน",
+      status: "ready",
+      hint: `เปิดใบงาน JR, ไฟล์แนบ ${attachmentCount} ไฟล์`,
+    },
+    {
+      id: "technician-section-team",
+      label: "ทีมช่างร่วมงาน",
+      status: teamCount > 0 || !isAssigned ? "ready" : "pending",
+      hint: teamCount > 0 ? `มีทีมร่วมงาน ${teamCount} คน` : "เพิ่มทีมร่วมงานหรือยืนยันว่าไม่มีทีมเพิ่ม",
+    },
+    {
+      id: "technician-section-team",
+      label: "รับงาน",
+      status: isAssigned ? "pending" : "ready",
+      hint: isAssigned ? "ตรวจทีมร่วมงานแล้วกดรับงาน" : hasCmmsUrl ? "รับงานแล้ว สามารถเปิด CMMS ได้" : "รับงานแล้ว",
+    },
+  ];
 }
 
 function AttachmentList({ attachments }: { attachments: TaskAttachment[] }) {

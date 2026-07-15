@@ -8,12 +8,14 @@ import {
   Download,
   Eye,
   FileText,
+  RotateCcw,
   XCircle,
 } from "lucide-react";
 import AppSidebar from "@/components/app-sidebar";
 import AssignmentDetailEditor from "@/components/assignment-detail-editor";
 import AssignmentDecisionActions from "@/components/assignment-decision-actions";
 import AssignmentPanel from "@/components/assignment-panel";
+import PageSectionNavigator, { type PageSectionNavigatorItem } from "@/components/page-section-navigator";
 import RouteMonthPicker from "@/components/route-month-picker";
 import UserIdentityBlock from "@/components/user-identity-block";
 import { prisma } from "@/lib/db";
@@ -94,6 +96,7 @@ export default async function AssignedJrPage({
   const params = (await searchParams) ?? {};
   const selectedJrId = getValue(params.jrId);
   const assigned = getValue(params.assigned) === "1";
+  const recalled = getValue(params.recalled) === "1";
   const revised = getValue(params.revised) === "1";
   const rejected = getValue(params.rejected) === "1";
   const error = getValue(params.error);
@@ -127,9 +130,12 @@ export default async function AssignedJrPage({
   const rejectedAssignments = assignments.filter(
     (assignment) => assignment.jr_asg_status === "REJECTED",
   );
+  const nonRecalledAssignments = assignments.filter(
+    (assignment) => assignment.jr_asg_status !== "RECALLED",
+  );
   const visibleAssignments = rejectedAssignments.length > 0
-    ? assignments
-    : assignments.filter((assignment) => assignment.jr_asg_status !== "REJECTED");
+    ? nonRecalledAssignments
+    : nonRecalledAssignments.filter((assignment) => assignment.jr_asg_status !== "REJECTED");
   const waitAssignCount = jrRows.filter((row) =>
     ["WAIT_ASSIGN", "APPROVED", "TEC_REJECT"].includes(row.jr_req_status || ""),
   ).length;
@@ -167,6 +173,12 @@ export default async function AssignedJrPage({
           <div className="mb-5 flex items-center gap-2 rounded-xl border border-green-200 bg-green-50 px-4 py-3 text-sm font-semibold text-green-800">
             <CheckCircle2 size={18} />
             มอบหมายงานเรียบร้อยแล้ว และส่งเมลแจ้งผู้รับผิดชอบตามที่เลือก
+          </div>
+        ) : null}
+        {recalled ? (
+          <div className="mb-5 flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-900">
+            <RotateCcw size={18} />
+            ดึงงานกลับเรียบร้อยแล้ว กรุณาเลือกช่างและมอบหมายงานใหม่
           </div>
         ) : null}
         {revised || rejected ? (
@@ -217,30 +229,45 @@ export default async function AssignedJrPage({
             <section className="min-w-0 space-y-5">
               {detail ? (
                 <>
+                  <PageSectionNavigator
+                    title="สถานะหน้า Center"
+                    items={getCenterNavigatorItems({
+                      status: detail.jr_req_status,
+                      attachmentCount: attachments.length,
+                      approverCount: approvers.length,
+                      assignmentCount: visibleAssignments.length,
+                      hasRejectedTechnician: rejectedAssignments.length > 0,
+                    })}
+                  />
                   {rejectedAssignments.length > 0 ? (
                     <TechnicianRejectNotice assignments={rejectedAssignments} />
                   ) : null}
                   <JrPreviewCard detail={detail} attachments={attachments} />
-                  <AssignmentDecisionActions
-                    jrId={detail.jr_req_id}
-                    status={detail.jr_req_status}
-                  />
-                  <AssignmentPanel
-                    jrId={detail.jr_req_id}
-                    defaultTeamCode={defaultAssignmentTeam}
-                    allowAllTeams={isAdmin}
-                    initialAssignments={visibleAssignments.map((assignment) => ({
-                      unit: assignment.jr_asg_unit,
-                      teamCode: assignment.jr_asg_team_code,
-                      empNo: assignment.jr_asg_emp_no,
-                      empName: assignment.jr_asg_emp_name,
-                      dept: assignment.jr_asg_dept,
-                      costCenter: assignment.jr_asg_cc,
-                      email: assignment.jr_asg_email,
-                      status: assignment.jr_asg_status,
-                      remark: assignment.jr_asg_remark,
-                    }))}
-                  />
+                  <div id="center-section-decision" className="scroll-mt-28">
+                    <AssignmentDecisionActions
+                      jrId={detail.jr_req_id}
+                      status={detail.jr_req_status}
+                    />
+                  </div>
+                  <div id="center-section-assignment" className="scroll-mt-28">
+                    <AssignmentPanel
+                      jrId={detail.jr_req_id}
+                      defaultTeamCode={defaultAssignmentTeam}
+                      allowAllTeams={isAdmin}
+                      initialAssignments={visibleAssignments.map((assignment) => ({
+                        id: assignment.jr_asg_id,
+                        unit: assignment.jr_asg_unit,
+                        teamCode: assignment.jr_asg_team_code,
+                        empNo: assignment.jr_asg_emp_no,
+                        empName: assignment.jr_asg_emp_name,
+                        dept: assignment.jr_asg_dept,
+                        costCenter: assignment.jr_asg_cc,
+                        email: assignment.jr_asg_email,
+                        status: assignment.jr_asg_status,
+                        remark: assignment.jr_asg_remark,
+                      }))}
+                    />
+                  </div>
                 </>
               ) : (
                 <EmptyState />
@@ -248,7 +275,9 @@ export default async function AssignedJrPage({
             </section>
 
             <aside className="space-y-5 xl:col-start-2 2xl:col-start-auto">
-              <ApprovalTimeline stamps={approvers} />
+              <div id="center-section-approval" className="scroll-mt-28">
+                <ApprovalTimeline stamps={approvers} />
+              </div>
             </aside>
           </div>
         )}
@@ -433,6 +462,50 @@ function TechnicianRejectNotice({
   );
 }
 
+function getCenterNavigatorItems({
+  status,
+  attachmentCount,
+  approverCount,
+  assignmentCount,
+  hasRejectedTechnician,
+}: {
+  status: string | null;
+  attachmentCount: number;
+  approverCount: number;
+  assignmentCount: number;
+  hasRejectedTechnician: boolean;
+}): PageSectionNavigatorItem[] {
+  const canDecide = status === "WAIT_ASSIGN" || status === "APPROVED" || status === "TEC_REJECT";
+  const needsAssignment = status === "WAIT_ASSIGN" || status === "APPROVED" || status === "TEC_REJECT";
+
+  return [
+    {
+      id: "center-section-detail",
+      label: "รายละเอียด JR",
+      status: "ready",
+      hint: "ข้อมูลใบงานและไฟล์แนบ",
+    },
+    {
+      id: "center-section-decision",
+      label: "ส่งกลับ/Reject",
+      status: canDecide ? "pending" : "ready",
+      hint: canDecide ? "ยังสามารถส่งกลับแก้ไขหรือ Reject ได้" : "จ่ายงานแล้ว ต้องดึงกลับก่อนหากต้องแก้ไข",
+    },
+    {
+      id: "center-section-assignment",
+      label: "มอบหมายงาน",
+      status: hasRejectedTechnician || (needsAssignment && assignmentCount === 0) ? "attention" : "ready",
+      hint: hasRejectedTechnician ? "ช่าง Reject กลับมา ต้องมอบหมายใหม่" : "เลือกทีมและช่างผู้รับผิดชอบ",
+    },
+    {
+      id: "center-section-approval",
+      label: "ผู้อนุมัติ",
+      status: approverCount > 0 ? "ready" : "pending",
+      hint: `${approverCount} รายการอนุมัติ, ไฟล์แนบ ${attachmentCount} ไฟล์`,
+    },
+  ];
+}
+
 function JrPreviewCard({
   detail,
   attachments,
@@ -443,7 +516,7 @@ function JrPreviewCard({
   const statusView = getAssignmentStatusView(detail.jr_req_status, detail.jr_status_name);
 
   return (
-    <section className="rounded-xl border border-slate-300 bg-white p-4 shadow-sm sm:p-6">
+    <section id="center-section-detail" className="scroll-mt-28 rounded-xl border border-slate-300 bg-white p-4 shadow-sm sm:p-6">
       <div className="mb-5 flex flex-wrap items-start justify-between gap-3 border-b-2 border-[#111827] pb-4">
         <div>
           <p className="text-xs font-semibold text-[#7f1d1d]">รายละเอียดใบงาน</p>
@@ -486,6 +559,7 @@ function JrPreviewCard({
       <AssignmentDetailEditor
         jrId={detail.jr_req_id}
         initialDetail={detail.jr_req_detail || ""}
+        canEdit={canEditAssignmentDetail(detail.jr_req_status)}
       />
     </section>
   );
@@ -558,6 +632,10 @@ function formatRanking(value: string | null) {
   };
 
   return value ? (labels[value] ?? value) : "-";
+}
+
+function canEditAssignmentDetail(status: string | null) {
+  return status === "WAIT_ASSIGN" || status === "APPROVED" || status === "TEC_REJECT";
 }
 
 function ApprovalTimeline({ stamps }: { stamps: JrApproverStampRow[] }) {

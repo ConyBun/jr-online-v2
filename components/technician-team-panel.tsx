@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { Plus, Search, Trash2, Users, X } from "lucide-react";
+import { CheckCircle2, Plus, Trash2, Users, X } from "lucide-react";
 import LookupPagination from "@/components/lookup-pagination";
+import SpeechSearchButton from "@/components/speech-search-button";
 import SubmitConfirmButton from "@/components/submit-confirm-button";
 
 type Employee = {
@@ -56,6 +57,7 @@ export default function TechnicianTeamPanel({
   });
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState("");
+  const [lastAddedName, setLastAddedName] = useState("");
   const searchRequestId = useRef(0);
   const searchAbortController = useRef<AbortController | null>(null);
   const membersJson = useMemo(() => JSON.stringify(members), [members]);
@@ -172,9 +174,11 @@ export default function TechnicianTeamPanel({
   const addMember = (employee: Employee) => {
     setMembers((current) => {
       if (current.some((member) => member.id === employee.id)) {
+        setLastAddedName(`${employee.name || employee.id} อยู่ในทีมแล้ว`);
         return current;
       }
 
+      setLastAddedName(`เพิ่ม ${employee.name || employee.id} เข้าทีมแล้ว`);
       return [...current, employee];
     });
   };
@@ -183,6 +187,7 @@ export default function TechnicianTeamPanel({
     setMembers((current) =>
       current.filter((member) => member.id !== employeeId),
     );
+    setLastAddedName("");
   };
 
   return (
@@ -282,6 +287,9 @@ export default function TechnicianTeamPanel({
           onGoPage={(targetPage) => searchEmployees(query, targetPage)}
           onClose={closeLookup}
           onAdd={addMember}
+          selectedMembers={members}
+          lastAddedName={lastAddedName}
+          onRemoveSelected={removeMember}
         />
       ) : null}
     </section>
@@ -308,6 +316,9 @@ function EmployeeLookupModal({
   onGoPage,
   onClose,
   onAdd,
+  selectedMembers,
+  lastAddedName,
+  onRemoveSelected,
 }: {
   query: string;
   setQuery: (value: string) => void;
@@ -319,7 +330,12 @@ function EmployeeLookupModal({
   onGoPage: (page: number) => void;
   onClose: () => void;
   onAdd: (employee: Employee) => void;
+  selectedMembers: TeamMember[];
+  lastAddedName: string;
+  onRemoveSelected: (employeeId: string) => void;
 }) {
+  const selectedIds = new Set(selectedMembers.map((member) => member.id));
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4">
       <div
@@ -342,6 +358,48 @@ function EmployeeLookupModal({
           </button>
         </div>
 
+        <div className="mb-3 rounded-lg border border-slate-200 bg-white p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-sm font-bold text-[#111827]">
+              <Users size={16} className="text-[#7f1d1d]" />
+              ทีมที่เลือกแล้ว {selectedMembers.length} คน
+            </div>
+            {lastAddedName ? (
+              <div className="flex items-center gap-1 rounded-full bg-green-50 px-2.5 py-1 text-xs font-bold text-green-700">
+                <CheckCircle2 size={14} />
+                {lastAddedName}
+              </div>
+            ) : null}
+          </div>
+          {selectedMembers.length > 0 ? (
+            <div className="mt-3 flex max-h-24 flex-wrap gap-2 overflow-auto">
+              {selectedMembers.map((member, index) => (
+                <span
+                  key={getMemberKey(member, index)}
+                  className="inline-flex max-w-full items-center gap-2 rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs font-bold text-slate-700"
+                >
+                  <span className="max-w-52 truncate">
+                    {member.name || member.id}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onRemoveSelected(member.id)}
+                    className="flex h-5 w-5 items-center justify-center rounded-full text-slate-400 hover:bg-red-50 hover:text-[#7f1d1d]"
+                    aria-label={`ลบ ${member.name || member.id}`}
+                    title={`ลบ ${member.name || member.id}`}
+                  >
+                    <X size={12} />
+                  </button>
+                </span>
+              ))}
+            </div>
+          ) : (
+            <div className="mt-2 text-xs font-semibold text-slate-500">
+              กดเพิ่มจากตารางด้านล่าง แล้วรายชื่อจะแสดงตรงนี้ก่อนบันทึก
+            </div>
+          )}
+        </div>
+
         <div className="flex h-9">
           <input
             value={query}
@@ -356,14 +414,11 @@ function EmployeeLookupModal({
             className="min-w-0 flex-1 rounded-l-md border border-r-0 border-slate-300 px-3 text-sm text-slate-700 outline-none focus:border-[#7f1d1d]"
             autoFocus
           />
-          <button
-            type="button"
-            onClick={onSearch}
-            className="flex w-24 items-center justify-center gap-2 rounded-r-md bg-[#7f1d1d] text-xs font-semibold text-white hover:bg-[#991b1b]"
-          >
-            <Search size={16} />
-            ค้นหา
-          </button>
+          <SpeechSearchButton
+            onText={setQuery}
+            title="พูดเพื่อค้นหาพนักงานเข้าทีม"
+            className="rounded-r-md"
+          />
         </div>
 
         {error ? <p className="mt-2 text-xs text-red-600">{error}</p> : null}
@@ -401,48 +456,58 @@ function EmployeeLookupModal({
             </thead>
             <tbody>
               {employees.length > 0 ? (
-                employees.map((employee, index) => (
-                  <tr
-                    key={
-                      employee.rowKey ??
-                      `${employee.id}-${employee.username ?? ""}-${index}`
-                    }
-                    onClick={() => onAdd(employee)}
-                    tabIndex={0}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter" || event.key === " ") {
-                        event.preventDefault();
-                        onAdd(employee);
+                employees.map((employee, index) => {
+                  const isSelected = selectedIds.has(employee.id);
+
+                  return (
+                    <tr
+                      key={
+                        employee.rowKey ??
+                        `${employee.id}-${employee.username ?? ""}-${index}`
                       }
-                    }}
-                    className="cursor-pointer border-t border-slate-200 hover:bg-red-50 focus:bg-red-50 focus:outline-none"
-                  >
-                    <td className="border-r border-slate-200 px-2 py-2">
-                      {employee.id}
-                    </td>
-                    <td className="border-r border-slate-200 px-2 py-2">
-                      {employee.name}
-                    </td>
-                    <td className="border-r border-slate-200 px-2 py-2">
-                      {employee.department ?? "-"}
-                    </td>
-                    <td className="border-r border-slate-200 px-2 py-2">
-                      {employee.costCenter ?? "-"}
-                    </td>
-                    <td className="px-2 py-1 text-center">
-                      <button
-                        type="button"
-                        onClick={(event) => {
-                          event.stopPropagation();
+                      onClick={() => onAdd(employee)}
+                      tabIndex={0}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter" || event.key === " ") {
+                          event.preventDefault();
                           onAdd(employee);
-                        }}
-                        className="h-7 w-14 rounded-sm bg-[#7f1d1d] text-[11px] font-semibold text-white hover:bg-[#991b1b]"
-                      >
-                        เพิ่ม
-                      </button>
-                    </td>
-                  </tr>
-                ))
+                        }
+                      }}
+                      className={[
+                        "cursor-pointer border-t border-slate-200 focus:outline-none",
+                        isSelected
+                          ? "bg-green-50 hover:bg-green-100 focus:bg-green-100"
+                          : "hover:bg-red-50 focus:bg-red-50",
+                      ].join(" ")}
+                    >
+                      <td className="border-r border-slate-200 px-2 py-2">
+                        {employee.id}
+                      </td>
+                      <td className="border-r border-slate-200 px-2 py-2">
+                        {employee.name}
+                      </td>
+                      <td className="border-r border-slate-200 px-2 py-2">
+                        {employee.department ?? "-"}
+                      </td>
+                      <td className="border-r border-slate-200 px-2 py-2">
+                        {employee.costCenter ?? "-"}
+                      </td>
+                      <td className="px-2 py-1 text-center">
+                        <button
+                          type="button"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            onAdd(employee);
+                          }}
+                          disabled={isSelected}
+                          className="h-7 w-16 rounded-sm bg-[#7f1d1d] text-[11px] font-semibold text-white hover:bg-[#991b1b] disabled:cursor-default disabled:bg-green-600"
+                        >
+                          {isSelected ? "เพิ่มแล้ว" : "เพิ่ม"}
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })
               ) : isLoading ? (
                 <tr>
                   <td
@@ -458,7 +523,7 @@ function EmployeeLookupModal({
                     colSpan={5}
                     className="px-3 py-5 text-center text-xs text-slate-500"
                   >
-                    พิมพ์คำค้นหาแล้วกดค้นหา
+                    พิมพ์คำค้นหาหรือกดพูดค้นหา
                   </td>
                 </tr>
               )}

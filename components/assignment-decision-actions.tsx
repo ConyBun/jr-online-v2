@@ -36,7 +36,7 @@ export default function AssignmentDecisionActions({
 }: AssignmentDecisionActionsProps) {
   const [activeDecision, setActiveDecision] = useState<Decision | null>(null);
   const canDecide =
-    status === "WAIT_ASSIGN" || status === "WAIT_ACCEPT" || status === "APPROVED";
+    status === "WAIT_ASSIGN" || status === "APPROVED" || status === "TEC_REJECT";
 
   if (!canDecide) {
     return null;
