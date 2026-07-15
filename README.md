@@ -202,7 +202,7 @@ IT Business Solution Team
 พบว่าเมื่อ CMMS ส่งสถานะปิดงานกลับมาให้ JR Online ผ่าน `jronline/apicmms/status-sync`
 ระบบ JR Online จะ update `dbo.jr_req` เป็น `CLOSED / 90 / 999` แล้ว
 
-แต่ฝั่ง CMMS table `dev_cmms2025.dbo.jrb_hist` หรือ `dev_cmms2025.dbo.jrp_hist`
+แต่ฝั่ง CMMS table `CMMS_2025.dbo.jrb_hist` หรือ `CMMS_2025.dbo.jrp_hist`
 ยังอาจคงค่า `jrb_job_status` / `jrp_job_status` เป็น `S_NEW`
 
 ต้องคุยกับทีม CMMS ว่า:

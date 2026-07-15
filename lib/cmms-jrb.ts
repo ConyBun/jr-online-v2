@@ -166,7 +166,7 @@ export async function syncAcceptedJrToCmmsHist({
     const jrpId = await getNextJrpId(plant);
 
     await prisma.$executeRaw`
-      MERGE [dev_cmms2025].[dbo].[jrp_hist] AS target
+      MERGE [CMMS_2025].[dbo].[jrp_hist] AS target
       USING (
         SELECT
           ${jrpId} AS jrp_id,
@@ -299,7 +299,7 @@ export async function syncAcceptedJrToCmmsHist({
   const jrbId = await getNextJrbId(plant);
 
   await prisma.$executeRaw`
-    MERGE [dev_cmms2025].[dbo].[jrb_hist] AS target
+    MERGE [CMMS_2025].[dbo].[jrb_hist] AS target
     USING (
       SELECT
         ${jrbId} AS jrb_id,
@@ -461,7 +461,7 @@ async function getNextJrbId(plant: string) {
 
   const rows = await prisma.$queryRaw<NextIdRow[]>`
     SELECT MAX(CAST(SUBSTRING(jrb_id, 14, 5) AS INT)) AS nbr
-    FROM [dev_cmms2025].[dbo].[jrb_hist]
+    FROM [CMMS_2025].[dbo].[jrb_hist]
     WHERE SUBSTRING(jrb_id, 1, 12) = ${prefix}
       AND jrb_plant = ${plant}
   `;
@@ -484,7 +484,7 @@ async function getNextJrpId(plant: string) {
 
   const rows = await prisma.$queryRaw<NextIdRow[]>`
     SELECT MAX(CAST(SUBSTRING(jrp_id, 14, 5) AS INT)) AS nbr
-    FROM [dev_cmms2025].[dbo].[jrp_hist]
+    FROM [CMMS_2025].[dbo].[jrp_hist]
     WHERE SUBSTRING(jrp_id, 1, 12) = ${prefix}
       AND jrp_plant = ${plant}
   `;
@@ -506,13 +506,13 @@ async function replaceJrbEngineeringDetails({
   actor: string | null;
 }) {
   await prisma.$executeRaw`
-    DELETE FROM [dev_cmms2025].[dbo].[jrb_eng_det]
+    DELETE FROM [CMMS_2025].[dbo].[jrb_eng_det]
     WHERE jrb_eng_jrb_id = ${jrbId}
   `;
 
   for (const [index, memberCode] of memberCodes.entries()) {
     await prisma.$executeRaw`
-      INSERT INTO [dev_cmms2025].[dbo].[jrb_eng_det] (
+      INSERT INTO [CMMS_2025].[dbo].[jrb_eng_det] (
         jrb_eng_id,
         jrb_eng_jrb_id,
         jrb_eng_plant,
@@ -548,13 +548,13 @@ async function replaceJrpEngineeringDetails({
   actor: string | null;
 }) {
   await prisma.$executeRaw`
-    DELETE FROM [dev_cmms2025].[dbo].[jrp_eng_det]
+    DELETE FROM [CMMS_2025].[dbo].[jrp_eng_det]
     WHERE jrp_eng_jrp_id = ${jrpId}
   `;
 
   for (const [index, memberCode] of memberCodes.entries()) {
     await prisma.$executeRaw`
-      INSERT INTO [dev_cmms2025].[dbo].[jrp_eng_det] (
+      INSERT INTO [CMMS_2025].[dbo].[jrp_eng_det] (
         jrp_eng_id,
         jrp_eng_jrp_id,
         jrp_eng_plant,

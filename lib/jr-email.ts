@@ -102,6 +102,16 @@ type JrAssignmentRecallEmailInput = {
   requestOrigin?: string;
 };
 
+type JrTechnicianAcceptReminderRow = JrEmailRequestRow & {
+  jr_asg_id: string;
+  jr_asg_unit: string | null;
+  jr_asg_emp_no: string | null;
+  jr_asg_emp_name: string | null;
+  jr_asg_email: string | null;
+  jr_asg_waiting_since: string | null;
+  overdue_days: number | null;
+};
+
 type JrAssignmentMailTokenRow = {
   jr_asg_id: string;
   jr_asg_req_id: string;
@@ -120,6 +130,17 @@ type JrTeamMemberEmailRow = {
 
 type JrOverdueCenterRequestRow = JrEmailRequestRow & {
   jr_req_waiting_since: string | null;
+  overdue_days?: number | null;
+};
+
+type JrOverdueApprovalRequestRow = JrEmailRequestRow & {
+  jr_appr_id: string;
+  jr_appr_seq: number;
+  jr_appr_emp_no: string | null;
+  jr_appr_name: string | null;
+  emp_email_bus: string | null;
+  jr_appr_waiting_since: string | null;
+  overdue_days: number | null;
 };
 
 const ASSIGNMENT_NOTIFICATION_ROLES = [
@@ -145,8 +166,23 @@ const CENTER_NOTIFICATION_ROLES = [
 const CENTER_ADMIN_NOTIFICATION_ROLES = ["C_ADMIN"] as const;
 const CENTER_OVERDUE_ADMIN_LOG_ACTION = "CENTER_OVERDUE_ADMIN_MAIL";
 const CENTER_OVERDUE_ADMIN_DAYS = 3;
+const CENTER_OVERDUE_PLANT_LOG_ACTION = "CENTER_PLANT_OVERDUE_MAIL";
+const CENTER_OVERDUE_PLANT_DAYS = 1;
+const TECHNICIAN_ACCEPT_REMINDER_LOG_ACTION = "TECHNICIAN_ACCEPT_REMINDER_MAIL";
+const TECHNICIAN_ACCEPT_REMINDER_DAYS = 1;
+const APPROVAL_REMINDER_LOG_ACTION = "APPROVAL_REMINDER_MAIL";
+const APPROVAL_REMINDER_DAYS = 3;
 
 const MAX_MAIL_ATTACHMENT_BYTES = 7 * 1024 * 1024;
+const DEFAULT_CMMS_BASE_URL = "https://smartappce03.scgceramics.com/cmmsadmin2025/";
+
+function getCmmsBaseUrl() {
+  return (
+    process.env.CMMS_BASE_URL?.trim() ||
+    process.env.NEXT_PUBLIC_CMMS_BASE_URL?.trim() ||
+    DEFAULT_CMMS_BASE_URL
+  );
+}
 
 type SendJrSubmittedEmailInput = {
   jrReqId: string;
@@ -831,6 +867,7 @@ export async function sendJrAssignmentAcceptedEmailFromAssignment({
 
   const baseUrl = getAppBaseUrl(requestOrigin);
   const viewUrl = `${baseUrl}/preview-jr?jrId=${encodeURIComponent(assignment.jr_req_id)}`;
+  const cmmsUrl = getCmmsBaseUrl();
   const requestInput = buildRequestInputFromEmailRow(assignment);
   const { attachmentSummary, mailAttachments } = await buildMailAttachmentInfo(
     attachments,
@@ -932,12 +969,20 @@ export async function sendJrAssignmentAcceptedEmailFromAssignment({
       formLine("หน่วยงาน", assignmentUnitLabel),
       formLine("ช่างผู้รับงาน", technicianName),
     ].join(""),
-    actions: emailButton({
-      href: viewUrl,
-      label: "เปิดดู JR",
-      color: "#111827",
-      width: 108,
-    }),
+    actions: [
+      emailButton({
+        href: viewUrl,
+        label: "เปิดดู JR",
+        color: "#111827",
+        width: 108,
+      }),
+      emailButton({
+        href: cmmsUrl,
+        label: "Open CMMS",
+        color: "#047857",
+        width: 116,
+      }),
+    ].join(""),
     footer: "อีเมลนี้ส่งถึงผู้แจ้งงานและผู้ดูแล/ผู้มอบหมายงาน",
   });
 
@@ -1153,8 +1198,12 @@ export async function sendJrReadyForAssignmentEmailByJrNo({
 
 export async function sendOverdueCenterAdminNotifications({
   requestOrigin,
+  dryRun = false,
+  detail = false,
 }: {
   requestOrigin?: string;
+  dryRun?: boolean;
+  detail?: boolean;
 } = {}) {
   const [requests, roleRecipients] = await Promise.all([
     getOverdueCenterRequestsForAdminNotification(),
@@ -1179,8 +1228,24 @@ export async function sendOverdueCenterAdminNotifications({
   }
 
   let notified = 0;
+  const details: Array<Record<string, unknown>> = [];
 
   for (const request of requests) {
+    if (dryRun) {
+      if (detail) {
+        details.push(buildReminderDetail({
+          jrNo: request.jr_req_no,
+          recipientName: "C_ADMIN",
+          recipientEmail: adminEmails.join(", "),
+          waitingSince: request.jr_req_waiting_since,
+          overdueDays: request.overdue_days,
+          target: "centerAdmin",
+        }));
+      }
+      notified += 1;
+      continue;
+    }
+
     const [attachments, approvers] = await Promise.all([
       getAttachments(request.jr_req_id),
       getAllApprovers(request.jr_req_id),
@@ -1237,8 +1302,512 @@ export async function sendOverdueCenterAdminNotifications({
   }
 
   return {
-    status: "sent" as const,
+    status: dryRun ? "dry-run" as const : "sent" as const,
     notified,
+    dryRun,
+    ...(detail ? { details } : {}),
+  };
+}
+
+export async function sendOverdueCenterPlantNotifications({
+  requestOrigin,
+  dryRun = false,
+  detail = false,
+}: {
+  requestOrigin?: string;
+  dryRun?: boolean;
+  detail?: boolean;
+} = {}) {
+  const requests = await getOverdueCenterRequestsForPlantNotification();
+
+  if (requests.length === 0) {
+    return {
+      status: "skipped" as const,
+      notified: 0,
+      skipped: 0,
+      reason: "No overdue Center Plant JR requests",
+    };
+  }
+
+  let notified = 0;
+  let skipped = 0;
+  const details: Array<Record<string, unknown>> = [];
+
+  for (const request of requests) {
+    const centerRoles = getCenterNotificationRolesForJrNo(request.jr_req_no);
+    const roleRecipients = await getCenterRoleRecipients(centerRoles);
+    const fallbackRecipients = roleRecipients.length > 0
+      ? []
+      : await getCenterRoleRecipientsFallback(centerRoles);
+    const broadFallbackRecipients =
+      roleRecipients.length > 0 || fallbackRecipients.length > 0
+        ? []
+        : await getCenterRoleRecipients(getPlantAgnosticCenterRoles(centerRoles));
+    const directFallbackRecipients =
+      roleRecipients.length > 0 || fallbackRecipients.length > 0 || broadFallbackRecipients.length > 0
+        ? []
+        : await getCenterRoleRecipientsDirect(centerRoles);
+    const recipientEmails = Array.from(
+      new Set(
+        [
+          ...roleRecipients,
+          ...fallbackRecipients,
+          ...broadFallbackRecipients,
+          ...directFallbackRecipients,
+        ]
+          .map((recipient) => recipient.jr_role_email?.trim())
+          .filter((email): email is string => Boolean(email)),
+      ),
+    );
+
+    if (recipientEmails.length === 0) {
+      if (detail) {
+        details.push(buildReminderDetail({
+          jrNo: request.jr_req_no,
+          recipientName: "Center Plant",
+          recipientEmail: "",
+          waitingSince: request.jr_req_waiting_since,
+          overdueDays: request.overdue_days,
+          target: "centerPlant",
+          status: "skipped",
+          reason: "Center recipients were not found",
+        }));
+      }
+      skipped += 1;
+      continue;
+    }
+
+    if (dryRun) {
+      if (detail) {
+        details.push(buildReminderDetail({
+          jrNo: request.jr_req_no,
+          recipientName: "Center Plant",
+          recipientEmail: recipientEmails.join(", "),
+          waitingSince: request.jr_req_waiting_since,
+          overdueDays: request.overdue_days,
+          target: "centerPlant",
+        }));
+      }
+      notified += 1;
+      continue;
+    }
+
+    const [attachments, approvers] = await Promise.all([
+      getAttachments(request.jr_req_id),
+      getAllApprovers(request.jr_req_id),
+    ]);
+    const baseUrl = getAppBaseUrl(requestOrigin);
+    const viewUrl = `${baseUrl}/assigned-jr?jrId=${encodeURIComponent(request.jr_req_id)}`;
+    const requestInput = buildRequestInputFromEmailRow(request);
+    const { attachmentSummary, mailAttachments } = await buildMailAttachmentInfo(
+      attachments,
+      requestInput,
+    );
+    const overdueDays = request.overdue_days ?? CENTER_OVERDUE_PLANT_DAYS;
+    const subject = `[JR Online] ค้างที่ Center เกิน ${overdueDays} วัน / JR ${request.jr_req_no}`;
+    const text = [
+      `JR No.: ${request.jr_req_no}`,
+      `สถานะ: ค้างที่ Center เกิน ${overdueDays} วัน`,
+      `ค้างตั้งแต่: ${request.jr_req_waiting_since || "-"}`,
+      `ผู้สร้างเอกสาร: ${formatCreatorDisplay(request)}`,
+      `ผู้แจ้งงาน: ${formatPersonDisplay(request.jr_req_emp_name, request.jr_req_emp_no)}`.trim(),
+      `รหัสเครื่องจักร: ${formatMachineForEmail(request)}`,
+      `Cost Center: ${formatCostCenterForEmail(request)}`,
+      `ประเภทงาน: ${request.jr_req_work_type || "-"}`,
+      `รายละเอียดงาน: ${formatDetailWithMachine(request)}`,
+      "",
+      `เปิดหน้า Center: ${viewUrl}`,
+    ].join("\n");
+    const html = standardJrEmailHtml({
+      jrNo: request.jr_req_no,
+      title: `ค้างที่ Center เกิน ${overdueDays} วัน`,
+      recipientName: "ผู้ใช้ Center",
+      request,
+      attachmentNames: attachmentSummary,
+      approvers,
+      extraLines: [
+        `<div style="margin: 10px 0 16px; border: 1px solid #fed7aa; background: #fff7ed; color: #9a3412; padding: 12px; font-size: 14px; font-weight: 800;">JR นี้ค้างที่ Center เกิน ${overdueDays} วัน กรุณาตรวจสอบและมอบหมายงาน</div>`,
+        formLine("ค้างตั้งแต่", request.jr_req_waiting_since || "-"),
+      ].join(""),
+      actions: emailButton({
+        href: viewUrl,
+        label: "เปิดหน้า Center",
+        color: "#7f1d1d",
+        width: 120,
+      }),
+      footer: "อีเมลนี้ส่งถึง Center ของ Plant เนื่องจาก JR ยังรอมอบหมายงานที่ Center",
+    });
+
+    const result = await sendMail({
+      to: recipientEmails.join(","),
+      subject,
+      text,
+      html,
+      attachments: mailAttachments,
+    });
+
+    if (result.status === "sent") {
+      await markOverdueCenterPlantNotificationSent(
+        request.jr_req_id,
+        request.jr_req_no,
+        recipientEmails,
+        overdueDays,
+      );
+      notified += 1;
+    } else {
+      skipped += 1;
+    }
+  }
+
+  return {
+    status: dryRun ? "dry-run" as const : notified > 0 ? "sent" as const : "skipped" as const,
+    notified,
+    skipped,
+    dryRun,
+    ...(detail ? { details } : {}),
+  };
+}
+
+export async function sendOverdueApprovalReminderNotifications({
+  requestOrigin,
+  dryRun = false,
+  detail = false,
+}: {
+  requestOrigin?: string;
+  dryRun?: boolean;
+  detail?: boolean;
+} = {}) {
+  const requests = await getOverdueApprovalRequestsForReminder();
+
+  if (requests.length === 0) {
+    return {
+      status: "skipped" as const,
+      notified: 0,
+      skipped: 0,
+      reason: "No overdue approval JR requests",
+    };
+  }
+
+  let notified = 0;
+  let skipped = 0;
+  const details: Array<Record<string, unknown>> = [];
+
+  for (const request of requests) {
+    const approverEmail = request.emp_email_bus?.trim();
+
+    if (!approverEmail) {
+      if (detail) {
+        details.push(buildReminderDetail({
+          jrNo: request.jr_req_no,
+          recipientName: formatPersonDisplay(request.jr_appr_name, request.jr_appr_emp_no),
+          recipientEmail: "",
+          waitingSince: request.jr_appr_waiting_since,
+          overdueDays: request.overdue_days,
+          target: `approverStep${request.jr_appr_seq}`,
+          status: "skipped",
+          reason: "Approver email was not found",
+        }));
+      }
+      skipped += 1;
+      continue;
+    }
+
+    if (dryRun) {
+      if (detail) {
+        details.push(buildReminderDetail({
+          jrNo: request.jr_req_no,
+          recipientName: formatPersonDisplay(request.jr_appr_name, request.jr_appr_emp_no),
+          recipientEmail: approverEmail,
+          waitingSince: request.jr_appr_waiting_since,
+          overdueDays: request.overdue_days,
+          target: `approverStep${request.jr_appr_seq}`,
+        }));
+      }
+      notified += 1;
+      continue;
+    }
+
+    const [attachments, approvers] = await Promise.all([
+      getAttachments(request.jr_req_id),
+      getAllApprovers(request.jr_req_id),
+    ]);
+    const baseUrl = getAppBaseUrl(requestOrigin);
+    const viewUrl = `${baseUrl}/preview-jr?jrId=${encodeURIComponent(request.jr_req_id)}`;
+    const tokens = await createApprovalTokens({
+      jrReqId: request.jr_req_id,
+      jrApprId: request.jr_appr_id,
+      empNo: request.jr_appr_emp_no || "",
+      createdBy: "SYSTEM",
+    });
+    const approveUrl = `${baseUrl}/email-approval?token=${encodeURIComponent(tokens.APPROVED)}&action=APPROVED`;
+    const reviseUrl = `${baseUrl}/email-approval?token=${encodeURIComponent(tokens.REVISE)}&action=REVISE`;
+    const rejectUrl = `${baseUrl}/email-approval?token=${encodeURIComponent(tokens.REJECTED)}&action=REJECTED`;
+    const requestInput = buildRequestInputFromEmailRow(request);
+    const { attachmentSummary, mailAttachments } = await buildMailAttachmentInfo(
+      attachments,
+      requestInput,
+    );
+    const approverName = formatPersonDisplay(request.jr_appr_name, request.jr_appr_emp_no);
+    const overdueDays = request.overdue_days ?? APPROVAL_REMINDER_DAYS;
+    const subject = `[JR Online] Reminder: รออนุมัติ JR ${request.jr_req_no} เกิน ${overdueDays} วัน`;
+    const text = [
+      `เรียน ${approverName}`,
+      `เรื่อง แจ้งเตือน JR รออนุมัติเกิน ${overdueDays} วัน`,
+      "",
+      `JR No.: ${request.jr_req_no}`,
+      `ผู้อนุมัติปัจจุบัน: ${approverName}`,
+      `ค้างตั้งแต่: ${request.jr_appr_waiting_since || "-"}`,
+      `ผู้สร้างเอกสาร: ${formatCreatorDisplay(request)}`,
+      `ผู้แจ้งงาน: ${formatPersonDisplay(request.jr_req_emp_name, request.jr_req_emp_no)}`,
+      `แผนก: ${request.jr_req_dept || "-"}`,
+      `รหัสเครื่องจักร: ${formatMachineForEmail(request)}`,
+      `ประเภทค่าใช้จ่าย: ${request.jr_req_cost_type || "-"}`,
+      `Cost Center: ${formatCostCenterForEmail(request)}`,
+      `Cost Element: ${formatCostElementForEmail(request)}`,
+      `Ranking: ${formatRanking(request.jr_req_rank || "")}`,
+      `รายละเอียดงาน: ${formatDetailWithMachine(request)}`,
+      `ไฟล์แนบ: ${attachmentSummary}`,
+      "",
+      `Approve: ${approveUrl}`,
+      `Revise: ${reviseUrl}`,
+      `Reject: ${rejectUrl}`,
+      `เปิดดู JR: ${viewUrl}`,
+    ].join("\n");
+    const html = standardJrEmailHtml({
+      jrNo: request.jr_req_no,
+      title: `แจ้งเตือนรออนุมัติเกิน ${overdueDays} วัน`,
+      recipientName: approverName,
+      request,
+      attachmentNames: attachmentSummary,
+      approvers,
+      extraLines: [
+        `<div style="margin: 10px 0 16px; border: 1px solid #fecaca; background: #fef2f2; color: #991b1b; padding: 12px; font-size: 14px; font-weight: 800;">JR นี้รออนุมัติจากท่านเกิน ${overdueDays} วันแล้ว กรุณาตรวจสอบและดำเนินการ</div>`,
+        formLine("ผู้อนุมัติปัจจุบัน", approverName),
+        formLine("ค้างตั้งแต่", request.jr_appr_waiting_since || "-"),
+      ].join(""),
+      actions: [
+        emailButton({
+          href: approveUrl,
+          label: "Approve",
+          color: "#16a34a",
+          width: 92,
+        }),
+        emailButton({
+          href: reviseUrl,
+          label: "Revise",
+          color: "#f59e0b",
+          width: 86,
+        }),
+        emailButton({
+          href: rejectUrl,
+          label: "Reject",
+          color: "#dc2626",
+          width: 86,
+        }),
+        emailButton({
+          href: viewUrl,
+          label: "เปิดดู JR",
+          color: "#111827",
+          width: 108,
+        }),
+      ].join(""),
+      footer: `อีเมลนี้เป็นการแจ้งเตือนอัตโนมัติ เนื่องจาก JR ค้างอนุมัติเกิน ${APPROVAL_REMINDER_DAYS} วัน`,
+    });
+
+    const result = await sendMail({
+      to: approverEmail,
+      subject,
+      text,
+      html,
+      attachments: mailAttachments,
+    });
+
+    if (result.status === "sent") {
+      await markOverdueApprovalReminderSent(request);
+      notified += 1;
+    } else {
+      skipped += 1;
+    }
+  }
+
+  return {
+    status: dryRun ? "dry-run" as const : notified > 0 ? "sent" as const : "skipped" as const,
+    notified,
+    skipped,
+    dryRun,
+    ...(detail ? { details } : {}),
+  };
+}
+
+export async function sendOverdueTechnicianAcceptReminderNotifications({
+  requestOrigin,
+  dryRun = false,
+  detail = false,
+}: {
+  requestOrigin?: string;
+  dryRun?: boolean;
+  detail?: boolean;
+} = {}) {
+  const assignments = await getOverdueTechnicianAcceptAssignmentsForReminder();
+
+  if (assignments.length === 0) {
+    return {
+      status: "skipped" as const,
+      notified: 0,
+      skipped: 0,
+      reason: "No overdue technician accept assignments",
+    };
+  }
+
+  let notified = 0;
+  let skipped = 0;
+  const details: Array<Record<string, unknown>> = [];
+
+  for (const assignment of assignments) {
+    const technicianEmail = assignment.jr_asg_email?.trim();
+
+    if (!technicianEmail) {
+      if (detail) {
+        details.push(buildReminderDetail({
+          jrNo: assignment.jr_req_no,
+          recipientName: formatPersonDisplay(assignment.jr_asg_emp_name, assignment.jr_asg_emp_no),
+          recipientEmail: "",
+          waitingSince: assignment.jr_asg_waiting_since,
+          overdueDays: assignment.overdue_days,
+          target: `assignment${assignment.jr_asg_id}`,
+          status: "skipped",
+          reason: "Technician email was not found",
+          unit: formatAssignmentUnitForEmail(assignment.jr_asg_unit),
+        }));
+      }
+      skipped += 1;
+      continue;
+    }
+
+    if (dryRun) {
+      if (detail) {
+        details.push(buildReminderDetail({
+          jrNo: assignment.jr_req_no,
+          recipientName: formatPersonDisplay(assignment.jr_asg_emp_name, assignment.jr_asg_emp_no),
+          recipientEmail: technicianEmail,
+          waitingSince: assignment.jr_asg_waiting_since,
+          overdueDays: assignment.overdue_days,
+          target: `assignment${assignment.jr_asg_id}`,
+          unit: formatAssignmentUnitForEmail(assignment.jr_asg_unit),
+        }));
+      }
+      notified += 1;
+      continue;
+    }
+
+    const [attachments, approvers] = await Promise.all([
+      getAttachments(assignment.jr_req_id),
+      getAllApprovers(assignment.jr_req_id),
+    ]);
+    const baseUrl = getAppBaseUrl(requestOrigin);
+    const viewUrl = `${baseUrl}/preview-jr?jrId=${encodeURIComponent(assignment.jr_req_id)}`;
+    const assignmentToken = assignment.jr_asg_emp_no
+      ? await createAssignmentToken({
+          assignmentId: assignment.jr_asg_id,
+          jrReqId: assignment.jr_req_id,
+          jrReqNo: assignment.jr_req_no,
+          empNo: assignment.jr_asg_emp_no,
+          createdBy: "SYSTEM",
+        })
+      : "";
+    const acceptUrl = assignmentToken
+      ? `${baseUrl}/email-assignment?token=${encodeURIComponent(assignmentToken)}&action=ACCEPT`
+      : "";
+    const rejectUrl = assignmentToken
+      ? `${baseUrl}/email-assignment?token=${encodeURIComponent(assignmentToken)}&action=REJECT`
+      : "";
+    const requestInput = buildRequestInputFromEmailRow(assignment);
+    const { attachmentSummary, mailAttachments } = await buildMailAttachmentInfo(
+      attachments,
+      requestInput,
+    );
+    const technicianName = formatPersonDisplay(assignment.jr_asg_emp_name, assignment.jr_asg_emp_no);
+    const unitLabel = formatAssignmentUnitForEmail(assignment.jr_asg_unit);
+    const overdueDays = assignment.overdue_days ?? TECHNICIAN_ACCEPT_REMINDER_DAYS;
+    const subject = `[JR Online] Reminder: รอช่างรับงานเกิน ${overdueDays} วัน / JR ${assignment.jr_req_no}`;
+    const text = [
+      `เรียน ${technicianName}`,
+      `เรื่อง แจ้งเตือนงาน JR รอรับงานเกิน ${overdueDays} วัน`,
+      "",
+      `JR No.: ${assignment.jr_req_no}`,
+      `หน่วยงาน: ${unitLabel}`,
+      `ช่างผู้รับงาน: ${technicianName}`,
+      `ค้างตั้งแต่: ${assignment.jr_asg_waiting_since || "-"}`,
+      `ผู้สร้างเอกสาร: ${formatCreatorDisplay(assignment)}`,
+      `ผู้แจ้งงาน: ${formatPersonDisplay(assignment.jr_req_emp_name, assignment.jr_req_emp_no)}`,
+      `รหัสเครื่องจักร: ${formatMachineForEmail(assignment)}`,
+      `Cost Center: ${formatCostCenterForEmail(assignment)}`,
+      `ประเภทงาน: ${assignment.jr_req_work_type || "-"}`,
+      `รายละเอียดงาน: ${formatDetailWithMachine(assignment)}`,
+      `ไฟล์แนบ: ${attachmentSummary}`,
+      "",
+      acceptUrl ? `รับงาน: ${acceptUrl}` : "",
+      rejectUrl ? `ปฏิเสธงาน: ${rejectUrl}` : "",
+      `เปิดดู JR: ${viewUrl}`,
+    ].filter(Boolean).join("\n");
+    const html = standardJrEmailHtml({
+      jrNo: assignment.jr_req_no,
+      title: `แจ้งเตือนรอช่างรับงานเกิน ${overdueDays} วัน`,
+      recipientName: technicianName,
+      request: assignment,
+      attachmentNames: attachmentSummary,
+      approvers,
+      extraLines: [
+        `<div style="margin: 10px 0 16px; border: 1px solid #fed7aa; background: #fff7ed; color: #9a3412; padding: 12px; font-size: 14px; font-weight: 800;">งานนี้รอช่างรับงานเกิน ${overdueDays} วันแล้ว กรุณายืนยันรับงานหรือปฏิเสธงาน</div>`,
+        formLine("หน่วยงาน", unitLabel),
+        formLine("ช่างผู้รับงาน", technicianName),
+        formLine("ค้างตั้งแต่", assignment.jr_asg_waiting_since || "-"),
+      ].join(""),
+      actions: [
+        acceptUrl ? emailButton({
+          href: acceptUrl,
+          label: "รับงาน",
+          color: "#16a34a",
+          width: 112,
+        }) : "",
+        rejectUrl ? emailButton({
+          href: rejectUrl,
+          label: "ปฏิเสธงาน",
+          color: "#7f1d1d",
+          width: 112,
+        }) : "",
+        emailButton({
+          href: viewUrl,
+          label: "เปิดดู JR",
+          color: "#111827",
+          width: 108,
+        }),
+      ].join(""),
+      footer: `อีเมลนี้เป็นการแจ้งเตือนอัตโนมัติ เนื่องจากงานค้างรับเกิน ${TECHNICIAN_ACCEPT_REMINDER_DAYS} วัน`,
+    });
+
+    const result = await sendMail({
+      to: technicianEmail,
+      subject,
+      text,
+      html,
+      attachments: mailAttachments,
+    });
+
+    if (result.status === "sent") {
+      await markOverdueTechnicianAcceptReminderSent(assignment);
+      notified += 1;
+    } else {
+      skipped += 1;
+    }
+  }
+
+  return {
+    status: dryRun ? "dry-run" as const : notified > 0 ? "sent" as const : "skipped" as const,
+    notified,
+    skipped,
+    dryRun,
+    ...(detail ? { details } : {}),
   };
 }
 
@@ -1762,7 +2331,8 @@ async function getOverdueCenterRequestsForAdminNotification() {
       r.jr_req_op_status,
       r.jr_req_cr_by,
       creator.creator_name AS jr_req_cr_name,
-      CONVERT(varchar(16), r.jr_req_upd_dt, 120) AS jr_req_waiting_since
+      CONVERT(varchar(16), r.jr_req_upd_dt, 120) AS jr_req_waiting_since,
+      DATEDIFF(day, r.jr_req_upd_dt, SYSDATETIME()) AS overdue_days
     FROM dbo.jr_req r
     OUTER APPLY (
       SELECT TOP (1)
@@ -1806,6 +2376,282 @@ async function getOverdueCenterRequestsForAdminNotification() {
           AND l.jr_log_action = ${CENTER_OVERDUE_ADMIN_LOG_ACTION}
       )
     ORDER BY r.jr_req_upd_dt ASC, r.jr_req_id ASC
+  `;
+}
+
+async function getOverdueCenterRequestsForPlantNotification() {
+  return await prisma.$queryRaw<JrOverdueCenterRequestRow[]>`
+    SELECT TOP (50)
+      CONVERT(varchar(30), r.jr_req_id) AS jr_req_id,
+      r.jr_req_no,
+      CONVERT(varchar(10), r.jr_req_need_dt, 23) AS jr_req_need_dt,
+      r.jr_req_emp_no,
+      r.jr_req_emp_name,
+      r.jr_req_dept,
+      r.jr_req_cc,
+      cc.cc_desc_eng AS jr_req_cc_name,
+      r.jr_req_mc_code,
+      mc.tmm_mc_name AS jr_req_mc_name,
+      r.jr_req_cost_type,
+      r.jr_req_work_type,
+      r.jr_req_rank,
+      r.jr_req_budget_no,
+      r.jr_req_ac_code,
+      r.jr_req_ac_name,
+      r.jr_req_detail,
+      r.jr_req_op_status,
+      r.jr_req_cr_by,
+      creator.creator_name AS jr_req_cr_name,
+      CONVERT(varchar(16), r.jr_req_upd_dt, 120) AS jr_req_waiting_since,
+      DATEDIFF(day, r.jr_req_upd_dt, SYSDATETIME()) AS overdue_days
+    FROM dbo.jr_req r
+    OUTER APPLY (
+      SELECT TOP (1)
+        cc.cc_desc_eng
+      FROM dbo.cc_mstr cc
+      WHERE LTRIM(RTRIM(cc.cc_ctr)) = LTRIM(RTRIM(r.jr_req_cc))
+        OR REPLACE(LTRIM(RTRIM(cc.cc_ctr)), '-', '') = REPLACE(LTRIM(RTRIM(r.jr_req_cc)), '-', '')
+      ORDER BY
+        CASE WHEN LTRIM(RTRIM(cc.cc_ctr)) = LTRIM(RTRIM(r.jr_req_cc)) THEN 0 ELSE 1 END,
+        cc.cc_ctr ASC
+    ) cc
+    OUTER APPLY (
+      SELECT TOP (1)
+        mc.tmm_mc_name
+      FROM dbo.tmm_mc_mstr mc
+      WHERE LTRIM(RTRIM(mc.tmm_mc_code)) = LTRIM(RTRIM(r.jr_req_mc_code))
+      ORDER BY mc.tmm_mc_code ASC
+    ) mc
+    OUTER APPLY (
+      SELECT TOP (1)
+        NULLIF(LTRIM(RTRIM(CONCAT(
+          COALESCE(emp.emp_th_firstname, emp.emp_en_firstname, ''),
+          ' ',
+          COALESCE(emp.emp_th_lastname, emp.emp_en_lastname, '')
+        ))), '') AS creator_name
+      FROM dbo.emp_mstr emp
+      WHERE emp.emp_person_num = r.jr_req_cr_by
+        OR emp.emp_scg_emp_id = r.jr_req_cr_by
+        OR emp.emp_user_id = r.jr_req_cr_by
+        OR emp.emp_email_bus = r.jr_req_cr_by
+      ORDER BY
+        CASE WHEN emp.emp_user_id = r.jr_req_cr_by THEN 0 ELSE 1 END,
+        emp.emp_person_num ASC
+    ) creator
+    WHERE r.jr_req_status IN (${"WAIT_ASSIGN"}, ${"APPROVED"}, ${"TEC_REJECT"})
+      AND r.jr_req_upd_dt <= DATEADD(day, ${-CENTER_OVERDUE_PLANT_DAYS}, SYSDATETIME())
+      AND NOT EXISTS (
+        SELECT 1
+        FROM dbo.jr_log l
+        WHERE l.jr_log_req_id = r.jr_req_id
+          AND l.jr_log_action = ${CENTER_OVERDUE_PLANT_LOG_ACTION}
+          AND CONVERT(date, l.jr_log_dt) = CONVERT(date, SYSDATETIME())
+      )
+    ORDER BY r.jr_req_upd_dt ASC, r.jr_req_id ASC
+  `;
+}
+
+async function getOverdueApprovalRequestsForReminder() {
+  return await prisma.$queryRaw<JrOverdueApprovalRequestRow[]>`
+    SELECT TOP (50)
+      CONVERT(varchar(30), r.jr_req_id) AS jr_req_id,
+      r.jr_req_no,
+      CONVERT(varchar(10), r.jr_req_need_dt, 23) AS jr_req_need_dt,
+      r.jr_req_emp_no,
+      r.jr_req_emp_name,
+      r.jr_req_dept,
+      r.jr_req_cc,
+      cc.cc_desc_eng AS jr_req_cc_name,
+      r.jr_req_mc_code,
+      mc.tmm_mc_name AS jr_req_mc_name,
+      r.jr_req_cost_type,
+      r.jr_req_work_type,
+      r.jr_req_rank,
+      r.jr_req_budget_no,
+      r.jr_req_ac_code,
+      r.jr_req_ac_name,
+      r.jr_req_detail,
+      r.jr_req_op_status,
+      r.jr_req_cr_by,
+      creator.creator_name AS jr_req_cr_name,
+      CONVERT(varchar(30), ap.jr_appr_id) AS jr_appr_id,
+      ap.jr_appr_seq,
+      ap.jr_appr_emp_no,
+      ap.jr_appr_name,
+      COALESCE(direct_emp.emp_email_bus, requester_manager.emp_manager_email) AS emp_email_bus,
+      CONVERT(varchar(16), ap.jr_appr_cr_dt, 120) AS jr_appr_waiting_since,
+      DATEDIFF(day, ap.jr_appr_cr_dt, SYSDATETIME()) AS overdue_days
+    FROM dbo.jr_req r
+    JOIN dbo.jr_appr ap
+      ON ap.jr_appr_req_id = r.jr_req_id
+    OUTER APPLY (
+      SELECT TOP (1)
+        e.emp_email_bus
+      FROM dbo.emp_mstr e
+      WHERE e.emp_person_num = ap.jr_appr_emp_no
+        OR e.emp_user_id = ap.jr_appr_emp_no
+        OR e.emp_scg_emp_id = ap.jr_appr_emp_no
+      ORDER BY
+        CASE WHEN e.emp_scg_emp_id = ap.jr_appr_emp_no THEN 0 ELSE 1 END,
+        e.emp_person_num ASC
+    ) direct_emp
+    OUTER APPLY (
+      SELECT TOP (1)
+        requester.emp_manager_email,
+        requester.emp_manager_per_num,
+        requester.emp_manager_user_id,
+        requester.emp_manager_name
+      FROM dbo.emp_mstr requester
+      WHERE requester.emp_person_num = r.jr_req_emp_no
+        OR requester.emp_user_id = r.jr_req_emp_no
+        OR requester.emp_scg_emp_id = r.jr_req_emp_no
+      ORDER BY
+        CASE WHEN requester.emp_scg_emp_id = r.jr_req_emp_no THEN 0 ELSE 1 END,
+        requester.emp_person_num ASC
+    ) requester_manager_source
+    OUTER APPLY (
+      SELECT
+        requester_manager_source.emp_manager_email
+      WHERE requester_manager_source.emp_manager_email IS NOT NULL
+        AND (
+          requester_manager_source.emp_manager_per_num = ap.jr_appr_emp_no
+          OR requester_manager_source.emp_manager_user_id = ap.jr_appr_emp_no
+          OR requester_manager_source.emp_manager_name = ap.jr_appr_name
+        )
+    ) requester_manager
+    OUTER APPLY (
+      SELECT TOP (1)
+        cc.cc_desc_eng
+      FROM dbo.cc_mstr cc
+      WHERE LTRIM(RTRIM(cc.cc_ctr)) = LTRIM(RTRIM(r.jr_req_cc))
+        OR REPLACE(LTRIM(RTRIM(cc.cc_ctr)), '-', '') = REPLACE(LTRIM(RTRIM(r.jr_req_cc)), '-', '')
+      ORDER BY
+        CASE WHEN LTRIM(RTRIM(cc.cc_ctr)) = LTRIM(RTRIM(r.jr_req_cc)) THEN 0 ELSE 1 END,
+        cc.cc_ctr ASC
+    ) cc
+    OUTER APPLY (
+      SELECT TOP (1)
+        mc.tmm_mc_name
+      FROM dbo.tmm_mc_mstr mc
+      WHERE LTRIM(RTRIM(mc.tmm_mc_code)) = LTRIM(RTRIM(r.jr_req_mc_code))
+      ORDER BY mc.tmm_mc_code ASC
+    ) mc
+    OUTER APPLY (
+      SELECT TOP (1)
+        NULLIF(LTRIM(RTRIM(CONCAT(
+          COALESCE(emp.emp_th_firstname, emp.emp_en_firstname, ''),
+          ' ',
+          COALESCE(emp.emp_th_lastname, emp.emp_en_lastname, '')
+        ))), '') AS creator_name
+      FROM dbo.emp_mstr emp
+      WHERE emp.emp_person_num = r.jr_req_cr_by
+        OR emp.emp_scg_emp_id = r.jr_req_cr_by
+        OR emp.emp_user_id = r.jr_req_cr_by
+        OR emp.emp_email_bus = r.jr_req_cr_by
+      ORDER BY
+        CASE WHEN emp.emp_user_id = r.jr_req_cr_by THEN 0 ELSE 1 END,
+        emp.emp_person_num ASC
+    ) creator
+    WHERE r.jr_req_status = ${"WAIT_APPROVE"}
+      AND ap.jr_appr_status = ${"WAIT"}
+      AND ap.jr_appr_seq = (
+        SELECT MIN(next_ap.jr_appr_seq)
+        FROM dbo.jr_appr next_ap
+        WHERE next_ap.jr_appr_req_id = r.jr_req_id
+          AND next_ap.jr_appr_status = ${"WAIT"}
+      )
+      AND ap.jr_appr_cr_dt <= DATEADD(day, ${-APPROVAL_REMINDER_DAYS}, SYSDATETIME())
+      AND NOT EXISTS (
+        SELECT 1
+        FROM dbo.jr_log l
+        WHERE l.jr_log_req_id = r.jr_req_id
+          AND l.jr_log_action = ${APPROVAL_REMINDER_LOG_ACTION}
+          AND l.jr_log_to = CONCAT('APPROVER_STEP_', ap.jr_appr_seq)
+          AND CONVERT(date, l.jr_log_dt) = CONVERT(date, SYSDATETIME())
+      )
+    ORDER BY ap.jr_appr_cr_dt ASC, r.jr_req_id ASC
+  `;
+}
+
+async function getOverdueTechnicianAcceptAssignmentsForReminder() {
+  return await prisma.$queryRaw<JrTechnicianAcceptReminderRow[]>`
+    SELECT TOP (50)
+      CONVERT(varchar(30), r.jr_req_id) AS jr_req_id,
+      r.jr_req_no,
+      CONVERT(varchar(10), r.jr_req_need_dt, 23) AS jr_req_need_dt,
+      r.jr_req_emp_no,
+      r.jr_req_emp_name,
+      r.jr_req_dept,
+      r.jr_req_cc,
+      cc.cc_desc_eng AS jr_req_cc_name,
+      r.jr_req_mc_code,
+      mc.tmm_mc_name AS jr_req_mc_name,
+      r.jr_req_cost_type,
+      r.jr_req_work_type,
+      r.jr_req_rank,
+      r.jr_req_budget_no,
+      r.jr_req_ac_code,
+      r.jr_req_ac_name,
+      r.jr_req_detail,
+      r.jr_req_op_status,
+      r.jr_req_cr_by,
+      creator.creator_name AS jr_req_cr_name,
+      CONVERT(varchar(30), a.jr_asg_id) AS jr_asg_id,
+      a.jr_asg_unit,
+      a.jr_asg_emp_no,
+      a.jr_asg_emp_name,
+      a.jr_asg_email,
+      CONVERT(varchar(16), a.jr_asg_cr_dt, 120) AS jr_asg_waiting_since,
+      DATEDIFF(day, a.jr_asg_cr_dt, SYSDATETIME()) AS overdue_days
+    FROM dbo.jr_assign a
+    JOIN dbo.jr_req r
+      ON r.jr_req_id = a.jr_asg_req_id
+    OUTER APPLY (
+      SELECT TOP (1)
+        cc.cc_desc_eng
+      FROM dbo.cc_mstr cc
+      WHERE LTRIM(RTRIM(cc.cc_ctr)) = LTRIM(RTRIM(r.jr_req_cc))
+        OR REPLACE(LTRIM(RTRIM(cc.cc_ctr)), '-', '') = REPLACE(LTRIM(RTRIM(r.jr_req_cc)), '-', '')
+      ORDER BY
+        CASE WHEN LTRIM(RTRIM(cc.cc_ctr)) = LTRIM(RTRIM(r.jr_req_cc)) THEN 0 ELSE 1 END,
+        cc.cc_ctr ASC
+    ) cc
+    OUTER APPLY (
+      SELECT TOP (1)
+        mc.tmm_mc_name
+      FROM dbo.tmm_mc_mstr mc
+      WHERE LTRIM(RTRIM(mc.tmm_mc_code)) = LTRIM(RTRIM(r.jr_req_mc_code))
+      ORDER BY mc.tmm_mc_code ASC
+    ) mc
+    OUTER APPLY (
+      SELECT TOP (1)
+        NULLIF(LTRIM(RTRIM(CONCAT(
+          COALESCE(emp.emp_th_firstname, emp.emp_en_firstname, ''),
+          ' ',
+          COALESCE(emp.emp_th_lastname, emp.emp_en_lastname, '')
+        ))), '') AS creator_name
+      FROM dbo.emp_mstr emp
+      WHERE emp.emp_person_num = r.jr_req_cr_by
+        OR emp.emp_scg_emp_id = r.jr_req_cr_by
+        OR emp.emp_user_id = r.jr_req_cr_by
+        OR emp.emp_email_bus = r.jr_req_cr_by
+      ORDER BY
+        CASE WHEN emp.emp_user_id = r.jr_req_cr_by THEN 0 ELSE 1 END,
+        emp.emp_person_num ASC
+    ) creator
+    WHERE r.jr_req_status = ${"WAIT_ACCEPT"}
+      AND a.jr_asg_status = ${"ASSIGNED"}
+      AND a.jr_asg_accept_dt IS NULL
+      AND a.jr_asg_cr_dt <= DATEADD(day, ${-TECHNICIAN_ACCEPT_REMINDER_DAYS}, SYSDATETIME())
+      AND NOT EXISTS (
+        SELECT 1
+        FROM dbo.jr_log l
+        WHERE l.jr_log_req_id = r.jr_req_id
+          AND l.jr_log_action = ${TECHNICIAN_ACCEPT_REMINDER_LOG_ACTION}
+          AND l.jr_log_to = CONCAT('ASSIGNMENT_', CONVERT(varchar(30), a.jr_asg_id))
+          AND CONVERT(date, l.jr_log_dt) = CONVERT(date, SYSDATETIME())
+      )
+    ORDER BY a.jr_asg_cr_dt ASC, a.jr_asg_id ASC
   `;
 }
 
@@ -1889,6 +2735,88 @@ async function markOverdueCenterAdminNotificationSent(jrReqId: string, jrNo: str
       ${"SYSTEM"},
       SYSDATETIME(),
       ${`Notify C_ADMIN after Center pending over ${CENTER_OVERDUE_ADMIN_DAYS} days`}
+    )
+  `;
+}
+
+async function markOverdueCenterPlantNotificationSent(
+  jrReqId: string,
+  jrNo: string,
+  recipientEmails: readonly string[],
+  overdueDays: number,
+) {
+  await prisma.$executeRaw`
+    INSERT INTO dbo.jr_log (
+      jr_log_req_id,
+      jr_log_req_no,
+      jr_log_action,
+      jr_log_from,
+      jr_log_to,
+      jr_log_by,
+      jr_log_dt,
+      jr_log_remark
+    )
+    VALUES (
+      ${jrReqId},
+      ${jrNo},
+      ${CENTER_OVERDUE_PLANT_LOG_ACTION},
+      ${"WAIT_ASSIGN"},
+      ${"CENTER_PLANT"},
+      ${"SYSTEM"},
+      SYSDATETIME(),
+      ${`Notify Plant Center after pending over ${overdueDays} days: ${recipientEmails.join(", ")}`}
+    )
+  `;
+}
+
+async function markOverdueApprovalReminderSent(request: JrOverdueApprovalRequestRow) {
+  await prisma.$executeRaw`
+    INSERT INTO dbo.jr_log (
+      jr_log_req_id,
+      jr_log_req_no,
+      jr_log_action,
+      jr_log_from,
+      jr_log_to,
+      jr_log_by,
+      jr_log_dt,
+      jr_log_remark
+    )
+    VALUES (
+      ${request.jr_req_id},
+      ${request.jr_req_no},
+      ${APPROVAL_REMINDER_LOG_ACTION},
+      ${"WAIT_APPROVE"},
+      ${`APPROVER_STEP_${request.jr_appr_seq}`},
+      ${"SYSTEM"},
+      SYSDATETIME(),
+      ${`Reminder to approver ${request.jr_appr_seq} after pending over ${APPROVAL_REMINDER_DAYS} days`}
+    )
+  `;
+}
+
+async function markOverdueTechnicianAcceptReminderSent(
+  assignment: JrTechnicianAcceptReminderRow,
+) {
+  await prisma.$executeRaw`
+    INSERT INTO dbo.jr_log (
+      jr_log_req_id,
+      jr_log_req_no,
+      jr_log_action,
+      jr_log_from,
+      jr_log_to,
+      jr_log_by,
+      jr_log_dt,
+      jr_log_remark
+    )
+    VALUES (
+      ${assignment.jr_req_id},
+      ${assignment.jr_req_no},
+      ${TECHNICIAN_ACCEPT_REMINDER_LOG_ACTION},
+      ${"WAIT_ACCEPT"},
+      ${`ASSIGNMENT_${assignment.jr_asg_id}`},
+      ${"SYSTEM"},
+      SYSDATETIME(),
+      ${`Reminder to technician ${assignment.jr_asg_emp_no || assignment.jr_asg_emp_name || "-"} after pending accept over ${TECHNICIAN_ACCEPT_REMINDER_DAYS} days`}
     )
   `;
 }
@@ -2345,6 +3273,52 @@ function formatCodeName(
   if (cleanName) return cleanName;
 
   return "-";
+}
+
+function formatMachineForEmail(request: JrEmailRequestRow) {
+  return formatCodeName(request.jr_req_mc_code, request.jr_req_mc_name);
+}
+
+function formatCostCenterForEmail(request: JrEmailRequestRow) {
+  return formatCodeName(request.jr_req_cc, request.jr_req_cc_name);
+}
+
+function formatCostElementForEmail(request: JrEmailRequestRow) {
+  return formatCodeName(request.jr_req_ac_code, request.jr_req_ac_name);
+}
+
+function buildReminderDetail({
+  jrNo,
+  recipientName,
+  recipientEmail,
+  waitingSince,
+  overdueDays,
+  target,
+  status = "would-send",
+  reason = "",
+  unit = "",
+}: {
+  jrNo: string;
+  recipientName: string;
+  recipientEmail: string;
+  waitingSince: string | null | undefined;
+  overdueDays: number | null | undefined;
+  target: string;
+  status?: string;
+  reason?: string;
+  unit?: string;
+}) {
+  return {
+    status,
+    jrNo,
+    target,
+    unit,
+    recipientName,
+    recipientEmail,
+    waitingSince: waitingSince || "-",
+    overdueDays: overdueDays ?? null,
+    reason,
+  };
 }
 
 // eslint-disable-next-line @typescript-eslint/no-unused-vars

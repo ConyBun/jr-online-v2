@@ -1127,7 +1127,7 @@ function getCmmsUrl() {
   return (
     process.env.CMMS_BASE_URL?.trim() ||
     process.env.NEXT_PUBLIC_CMMS_BASE_URL?.trim() ||
-    "https://smartappce03.scgceramics.com/dev_cmmsadmin2025/"
+    "https://smartappce03.scgceramics.com/cmmsadmin2025/"
   );
 }
 

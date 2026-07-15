@@ -1,6 +1,11 @@
 import Link from "next/link";
 import { CloseWindowButton } from "@/components/close-window-button";
 
+const CMMS_URL =
+  process.env.CMMS_BASE_URL?.trim() ||
+  process.env.NEXT_PUBLIC_CMMS_BASE_URL?.trim() ||
+  "https://smartappce03.scgceramics.com/cmmsadmin2025/";
+
 type EmailAssignmentResultPageProps = {
   searchParams?: Promise<Record<string, string | string[] | undefined>>;
 };
@@ -70,7 +75,7 @@ export default async function EmailAssignmentResultPage({
         <div className="mt-6 flex flex-wrap justify-center gap-3">
           {status === "accepted" ? (
             <Link
-              href="https://smartappce03.scgceramics.com/dev_cmmsadmin2025/"
+              href={CMMS_URL}
               className="inline-flex h-11 items-center rounded-md bg-[#111827] px-6 text-sm font-bold text-white hover:bg-black"
             >
               Open CMMS
