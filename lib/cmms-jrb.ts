@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db";
-import { mapPlantCodeToConfiguredTeamCode } from "@/lib/plant-codes";
+import { Prisma } from "@/generated/prisma/client";
+import { mapPlantCodeToCmmsPlantCode } from "@/lib/plant-codes";
 import type { SessionUser } from "@/lib/session";
 
 type CmmsJrbSourceRow = {
@@ -28,6 +29,20 @@ type CmmsJrbMemberRow = {
 
 type NextIdRow = {
   nbr: number | null;
+};
+
+const DEFAULT_CMMS_DATABASE_NAME = "Dev_CMMS2025";
+type CmmsTableName =
+  "jrb_hist" |
+  "jrp_hist" |
+  "jrb_eng_det" |
+  "jrp_eng_det";
+
+const CMMS_BD_COLUMN_CANDIDATES: Record<CmmsTableName, readonly string[]> = {
+  jrb_hist: ["jrb_bd", "jrb_business_division", "jrb_bu"],
+  jrp_hist: ["jrp_bd", "jrp_business_division", "jrp_bu"],
+  jrb_eng_det: ["jrb_eng_bd", "jrb_eng_business_division", "jrb_eng_bu"],
+  jrp_eng_det: ["jrp_eng_bd", "jrp_eng_business_division", "jrp_eng_bu"],
 };
 
 export async function syncAcceptedJrToCmmsHist({
@@ -103,6 +118,16 @@ export async function syncAcceptedJrToCmmsHist({
     "DEF";
 
   const plant = mapCmmsPlantCode(rawPlant);
+  const breakdownPlant = getCmmsBreakdownPlantCode(plant);
+
+  console.log("[cmms] sync target", {
+    jrNo: source.jr_req_no,
+    database: getCmmsDatabaseName(),
+    rawPlant,
+    plant,
+    breakdownPlant,
+    workType: source.jr_req_work_type,
+  });
 
   const memberRows = await prisma.$queryRaw<CmmsJrbMemberRow[]>`
     SELECT
@@ -166,7 +191,7 @@ export async function syncAcceptedJrToCmmsHist({
     const jrpId = await getNextJrpId(plant);
 
     await prisma.$executeRaw`
-      MERGE [dev_cmms_2025].[dbo].[jrp_hist] AS target
+      MERGE ${cmmsTable("jrp_hist")} AS target
       USING (
         SELECT
           ${jrpId} AS jrp_id,
@@ -292,14 +317,16 @@ export async function syncAcceptedJrToCmmsHist({
     return {
       status: "synced" as const,
       target: "jrp_hist" as const,
+      database: getCmmsDatabaseName(),
+      plant,
       jrpId,
     };
   }
 
-  const jrbId = await getNextJrbId(plant);
+  const jrbId = await getNextJrbId(breakdownPlant);
 
   await prisma.$executeRaw`
-    MERGE [dev_cmms_2025].[dbo].[jrb_hist] AS target
+    MERGE ${cmmsTable("jrb_hist")} AS target
     USING (
       SELECT
         ${jrbId} AS jrb_id,
@@ -325,7 +352,7 @@ export async function syncAcceptedJrToCmmsHist({
 
         ${truncate(source.jr_req_mc_code, 15)} AS jrb_mc_code,
 
-        ${truncate(plant, 8)} AS jrb_plant,
+        ${truncate(breakdownPlant, 8)} AS jrb_plant,
 
         ${detail || null} AS jrb_detail,
 
@@ -434,14 +461,26 @@ export async function syncAcceptedJrToCmmsHist({
 
   await replaceJrbEngineeringDetails({
     jrbId,
-    plant,
+    plant: breakdownPlant,
     memberCodes,
     actor,
+  });
+  await applyOptionalCmmsBdCode({
+    tableName: "jrb_hist",
+    idColumn: "jrb_id",
+    id: jrbId,
+  });
+  await applyOptionalCmmsBdCode({
+    tableName: "jrb_eng_det",
+    idColumn: "jrb_eng_jrb_id",
+    id: jrbId,
   });
 
   return {
     status: "synced" as const,
     target: "jrb_hist" as const,
+    database: getCmmsDatabaseName(),
+    plant: breakdownPlant,
     jrbId,
   };
 }
@@ -458,11 +497,12 @@ async function getNextJrbId(plant: string) {
   const engym = `${year}${month}`;
 
   const prefix = `${plant}-JRB-${engym}`;
+  const prefixLike = `${prefix}-%`;
 
   const rows = await prisma.$queryRaw<NextIdRow[]>`
-    SELECT MAX(CAST(SUBSTRING(jrb_id, 14, 5) AS INT)) AS nbr
-    FROM [dev_cmms_2025].[dbo].[jrb_hist]
-    WHERE SUBSTRING(jrb_id, 1, 12) = ${prefix}
+    SELECT MAX(TRY_CAST(SUBSTRING(jrb_id, LEN(${prefix}) + 2, 5) AS INT)) AS nbr
+    FROM ${cmmsTable("jrb_hist")}
+    WHERE jrb_id LIKE ${prefixLike}
       AND jrb_plant = ${plant}
   `;
 
@@ -481,11 +521,12 @@ async function getNextJrpId(plant: string) {
   const engym = `${year}${month}`;
 
   const prefix = `${plant}-JRP-${engym}`;
+  const prefixLike = `${prefix}-%`;
 
   const rows = await prisma.$queryRaw<NextIdRow[]>`
-    SELECT MAX(CAST(SUBSTRING(jrp_id, 14, 5) AS INT)) AS nbr
-    FROM [dev_cmms_2025].[dbo].[jrp_hist]
-    WHERE SUBSTRING(jrp_id, 1, 12) = ${prefix}
+    SELECT MAX(TRY_CAST(SUBSTRING(jrp_id, LEN(${prefix}) + 2, 5) AS INT)) AS nbr
+    FROM ${cmmsTable("jrp_hist")}
+    WHERE jrp_id LIKE ${prefixLike}
       AND jrp_plant = ${plant}
   `;
 
@@ -506,13 +547,13 @@ async function replaceJrbEngineeringDetails({
   actor: string | null;
 }) {
   await prisma.$executeRaw`
-    DELETE FROM [dev_cmms_2025].[dbo].[jrb_eng_det]
+    DELETE FROM ${cmmsTable("jrb_eng_det")}
     WHERE jrb_eng_jrb_id = ${jrbId}
   `;
 
   for (const [index, memberCode] of memberCodes.entries()) {
     await prisma.$executeRaw`
-      INSERT INTO [dev_cmms_2025].[dbo].[jrb_eng_det] (
+      INSERT INTO ${cmmsTable("jrb_eng_det")} (
         jrb_eng_id,
         jrb_eng_jrb_id,
         jrb_eng_plant,
@@ -548,13 +589,13 @@ async function replaceJrpEngineeringDetails({
   actor: string | null;
 }) {
   await prisma.$executeRaw`
-    DELETE FROM [dev_cmms_2025].[dbo].[jrp_eng_det]
+    DELETE FROM ${cmmsTable("jrp_eng_det")}
     WHERE jrp_eng_jrp_id = ${jrpId}
   `;
 
   for (const [index, memberCode] of memberCodes.entries()) {
     await prisma.$executeRaw`
-      INSERT INTO [dev_cmms_2025].[dbo].[jrp_eng_det] (
+      INSERT INTO ${cmmsTable("jrp_eng_det")} (
         jrp_eng_id,
         jrp_eng_jrp_id,
         jrp_eng_plant,
@@ -645,15 +686,15 @@ function mapProjectJobType(value: string | null) {
   }
 
   if (upperWorkType === "REP" || workType.includes("งานแจ้งซ่อม")) {
-    return "Rep";
+    return "REP";
   }
 
   if (upperWorkType === "REPEM" || workType.includes("งานเร่งด่วน")) {
-    return "RepEm";
+    return "REPEM";
   }
 
   if (upperWorkType === "SAFETY" || workType.includes("งานความปลอดภัย")) {
-    return "Safety";
+    return "SAFETY";
   }
 
   if (workType.includes("งานอื่น") || workType.includes("อื่น")) {
@@ -679,5 +720,70 @@ function truncate(value: string | null | undefined, maxLength: number) {
 function mapCmmsPlantCode(value: string | null | undefined) {
   const plant = value?.trim().toUpperCase() || "";
 
-  return mapPlantCodeToConfiguredTeamCode(plant) || plant || "DEF";
+  return mapPlantCodeToCmmsPlantCode(plant) || plant || "DEF";
+}
+
+function getCmmsBreakdownPlantCode(fallbackPlant: string) {
+  return fallbackPlant;
+}
+
+function cmmsTable(tableName: CmmsTableName) {
+  return Prisma.raw(`[${getCmmsDatabaseName()}].[dbo].[${tableName}]`);
+}
+
+function cmmsColumn(columnName: string) {
+  return Prisma.raw(`[${normalizeCmmsIdentifier(columnName)}]`);
+}
+
+function cmmsQualifiedTableName(tableName: CmmsTableName) {
+  return `${getCmmsDatabaseName()}.dbo.${tableName}`;
+}
+
+function getCmmsDatabaseName() {
+  return normalizeCmmsIdentifier(process.env.CMMS_DB_NAME) || DEFAULT_CMMS_DATABASE_NAME;
+}
+
+function getCmmsBdCode() {
+  return normalizeCmmsIdentifier(process.env.CMMS_BD_CODE);
+}
+
+async function applyOptionalCmmsBdCode({
+  tableName,
+  idColumn,
+  id,
+}: {
+  tableName: CmmsTableName;
+  idColumn: string;
+  id: string;
+}) {
+  const bdCode = getCmmsBdCode();
+
+  if (!bdCode) {
+    return;
+  }
+
+  for (const columnName of CMMS_BD_COLUMN_CANDIDATES[tableName]) {
+    await prisma.$executeRaw`
+      IF COL_LENGTH(${cmmsQualifiedTableName(tableName)}, ${columnName}) IS NOT NULL
+      BEGIN
+        UPDATE ${cmmsTable(tableName)}
+        SET ${cmmsColumn(columnName)} = ${truncate(bdCode, 8)}
+        WHERE ${cmmsColumn(idColumn)} = ${id}
+      END
+    `;
+  }
+}
+
+function normalizeCmmsIdentifier(value: string | null | undefined) {
+  const normalized = value?.trim();
+
+  if (!normalized) {
+    return "";
+  }
+
+  if (!/^[A-Za-z0-9_]+$/.test(normalized)) {
+    throw new Error(`Invalid CMMS identifier: ${normalized}`);
+  }
+
+  return normalized;
 }

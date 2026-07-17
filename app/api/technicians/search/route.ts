@@ -278,6 +278,7 @@ export async function GET(request: Request) {
       email: row.emp_email || row.jr_role_email,
       roleCode: normalizeRole(row.jr_role_role),
       teamCode: getRoleTeamCode(row.jr_role_role),
+      plantCode: getRoleTeamCode(row.jr_role_role),
     })),
     pagination: {
       page,

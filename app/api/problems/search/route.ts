@@ -1,6 +1,6 @@
 import { cookies } from "next/headers";
 import { prisma } from "@/lib/db";
-import { mapPlantCodeToConfiguredTeamCode } from "@/lib/plant-codes";
+import { mapPlantCodeToCmmsPlantCode } from "@/lib/plant-codes";
 import { verifySessionToken } from "@/lib/session";
 
 export const runtime = "nodejs";
@@ -38,7 +38,7 @@ export async function GET(request: Request) {
           pbm_detail
         FROM dbo.pbm_mstr
         WHERE
-          (${plantFilter} IS NULL OR pbm_plant = ${plantFilter})
+          (${plantFilter} IS NULL OR LTRIM(RTRIM(pbm_plant)) = ${plantFilter})
           AND ISNULL(pbm_active, 1) = 1
           AND (
             pbm_code LIKE ${codeLikeQuery}
@@ -57,7 +57,7 @@ export async function GET(request: Request) {
           pbm_detail
         FROM dbo.pbm_mstr
         WHERE
-          (${plantFilter} IS NULL OR pbm_plant = ${plantFilter})
+          (${plantFilter} IS NULL OR LTRIM(RTRIM(pbm_plant)) = ${plantFilter})
           AND ISNULL(pbm_active, 1) = 1
         ORDER BY pbm_code ASC
         OFFSET ${offset} ROWS FETCH NEXT ${fetchSize} ROWS ONLY
@@ -95,7 +95,7 @@ async function getProblemTotal(
         SELECT COUNT(1) AS total
         FROM dbo.pbm_mstr
         WHERE
-          (${plantFilter} IS NULL OR pbm_plant = ${plantFilter})
+          (${plantFilter} IS NULL OR LTRIM(RTRIM(pbm_plant)) = ${plantFilter})
           AND ISNULL(pbm_active, 1) = 1
           AND (
             pbm_code LIKE ${codeLikeQuery}
@@ -107,7 +107,7 @@ async function getProblemTotal(
         SELECT COUNT(1) AS total
         FROM dbo.pbm_mstr
         WHERE
-          (${plantFilter} IS NULL OR pbm_plant = ${plantFilter})
+          (${plantFilter} IS NULL OR LTRIM(RTRIM(pbm_plant)) = ${plantFilter})
           AND ISNULL(pbm_active, 1) = 1
       `;
 
@@ -124,5 +124,5 @@ function mapProblemPlant(plantCode: string | null | undefined) {
 
   if (!normalizedPlant || normalizedPlant === "SCG") return null;
 
-  return mapPlantCodeToConfiguredTeamCode(normalizedPlant) || normalizedPlant;
+  return mapPlantCodeToCmmsPlantCode(normalizedPlant) || normalizedPlant;
 }

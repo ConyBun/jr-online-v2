@@ -11,6 +11,7 @@ type Machine = {
   name: string;
   location: string;
   model: string;
+  plant: string;
 };
 
 type Pagination = {
@@ -291,6 +292,10 @@ export default function MachineLookup({
                       Model
                     </th>
 
+                    <th className="border-r px-2 py-2">
+                      Plant
+                    </th>
+
                     <th className="px-2 py-2">
                       Select
                     </th>
@@ -321,6 +326,10 @@ export default function MachineLookup({
                           {item.model}
                         </td>
 
+                        <td className="border-r px-2 py-2 text-center font-semibold">
+                          {item.plant}
+                        </td>
+
                         <td className="px-2 py-1 text-center">
                           <button
                             type="button"
@@ -338,7 +347,7 @@ export default function MachineLookup({
                   ) : isLoading ? (
                     <tr>
                       <td
-                        colSpan={5}
+                        colSpan={6}
                         className="px-3 py-5 text-center text-xs text-slate-500"
                       >
                         Searching...
@@ -347,7 +356,7 @@ export default function MachineLookup({
                   ) : (
                     <tr>
                       <td
-                        colSpan={5}
+                        colSpan={6}
                         className="px-3 py-5 text-center text-xs text-slate-500"
                       >
                         Type keyword to search

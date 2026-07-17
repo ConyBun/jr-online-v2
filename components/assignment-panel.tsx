@@ -18,6 +18,7 @@ type Employee = {
   email: string | null;
   roleCode?: string | null;
   teamCode?: string | null;
+  plantCode?: string | null;
 };
 
 type AssignmentUnit = {
@@ -83,6 +84,7 @@ export default function AssignmentPanel({
         department: assignment.dept,
         costCenter: assignment.costCenter,
         email: assignment.email,
+        plantCode: assignment.teamCode || null,
       },
     ]),
   );
@@ -477,7 +479,7 @@ export default function AssignmentPanel({
                             {employee.name || employee.username || employee.id}
                           </div>
                           <div className="truncate text-xs text-slate-500">
-                            {employee.department ?? "-"} / {employee.costCenter ?? "-"}
+                            {employee.plantCode ?? employee.teamCode ?? "-"} / {employee.department ?? "-"} / {employee.costCenter ?? "-"}
                           </div>
                         </>
                       ) : (
@@ -728,6 +730,7 @@ function EmployeeLookupModal({
             <colgroup>
               <col className="w-[95px]" />
               <col />
+              <col className="w-[72px]" />
               <col className="w-[150px]" />
               <col className="w-[100px]" />
               <col className="w-[82px]" />
@@ -736,6 +739,7 @@ function EmployeeLookupModal({
               <tr>
                 <th className="border-b border-r border-slate-300 px-2 py-2">รหัส</th>
                 <th className="border-b border-r border-slate-300 px-2 py-2">ชื่อ-นามสกุล</th>
+                <th className="border-b border-r border-slate-300 px-2 py-2">Plant</th>
                 <th className="border-b border-r border-slate-300 px-2 py-2">แผนก</th>
                 <th className="border-b border-r border-slate-300 px-2 py-2">Cost Center</th>
                 <th className="border-b border-slate-300 px-2 py-2">เลือก</th>
@@ -758,6 +762,7 @@ function EmployeeLookupModal({
                   >
                     <td className="border-r border-slate-200 px-2 py-2">{employee.id}</td>
                     <td className="border-r border-slate-200 px-2 py-2">{employee.name}</td>
+                    <td className="border-r border-slate-200 px-2 py-2 text-center font-semibold text-slate-900">{employee.plantCode ?? employee.teamCode ?? "-"}</td>
                     <td className="border-r border-slate-200 px-2 py-2">{employee.department ?? "-"}</td>
                     <td className="border-r border-slate-200 px-2 py-2">{employee.costCenter ?? "-"}</td>
                     <td className="px-2 py-1 text-center">
@@ -776,13 +781,13 @@ function EmployeeLookupModal({
                 ))
               ) : isLoading ? (
                 <tr>
-                  <td colSpan={5} className="px-3 py-5 text-center text-xs text-slate-500">
+                  <td colSpan={6} className="px-3 py-5 text-center text-xs text-slate-500">
                     กำลังค้นหา...
                   </td>
                 </tr>
               ) : (
                 <tr>
-                  <td colSpan={5} className="px-3 py-5 text-center text-xs text-slate-500">
+                  <td colSpan={6} className="px-3 py-5 text-center text-xs text-slate-500">
                     พิมพ์คำค้นหาหรือกดพูดค้นหา
                   </td>
                 </tr>

@@ -30,6 +30,16 @@ export function mapPlantCodeToConfiguredCompanyCode(value?: string | null) {
   return option?.companyCode ?? null;
 }
 
+export function mapPlantCodeToCmmsPlantCode(value?: string | null) {
+  const plantCode = value?.trim().toUpperCase() || "";
+
+  if (!plantCode) {
+    return "";
+  }
+
+  return getCmmsPlantMap()[plantCode] || mapPlantCodeToConfiguredTeamCode(plantCode) || plantCode;
+}
+
 export function normalizeTeamCodeFromConfig(value?: string | null) {
   const teamCode = value?.trim().toUpperCase();
   const option = PLANT_OPTIONS.find(
@@ -47,4 +57,37 @@ export function isKnownTeamCode(value?: string | null) {
 
 function isPlantCode(value: string): value is PlantCode {
   return (PLANT_CODES as readonly string[]).includes(value);
+}
+
+function getCmmsPlantMap(): Record<string, string> {
+  return {
+    NKIE: "NE1",
+    NE1: "NE1",
+    HK: "HK1",
+    HK1: "HK1",
+    NK1: "NK1",
+    NK2: "NK2",
+    ...parseCmmsPlantMap(process.env.CMMS_PLANT_MAP),
+  };
+}
+
+function parseCmmsPlantMap(value: string | null | undefined) {
+  const map: Record<string, string> = {};
+  const entries = value?.split(",") ?? [];
+
+  for (const entry of entries) {
+    const [from, to] = entry.split(":").map((part) => normalizePlantMapPart(part));
+
+    if (from && to) {
+      map[from] = to;
+    }
+  }
+
+  return map;
+}
+
+function normalizePlantMapPart(value: string | null | undefined) {
+  const normalized = value?.trim().toUpperCase() || "";
+
+  return /^[A-Z0-9_]+$/.test(normalized) ? normalized : "";
 }
