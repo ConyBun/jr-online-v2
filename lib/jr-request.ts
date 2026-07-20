@@ -100,6 +100,14 @@ type RequesterIdentityRow = {
   emp_email_bus: string | null;
 };
 
+type ApproverEmailRow = {
+  emp_email_bus: string | null;
+};
+
+type ManagerEmailRow = {
+  emp_manager_email: string | null;
+};
+
 export async function ensureJrRequestColumns() {
   await ensureJrStatusInfrastructure();
   await ensureJrReferenceColumns();
@@ -229,6 +237,8 @@ export async function createJrRequest(input: JrRequestInput, user: SessionUser) 
       const approvers = parseApprovers(input.approvers);
 
       for (const approver of approvers) {
+        const approverEmail = await resolveApproverEmail(tx, approver, input);
+
         await tx.$executeRaw`
           INSERT INTO dbo.jr_appr (
             jr_appr_req_id,
@@ -236,6 +246,7 @@ export async function createJrRequest(input: JrRequestInput, user: SessionUser) 
             jr_appr_seq,
             jr_appr_emp_no,
             jr_appr_name,
+            jr_appr_email,
             jr_appr_pos,
             jr_appr_status,
             jr_appr_dt,
@@ -251,6 +262,7 @@ export async function createJrRequest(input: JrRequestInput, user: SessionUser) 
             ${approver.seq},
             ${approver.empNo},
             ${approver.name},
+            ${approverEmail},
             ${null},
             ${"WAIT"},
             ${null},
@@ -421,6 +433,8 @@ export async function submitDraftJrRequest(
     const approvers = parseApprovers(input.approvers);
 
     for (const approver of approvers) {
+      const approverEmail = await resolveApproverEmail(tx, approver, input);
+
       await tx.$executeRaw`
         INSERT INTO dbo.jr_appr (
           jr_appr_req_id,
@@ -428,6 +442,7 @@ export async function submitDraftJrRequest(
           jr_appr_seq,
           jr_appr_emp_no,
           jr_appr_name,
+          jr_appr_email,
           jr_appr_pos,
           jr_appr_status,
           jr_appr_dt,
@@ -443,6 +458,7 @@ export async function submitDraftJrRequest(
           ${approver.seq},
           ${approver.empNo},
           ${approver.name},
+          ${approverEmail},
           ${null},
           ${"WAIT"},
           ${null},
@@ -719,6 +735,8 @@ export async function resubmitRevisedJrRequest(
     const approvers = parseApprovers(input.approvers);
 
     for (const approver of approvers) {
+      const approverEmail = await resolveApproverEmail(tx, approver, input);
+
       await tx.$executeRaw`
         INSERT INTO dbo.jr_appr (
           jr_appr_req_id,
@@ -726,6 +744,7 @@ export async function resubmitRevisedJrRequest(
           jr_appr_seq,
           jr_appr_emp_no,
           jr_appr_name,
+          jr_appr_email,
           jr_appr_pos,
           jr_appr_status,
           jr_appr_dt,
@@ -741,6 +760,7 @@ export async function resubmitRevisedJrRequest(
           ${approver.seq},
           ${approver.empNo},
           ${approver.name},
+          ${approverEmail},
           ${null},
           ${"WAIT"},
           ${null},
@@ -998,6 +1018,86 @@ async function getWhoCanReadCandidates(
     requester?.emp_user_id,
     requester?.emp_email_bus,
   ];
+}
+
+async function resolveApproverEmail(
+  tx: Prisma.TransactionClient,
+  approver: ReturnType<typeof parseApprovers>[number],
+  input: JrRequestInput,
+) {
+  const approverLookupValues = getIdentityLookupValues([approver.empNo, approver.name]);
+
+  if (approverLookupValues.length === 0) {
+    return null;
+  }
+
+  const directRows = await tx.$queryRaw<ApproverEmailRow[]>`
+    SELECT TOP (1)
+      emp_email_bus
+    FROM dbo.emp_mstr
+    WHERE emp_person_num IN (${Prisma.join(approverLookupValues)})
+      OR emp_scg_emp_id IN (${Prisma.join(approverLookupValues)})
+      OR REPLACE(emp_person_num, '-', '') IN (${Prisma.join(approverLookupValues)})
+      OR REPLACE(emp_scg_emp_id, '-', '') IN (${Prisma.join(approverLookupValues)})
+      OR emp_user_id IN (${Prisma.join(approverLookupValues)})
+      OR emp_email_bus IN (${Prisma.join(approverLookupValues)})
+      OR LTRIM(RTRIM(CONCAT(emp_th_firstname, N' ', emp_th_lastname))) IN (${Prisma.join(approverLookupValues)})
+      OR LTRIM(RTRIM(CONCAT(emp_en_firstname, N' ', emp_en_lastname))) IN (${Prisma.join(approverLookupValues)})
+    ORDER BY
+      CASE WHEN emp_scg_emp_id IN (${Prisma.join(approverLookupValues)}) THEN 0 ELSE 1 END,
+      CASE WHEN emp_person_num IN (${Prisma.join(approverLookupValues)}) THEN 0 ELSE 1 END,
+      emp_person_num ASC
+  `;
+  const directEmail = directRows[0]?.emp_email_bus?.trim();
+
+  if (directEmail) {
+    return directEmail;
+  }
+
+  const requesterLookupValues = getIdentityLookupValues([input.requesterId, input.requesterName]);
+
+  if (requesterLookupValues.length === 0) {
+    return null;
+  }
+
+  const managerRows = await tx.$queryRaw<ManagerEmailRow[]>`
+    SELECT TOP (1)
+      emp_manager_email
+    FROM dbo.emp_mstr
+    WHERE (
+        emp_person_num IN (${Prisma.join(requesterLookupValues)})
+        OR emp_scg_emp_id IN (${Prisma.join(requesterLookupValues)})
+        OR REPLACE(emp_person_num, '-', '') IN (${Prisma.join(requesterLookupValues)})
+        OR REPLACE(emp_scg_emp_id, '-', '') IN (${Prisma.join(requesterLookupValues)})
+        OR emp_user_id IN (${Prisma.join(requesterLookupValues)})
+        OR emp_email_bus IN (${Prisma.join(requesterLookupValues)})
+        OR LTRIM(RTRIM(CONCAT(emp_th_firstname, N' ', emp_th_lastname))) IN (${Prisma.join(requesterLookupValues)})
+        OR LTRIM(RTRIM(CONCAT(emp_en_firstname, N' ', emp_en_lastname))) IN (${Prisma.join(requesterLookupValues)})
+      )
+      AND (
+        emp_manager_per_num IN (${Prisma.join(approverLookupValues)})
+        OR emp_manager_user_id IN (${Prisma.join(approverLookupValues)})
+        OR emp_manager_email IN (${Prisma.join(approverLookupValues)})
+        OR emp_manager_name IN (${Prisma.join(approverLookupValues)})
+      )
+    ORDER BY emp_person_num ASC
+  `;
+
+  return managerRows[0]?.emp_manager_email?.trim() || null;
+}
+
+function getIdentityLookupValues(values: Array<string | null | undefined>) {
+  return Array.from(
+    new Set(
+      values
+        .filter((value): value is string => typeof value === "string" && value.trim().length > 0)
+        .flatMap((value) => {
+          const trimmed = value.trim();
+          return [trimmed, trimmed.replace(/-/g, "")];
+        })
+        .filter(Boolean),
+    ),
+  );
 }
 
 export class JrRequestValidationError extends Error {

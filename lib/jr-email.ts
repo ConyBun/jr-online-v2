@@ -6,6 +6,7 @@ import { createApprovalTokens } from "@/lib/jr-approval-token";
 import { createAssignmentToken } from "@/lib/jr-assignment-token";
 import { getAppBaseUrl, sendMail } from "@/lib/mail";
 import { ensureJrRoleTable } from "@/lib/roles";
+import { ensureJrReferenceColumns } from "@/lib/jr-reference-columns";
 import { resolveUploadPath } from "@/lib/upload-paths";
 import type { JrRequestInput } from "@/lib/jr-request";
 import type { SessionUser } from "@/lib/session";
@@ -1477,6 +1478,8 @@ export async function sendOverdueApprovalReminderNotifications({
   dryRun?: boolean;
   detail?: boolean;
 } = {}) {
+  await ensureJrReferenceColumns();
+
   const requests = await getOverdueApprovalRequestsForReminder();
 
   if (requests.length === 0) {
@@ -1922,6 +1925,8 @@ export async function sendJrRecallNotificationEmailFromRequest({
 }
 
 async function sendJrApprovalEmail(input: SendJrSubmittedEmailInput & { targetSeq?: number }) {
+  await ensureJrReferenceColumns();
+
   const [approver, attachments] = await Promise.all([
     getTargetApprover(input.jrReqId, input.targetSeq),
     getAttachments(input.jrReqId),
@@ -2478,7 +2483,7 @@ async function getOverdueApprovalRequestsForReminder() {
       ap.jr_appr_seq,
       ap.jr_appr_emp_no,
       ap.jr_appr_name,
-      COALESCE(direct_emp.emp_email_bus, requester_manager.emp_manager_email) AS emp_email_bus,
+      COALESCE(NULLIF(LTRIM(RTRIM(ap.jr_appr_email)), ''), direct_emp.emp_email_bus, requester_manager.emp_manager_email) AS emp_email_bus,
       CONVERT(varchar(16), ap.jr_appr_cr_dt, 120) AS jr_appr_waiting_since,
       DATEDIFF(day, ap.jr_appr_cr_dt, SYSDATETIME()) AS overdue_days
     FROM dbo.jr_req r
@@ -2954,7 +2959,7 @@ async function getFirstApprover(jrReqId: string) {
       ap.jr_appr_seq,
       ap.jr_appr_emp_no,
       ap.jr_appr_name,
-      COALESCE(direct_emp.emp_email_bus, requester_manager.emp_manager_email) AS emp_email_bus
+      COALESCE(NULLIF(LTRIM(RTRIM(ap.jr_appr_email)), ''), direct_emp.emp_email_bus, requester_manager.emp_manager_email) AS emp_email_bus
     FROM dbo.jr_appr ap
     OUTER APPLY (
       SELECT TOP (1)
@@ -2998,7 +3003,7 @@ async function getTargetApprover(jrReqId: string, targetSeq?: number) {
         ap.jr_appr_seq,
         ap.jr_appr_emp_no,
         ap.jr_appr_name,
-        COALESCE(direct_emp.emp_email_bus, requester_manager.emp_manager_email) AS emp_email_bus
+        COALESCE(NULLIF(LTRIM(RTRIM(ap.jr_appr_email)), ''), direct_emp.emp_email_bus, requester_manager.emp_manager_email) AS emp_email_bus
       FROM dbo.jr_appr ap
       OUTER APPLY (
         SELECT TOP (1)
@@ -3062,7 +3067,7 @@ async function getRecallRecipients(jrReqId: string) {
 
     UNION
 
-    SELECT e.emp_email_bus
+    SELECT COALESCE(NULLIF(LTRIM(RTRIM(ap.jr_appr_email)), ''), e.emp_email_bus) AS emp_email_bus
     FROM dbo.jr_appr ap
     LEFT JOIN dbo.emp_mstr e
       ON e.emp_person_num = ap.jr_appr_emp_no
