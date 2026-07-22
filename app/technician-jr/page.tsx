@@ -8,6 +8,7 @@ import {
   Eye,
   ExternalLink,
   FileText,
+  Search,
   Wrench,
 } from "lucide-react";
 import AppSidebar from "@/components/app-sidebar";
@@ -95,9 +96,16 @@ export default async function TechnicianJrPage({
   const queueMode = normalizeQueueMode(getValue(params.queue));
   const queuePage = getPositiveInt(getValue(params.page), 1);
   const showAllQueue = getValue(params.all) === "1";
+  const searchText = normalizeSearch(getValue(params.q));
   const month = normalizeMonth(getValue(params.month));
   const monthRange = showAllQueue ? null : getMonthRange(month);
-  const tasks = await getTechnicianTasks(user, isAdmin, queueMode, monthRange);
+  const tasks = await getTechnicianTasks(
+    user,
+    isAdmin,
+    queueMode,
+    searchText ? null : monthRange,
+    searchText,
+  );
   const queuePageInfo = paginate(tasks, queuePage, QUEUE_PAGE_SIZE);
   const teamMembers = await getJrAssignmentTeamMembers(
     queuePageInfo.items.map((task) => task.jr_asg_id),
@@ -208,6 +216,7 @@ export default async function TechnicianJrPage({
               total={tasks.length}
               showAll={showAllQueue}
               cmmsUrl={cmmsUrl}
+              searchText={searchText}
             />
             <section className="min-w-0">
               {activeTask ? (
@@ -243,11 +252,20 @@ export default async function TechnicianJrPage({
               <RouteMonthPicker
                 basePath="/technician-jr"
                 month={month}
-                preserve={{ queue: queueMode }}
+                preserve={{ queue: queueMode, q: searchText }}
               />
               <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 sm:flex-nowrap">
                 <div className="min-w-[220px] flex-1">
-                  <QueueTabs basePath="/technician-jr" active={queueMode} month={month} />
+                  <QueueTabs basePath="/technician-jr" active={queueMode} month={month} searchText={searchText} />
+                </div>
+                <div className="min-w-[260px] flex-1">
+                  <QueueSearchForm
+                    basePath="/technician-jr"
+                    queueMode={queueMode}
+                    month={month}
+                    showAll={showAllQueue}
+                    searchText={searchText}
+                  />
                 </div>
                 <OpenCmmsButton cmmsUrl={cmmsUrl} />
               </div>
@@ -270,6 +288,7 @@ function TechnicianTaskQueue({
   total,
   showAll,
   cmmsUrl,
+  searchText,
 }: {
   rows: TechnicianTaskRow[];
   activeAssignmentId: string;
@@ -280,6 +299,7 @@ function TechnicianTaskQueue({
   total: number;
   showAll: boolean;
   cmmsUrl: string;
+  searchText: string;
 }) {
   return (
     <aside className="self-start rounded-xl border border-slate-200 bg-white p-4 shadow-sm xl:sticky xl:top-6">
@@ -289,7 +309,7 @@ function TechnicianTaskQueue({
           คิวงานของฉัน
         </div>
         <Link
-          href={getQueuePageHref("/technician-jr", queueMode, month, 1, !showAll)}
+          href={getQueuePageHref("/technician-jr", queueMode, month, 1, !showAll, searchText)}
           className={[
             "flex min-h-9 items-center rounded-md border px-2.5 py-1 text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7f1d1d] focus-visible:ring-offset-2",
             showAll
@@ -304,15 +324,27 @@ function TechnicianTaskQueue({
         <RouteMonthPicker
           basePath="/technician-jr"
           month={month}
-          preserve={{ queue: queueMode }}
+          preserve={{ queue: queueMode, q: searchText }}
         />
       </div>
       <div className="mb-3 flex items-center gap-2">
         <div className="min-w-0 flex-1">
-          <QueueTabs basePath="/technician-jr" active={queueMode} month={month} compact />
+          <QueueTabs basePath="/technician-jr" active={queueMode} month={month} searchText={searchText} compact />
         </div>
         <OpenCmmsButton cmmsUrl={cmmsUrl} compact />
       </div>
+      <QueueSearchForm
+        basePath="/technician-jr"
+        queueMode={queueMode}
+        month={month}
+        showAll={showAll}
+        searchText={searchText}
+      />
+      {searchText ? (
+        <div className="mb-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900">
+          Search across all months
+        </div>
+      ) : null}
       <div className="space-y-2">
         {rows.map((row) => {
           const isActive = row.jr_asg_id === activeAssignmentId;
@@ -321,7 +353,7 @@ function TechnicianTaskQueue({
           return (
             <Link
               key={row.jr_asg_id}
-              href={`${getQueuePageHref("/technician-jr", queueMode, month, page, showAll)}&assignmentId=${encodeURIComponent(row.jr_asg_id)}`}
+              href={`${getQueuePageHref("/technician-jr", queueMode, month, page, showAll, searchText)}&assignmentId=${encodeURIComponent(row.jr_asg_id)}`}
               className={[
                 "block rounded-lg border p-3 text-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7f1d1d] focus-visible:ring-offset-2",
                 isActive
@@ -372,6 +404,7 @@ function TechnicianTaskQueue({
         totalPages={totalPages}
         total={total}
         showAll={showAll}
+        searchText={searchText}
       />
     </aside>
   );
@@ -715,11 +748,13 @@ function QueueTabs({
   basePath,
   active,
   month,
+  searchText = "",
   compact = false,
 }: {
   basePath: string;
   active: QueueMode;
   month: string;
+  searchText?: string;
   compact?: boolean;
 }) {
   const tabs: Array<{ value: QueueMode; label: string; hint: string }> = [
@@ -740,7 +775,7 @@ function QueueTabs({
         return (
           <Link
             key={tab.value}
-            href={`${basePath}?queue=${tab.value}&month=${month}&page=1`}
+            href={getQueuePageHref(basePath, tab.value, month, 1, false, searchText)}
             className={[
               "min-h-14 rounded-lg px-3 py-2 text-center transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7f1d1d] focus-visible:ring-offset-2",
               isActive
@@ -759,6 +794,57 @@ function QueueTabs({
   );
 }
 
+function QueueSearchForm({
+  basePath,
+  queueMode,
+  month,
+  showAll,
+  searchText,
+}: {
+  basePath: string;
+  queueMode: QueueMode;
+  month: string;
+  showAll: boolean;
+  searchText: string;
+}) {
+  const clearHref = getQueuePageHref(basePath, queueMode, month, 1, showAll);
+
+  return (
+    <form action={basePath} className="mb-3 rounded-xl border border-slate-200 bg-slate-50 p-2">
+      <input type="hidden" name="queue" value={queueMode} />
+      <input type="hidden" name="month" value={month} />
+      <input type="hidden" name="page" value="1" />
+      {showAll ? <input type="hidden" name="all" value="1" /> : null}
+      <label className="mb-1 block text-[11px] font-bold text-slate-500">
+        Search JR
+      </label>
+      <div className="flex min-w-0 gap-2">
+        <input
+          name="q"
+          defaultValue={searchText}
+          placeholder="JR No, machine, requester"
+          className="h-10 min-w-0 flex-1 rounded-md border border-slate-300 bg-white px-3 text-sm font-semibold text-[#111827] outline-none placeholder:text-slate-500 focus:border-[#7f1d1d]"
+        />
+        <button
+          type="submit"
+          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-[#7f1d1d] text-white hover:bg-[#991b1b] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7f1d1d] focus-visible:ring-offset-2"
+          title="Search JR"
+        >
+          <Search size={17} />
+        </button>
+      </div>
+      {searchText ? (
+        <Link
+          href={clearHref}
+          className="mt-2 inline-flex h-8 items-center rounded-md border border-slate-300 bg-white px-3 text-xs font-bold text-slate-600 hover:bg-slate-100"
+        >
+          Clear search
+        </Link>
+      ) : null}
+    </form>
+  );
+}
+
 function QueuePager({
   basePath,
   queueMode,
@@ -767,6 +853,7 @@ function QueuePager({
   totalPages,
   total,
   showAll,
+  searchText,
 }: {
   basePath: string;
   queueMode: QueueMode;
@@ -775,6 +862,7 @@ function QueuePager({
   totalPages: number;
   total: number;
   showAll: boolean;
+  searchText: string;
 }) {
   const safeTotalPages = Math.max(1, totalPages);
   const pages = getVisiblePages(page, safeTotalPages);
@@ -793,13 +881,13 @@ function QueuePager({
       </div>
       <div className="flex max-w-full items-center gap-1 overflow-x-auto pb-1">
         <QueuePageLink
-          href={getQueuePageHref(basePath, queueMode, month, 1, showAll)}
+          href={getQueuePageHref(basePath, queueMode, month, 1, showAll, searchText)}
           disabled={page <= 1}
         >
           {"<<"}
         </QueuePageLink>
         <QueuePageLink
-          href={getQueuePageHref(basePath, queueMode, month, page - 1, showAll)}
+          href={getQueuePageHref(basePath, queueMode, month, page - 1, showAll, searchText)}
           disabled={page <= 1}
         >
           {"<"}
@@ -812,7 +900,7 @@ function QueuePager({
           ) : (
             <QueuePageLink
               key={item}
-              href={getQueuePageHref(basePath, queueMode, month, item, showAll)}
+              href={getQueuePageHref(basePath, queueMode, month, item, showAll, searchText)}
               active={item === page}
             >
               {item}
@@ -820,13 +908,13 @@ function QueuePager({
           ),
         )}
         <QueuePageLink
-          href={getQueuePageHref(basePath, queueMode, month, page + 1, showAll)}
+          href={getQueuePageHref(basePath, queueMode, month, page + 1, showAll, searchText)}
           disabled={page >= safeTotalPages}
         >
           {">"}
         </QueuePageLink>
         <QueuePageLink
-          href={getQueuePageHref(basePath, queueMode, month, safeTotalPages, showAll)}
+          href={getQueuePageHref(basePath, queueMode, month, safeTotalPages, showAll, searchText)}
           disabled={page >= safeTotalPages}
         >
           {">>"}
@@ -889,11 +977,13 @@ async function getTechnicianTasks(
   isAdmin: boolean,
   queueMode: QueueMode,
   monthRange: { startDate: string; endDate: string } | null,
+  searchText: string,
 ) {
   await ensureJrAssignTable();
 
   const startDate = monthRange?.startDate ?? "1900-01-01";
   const endDate = monthRange?.endDate ?? "9999-12-31";
+  const searchLike = `%${searchText}%`;
   const userIdentityValues = getUserIdentityValues(user);
   const safeIdentityValues =
     userIdentityValues.length > 0
@@ -981,6 +1071,15 @@ async function getTechnicianTasks(
         )
       )
     )
+    AND (
+      ${searchText ? 1 : 0} = 0
+      OR r.jr_req_no LIKE ${searchLike}
+      OR r.jr_req_mc_code LIKE ${searchLike}
+      OR r.jr_req_emp_name LIKE ${searchLike}
+      OR r.jr_req_emp_no LIKE ${searchLike}
+      OR r.jr_req_detail LIKE ${searchLike}
+      OR a.jr_asg_unit LIKE ${searchLike}
+    )
     ORDER BY
       CASE a.jr_asg_status WHEN 'ASSIGNED' THEN 1 ELSE 2 END,
       a.jr_asg_upd_dt DESC,
@@ -1054,6 +1153,10 @@ function normalizeMonth(value: string) {
   return getBangkokMonthKey();
 }
 
+function normalizeSearch(value: string) {
+  return value.replace(/\s+/g, " ").trim().slice(0, 100);
+}
+
 function getMonthRange(monthKey: string) {
   return {
     startDate: `${monthKey}-01`,
@@ -1102,6 +1205,7 @@ function getQueuePageHref(
   month: string,
   page: number,
   showAll = false,
+  searchText = "",
 ) {
   const params = new URLSearchParams({
     queue: queueMode,
@@ -1111,6 +1215,10 @@ function getQueuePageHref(
 
   if (showAll) {
     params.set("all", "1");
+  }
+
+  if (searchText) {
+    params.set("q", searchText);
   }
 
   return `${basePath}?${params.toString()}`;

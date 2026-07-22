@@ -5,10 +5,11 @@ import { redirect } from "next/navigation";
 import PrintButton from "@/components/print-button";
 import DocumentHistoryDialog from "@/components/document-history-dialog";
 import SubmitConfirmButton from "@/components/submit-confirm-button";
+import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/db";
 import { getJrDraft } from "@/lib/jr-draft";
 import { getTodayJrNoPreview } from "@/lib/jr-number";
-import { isAdminUser } from "@/lib/roles";
+import { getUserRoleAccess, isAdminUser, normalizeRole } from "@/lib/roles";
 import { verifySessionToken, type SessionUser } from "@/lib/session";
 import {
   ArrowLeftCircle,
@@ -384,6 +385,14 @@ async function getCurrentApproval(jrId: string) {
 }
 
 async function getSubmittedJr(jrId: string, user: SessionUser, isAdmin: boolean) {
+  const identityValues = await getPreviewIdentityValues(user);
+  const normalizedIdentityValues = getNormalizedIdentityValues(identityValues);
+  const centerJrNoPrefixes = await getCenterJrNoPrefixes(user, isAdmin);
+  const hasCenterPlantAccess = centerJrNoPrefixes.length > 0;
+  const centerPrefixFilterValues = hasCenterPlantAccess
+    ? centerJrNoPrefixes
+    : ["__no_center_prefix__"];
+
   const rows = await prisma.$queryRaw<JrPreviewRow[]>`
     SELECT TOP (1)
       CONVERT(varchar(30), r.jr_req_id) AS jr_req_id,
@@ -451,25 +460,35 @@ async function getSubmittedJr(jrId: string, user: SessionUser, isAdmin: boolean)
     WHERE r.jr_req_id = ${jrId}
       AND (
         ${isAdmin ? 1 : 0} = 1
-        OR r.jr_req_emp_no = ${user.id}
+        OR r.jr_req_cr_by IN (${Prisma.join(identityValues)})
+        OR r.jr_req_emp_no IN (${Prisma.join(identityValues)})
         OR EXISTS (
           SELECT 1
           FROM dbo.jr_appr ap
           WHERE ap.jr_appr_req_id = r.jr_req_id
-            AND ap.jr_appr_emp_no = ${user.id}
+            AND ap.jr_appr_emp_no IN (${Prisma.join(identityValues)})
         )
         OR EXISTS (
           SELECT 1
           FROM dbo.jr_assign a
           WHERE a.jr_asg_req_id = r.jr_req_id
-            AND a.jr_asg_emp_no = ${user.id}
+            AND a.jr_asg_emp_no IN (${Prisma.join(identityValues)})
         )
         OR EXISTS (
           SELECT 1
           FROM dbo.jr_assign_team t
           WHERE t.jr_team_req_id = r.jr_req_id
-            AND t.jr_team_emp_no = ${user.id}
+            AND t.jr_team_emp_no IN (${Prisma.join(identityValues)})
             AND t.jr_team_status = ${"ACTIVE"}
+        )
+        OR EXISTS (
+          SELECT 1
+          FROM STRING_SPLIT(COALESCE(r.jr_req_whoCanRead, ''), ',') reader
+          WHERE UPPER(LTRIM(RTRIM(reader.value))) IN (${Prisma.join(normalizedIdentityValues)})
+        )
+        OR (
+          ${hasCenterPlantAccess ? 1 : 0} = 1
+          AND LEFT(r.jr_req_no, CHARINDEX('-', r.jr_req_no + '-') - 1) IN (${Prisma.join(centerPrefixFilterValues)})
         )
       )
   `;
@@ -1316,6 +1335,99 @@ function canCurrentUserManageSubmittedJr(
     .filter((value): value is string => Boolean(value));
 
   return userValues.some((value) => allowedValues.includes(value));
+}
+
+async function getPreviewIdentityValues(user: SessionUser) {
+  const baseValues = [user.id, user.username, user.email].filter(isNonEmptyString);
+
+  if (baseValues.length === 0) {
+    return ["__unknown_user__"];
+  }
+
+  const employeeRows = await prisma.$queryRaw<
+    Array<{
+      emp_person_num: string | null;
+      emp_scg_emp_id: string | null;
+      emp_user_id: string | null;
+      emp_email_bus: string | null;
+    }>
+  >`
+    SELECT TOP (1)
+      emp_person_num,
+      emp_scg_emp_id,
+      emp_user_id,
+      emp_email_bus
+    FROM dbo.emp_mstr
+    WHERE emp_person_num IN (${Prisma.join(baseValues)})
+      OR emp_scg_emp_id IN (${Prisma.join(baseValues)})
+      OR emp_user_id IN (${Prisma.join(baseValues)})
+      OR emp_email_bus IN (${Prisma.join(baseValues)})
+  `;
+  const employee = employeeRows[0];
+
+  return Array.from(
+    new Set(
+      [
+        ...baseValues,
+        employee?.emp_person_num,
+        employee?.emp_scg_emp_id,
+        employee?.emp_user_id,
+        employee?.emp_email_bus,
+      ]
+        .filter(isNonEmptyString)
+        .map((value) => value.trim()),
+    ),
+  );
+}
+
+function getNormalizedIdentityValues(values: string[]) {
+  return Array.from(
+    new Set(
+      values
+        .filter(isNonEmptyString)
+        .flatMap((value) => {
+          const trimmed = value.trim();
+
+          return [trimmed, trimmed.toUpperCase(), trimmed.toLowerCase()];
+        }),
+    ),
+  ).filter(isNonEmptyString);
+}
+
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === "string" && value.trim().length > 0;
+}
+
+async function getCenterJrNoPrefixes(user: SessionUser, isAdmin: boolean) {
+  if (isAdmin) return [];
+
+  const { roleCodes } = await getUserRoleAccess(user);
+  const prefixes = new Set<string>();
+
+  for (const roleCode of roleCodes) {
+    for (const prefix of getCenterJrNoPrefixesFromRole(roleCode)) {
+      prefixes.add(prefix);
+    }
+  }
+
+  return Array.from(prefixes);
+}
+
+function getCenterJrNoPrefixesFromRole(roleCode: string) {
+  const role = normalizeRole(roleCode);
+
+  switch (role) {
+    case "C_NE1":
+      return ["NKIE", "NE1"];
+    case "C_HK1":
+      return ["HK", "HK1"];
+    case "C_NK1":
+      return ["NK1"];
+    case "C_NK2":
+      return ["NK2"];
+    default:
+      return [];
+  }
 }
 
 function formatPersonDisplay(
