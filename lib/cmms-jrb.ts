@@ -31,7 +31,7 @@ type NextIdRow = {
   nbr: number | null;
 };
 
-const DEFAULT_CMMS_DATABASE_NAME = "Dev_CMMS2025";
+const DEFAULT_CMMS_DATABASE_NAME = "CMMS_2025";
 type CmmsTableName =
   "jrb_hist" |
   "jrp_hist" |
