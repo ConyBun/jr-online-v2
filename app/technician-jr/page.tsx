@@ -311,7 +311,7 @@ function TechnicianTaskQueue({
         <Link
           href={getQueuePageHref("/technician-jr", queueMode, month, 1, !showAll, searchText)}
           className={[
-            "flex min-h-9 items-center rounded-md border px-2.5 py-1 text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7f1d1d] focus-visible:ring-offset-2",
+            "flex min-h-11 items-center rounded-md border px-2.5 py-1 text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7f1d1d] focus-visible:ring-offset-2",
             showAll
               ? "border-slate-300 bg-white text-slate-600 hover:bg-slate-100"
               : "border-[#7f1d1d] bg-[#7f1d1d] text-white hover:bg-[#991b1b]",
@@ -823,11 +823,11 @@ function QueueSearchForm({
           name="q"
           defaultValue={searchText}
           placeholder="JR No, machine, requester"
-          className="h-10 min-w-0 flex-1 rounded-md border border-slate-300 bg-white px-3 text-sm font-semibold text-[#111827] outline-none placeholder:text-slate-500 focus:border-[#7f1d1d]"
+          className="h-11 min-w-0 flex-1 rounded-md border border-slate-300 bg-white px-3 text-sm font-semibold text-[#111827] outline-none placeholder:text-slate-500 focus:border-[#7f1d1d]"
         />
         <button
           type="submit"
-          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-[#7f1d1d] text-white hover:bg-[#991b1b] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7f1d1d] focus-visible:ring-offset-2"
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md bg-[#7f1d1d] text-white hover:bg-[#991b1b] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7f1d1d] focus-visible:ring-offset-2"
           title="Search JR"
         >
           <Search size={17} />
@@ -836,7 +836,7 @@ function QueueSearchForm({
       {searchText ? (
         <Link
           href={clearHref}
-          className="mt-2 inline-flex h-8 items-center rounded-md border border-slate-300 bg-white px-3 text-xs font-bold text-slate-600 hover:bg-slate-100"
+          className="mt-2 inline-flex h-11 items-center rounded-md border border-slate-300 bg-white px-3 text-xs font-bold text-slate-600 hover:bg-slate-100"
         >
           Clear search
         </Link>

@@ -294,14 +294,14 @@ export default function WorkTypeApprovalRule({
   useEffect(() => () => searchAbortController.current?.abort(), []);
 
   useEffect(() => {
-    if (activeRowId === null) return;
+    if (activeRowId === null || activeTab !== "all") return;
 
     const timer = window.setTimeout(() => {
       void searchEmployees(query, 1);
     }, 350);
 
     return () => window.clearTimeout(timer);
-  }, [activeRowId, query, searchEmployees]);
+  }, [activeRowId, activeTab, query, searchEmployees]);
 
   const selectEmployee = (employee: Employee) => {
     if (activeRowId === null) return;
@@ -316,6 +316,13 @@ export default function WorkTypeApprovalRule({
     recordSelection(employee);
     closeLookup();
   };
+
+  const visibleEmployees: Employee[] =
+    activeTab === "favorite"
+      ? favorites
+      : activeTab === "recent"
+        ? recents
+        : employees;
 
   return (
     <div className="space-y-4">
@@ -497,8 +504,8 @@ export default function WorkTypeApprovalRule({
                   </tr>
                 </thead>
                 <tbody>
-                  {employees.length > 0 ? (
-                    employees.map((employee, index) => (
+                  {visibleEmployees.length > 0 ? (
+                    visibleEmployees.map((employee, index) => (
                       <tr
                         key={employee.rowKey ?? `${employee.id}-${employee.username ?? ""}-${index}`}
                         onClick={() => selectEmployee(employee)}

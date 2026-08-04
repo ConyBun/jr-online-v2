@@ -102,7 +102,7 @@ export default function SubmitConfirmButton({
             <button
               type="button"
               onClick={() => setMissingFields([])}
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-700"
               aria-label="ปิด"
             >
               <X size={18} />
@@ -115,7 +115,7 @@ export default function SubmitConfirmButton({
               onClick={() =>
                 returnToFirstMissing(buttonRef.current?.form, missingFields[0]?.name, setMissingFields)
               }
-              className="h-9 rounded-md bg-[#111827] px-5 text-sm font-bold text-white shadow-md hover:bg-black"
+              className="h-11 rounded-md bg-[#111827] px-5 text-sm font-bold text-white shadow-md hover:bg-black"
             >
               กลับไปแก้ไข
             </button>
@@ -140,7 +140,7 @@ export default function SubmitConfirmButton({
           <button
             type="button"
             onClick={() => setIsOpen(false)}
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-700"
             aria-label="ปิด"
           >
             <X size={18} />
@@ -151,14 +151,14 @@ export default function SubmitConfirmButton({
           <button
             type="button"
             onClick={() => setIsOpen(false)}
-            className="h-9 rounded-md border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+            className="h-11 rounded-md border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50"
           >
             {cancelLabel}
           </button>
           <button
             type="button"
             onClick={confirmSubmit}
-            className="h-9 rounded-md bg-[#7f1d1d] px-5 text-sm font-bold text-white shadow-md hover:bg-[#991b1b]"
+            className="h-11 rounded-md bg-[#7f1d1d] px-5 text-sm font-bold text-white shadow-md hover:bg-[#991b1b]"
           >
             {confirmLabel}
           </button>

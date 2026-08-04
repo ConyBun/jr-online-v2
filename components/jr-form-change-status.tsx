@@ -27,7 +27,7 @@ export default function JrFormChangeStatus({ isEditMode = false }: { isEditMode?
   }, []);
 
   return (
-    <div ref={markerRef} className="mr-auto flex items-center gap-2 px-1 text-xs font-semibold">
+    <div ref={markerRef} className="jr-form-change-status mr-auto flex items-center gap-2 px-1 text-xs font-semibold">
       {isDirty && isEditMode ? (
         <CircleCheck size={16} className="text-green-300" />
       ) : isDirty ? (

@@ -174,14 +174,14 @@ export default function AdminRoleUserForm({
   useEffect(() => () => searchAbortController.current?.abort(), []);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || activeTab !== "all") return;
 
     const timer = window.setTimeout(() => {
       void searchEmployees(query);
     }, 350);
 
     return () => window.clearTimeout(timer);
-  }, [isOpen, query, searchEmployees]);
+  }, [activeTab, isOpen, query, searchEmployees]);
 
   const openLookup = () => {
     setActiveTab("all");
@@ -205,6 +205,13 @@ export default function AdminRoleUserForm({
     setIsLoading(false);
     setIsOpen(false);
   };
+
+  const visibleEmployees: Employee[] =
+    activeTab === "favorite"
+      ? favorites
+      : activeTab === "recent"
+        ? recents
+        : employees;
 
   return (
     <>
@@ -445,8 +452,8 @@ export default function AdminRoleUserForm({
                   </tr>
                 </thead>
                 <tbody>
-                  {employees.length > 0 ? (
-                    employees.map((employee, index) => (
+                  {visibleEmployees.length > 0 ? (
+                    visibleEmployees.map((employee, index) => (
                       <tr
                         key={employee.rowKey ?? `${employee.id}-${employee.username ?? ""}-${index}`}
                         onClick={() => selectEmployee(employee)}

@@ -57,6 +57,7 @@ type MyJrListsProps = {
   fallbackUserName: string;
   month: string;
   showAllMonths: boolean;
+  activeView: "action" | "all";
 };
 
 const PAGE_SIZE = 8;
@@ -67,6 +68,7 @@ export default function MyJrLists({
   fallbackUserName,
   month,
   showAllMonths,
+  activeView,
 }: MyJrListsProps) {
   const router = useRouter();
   const [keyword, setKeyword] = useState("");
@@ -118,6 +120,8 @@ export default function MyJrLists({
   );
   const draftPageInfo = paginate(filteredDrafts, draftPage);
   const submittedPageInfo = paginate(filteredSubmitted, submittedPage);
+  const visibleResultCount =
+    filteredDrafts.length + (activeView === "all" ? filteredSubmitted.length : 0);
 
   const updateKeyword = (value: string) => {
     setKeyword(value);
@@ -125,21 +129,33 @@ export default function MyJrLists({
     setSubmittedPage(1);
   };
 
-  const updateMonth = (value: string) => {
-    if (!value) return;
-
-    const params = new URLSearchParams();
-    params.set("month", value);
-    router.push(`/my-jr?${params.toString()}`);
-  };
-
   const toggleAllMonths = () => {
     const params = new URLSearchParams();
+
+    if (activeView === "action") {
+      params.set("view", "action");
+    }
 
     if (!showAllMonths) {
       params.set("all", "1");
     } else {
       params.set("month", month);
+    }
+
+    router.push(`/my-jr?${params.toString()}`);
+  };
+
+  const updateView = (view: "action" | "all") => {
+    const params = new URLSearchParams();
+
+    if (showAllMonths) {
+      params.set("all", "1");
+    } else {
+      params.set("month", month);
+    }
+
+    if (view === "action") {
+      params.set("view", "action");
     }
 
     router.push(`/my-jr?${params.toString()}`);
@@ -155,22 +171,37 @@ export default function MyJrLists({
             </span>
             ค้นหาและกรองเอกสาร
           </div>
-          <span className="hidden text-xs font-semibold text-slate-500 sm:block">
-            พบ {filteredDrafts.length + filteredSubmitted.length} รายการ
+          <span aria-live="polite" className="sr-only text-xs font-semibold text-slate-500 sm:not-sr-only sm:block">
+            พบ {visibleResultCount} รายการ
           </span>
         </div>
         <div className="grid items-end gap-3 lg:grid-cols-[200px_auto_minmax(280px,1fr)]">
-          <label className="block">
-            <span className="mb-1 block text-xs font-semibold text-slate-500">
-              เดือน
-            </span>
-            <input
-              type="month"
-              value={month}
-              onChange={(event) => updateMonth(event.target.value)}
-              className="h-11 w-full cursor-pointer rounded-md border border-slate-300 bg-white px-3 text-sm font-semibold text-[#111827] outline-none transition-colors focus:border-[#7f1d1d] focus:ring-1 focus:ring-[#7f1d1d]"
-            />
-          </label>
+          <form action={withAppBasePath("/my-jr")} method="get" className="block">
+            {activeView === "action" ? <input type="hidden" name="view" value="action" /> : null}
+            <label className="block">
+              <span className="mb-1 block text-xs font-semibold text-slate-500">
+                เดือน
+              </span>
+              <input
+                type="month"
+                name="month"
+                defaultValue={month}
+                onClick={(event) => {
+                  try {
+                    event.currentTarget.showPicker?.();
+                  } catch {
+                    // The browser will keep its native month input behavior.
+                  }
+                }}
+                onChange={(event) => {
+                  if (event.currentTarget.value) {
+                    event.currentTarget.form?.requestSubmit();
+                  }
+                }}
+                className="h-11 w-full cursor-pointer rounded-md border border-slate-300 bg-white px-3 text-sm font-semibold text-[#111827] outline-none transition-colors focus:border-[#7f1d1d] focus:ring-1 focus:ring-[#7f1d1d]"
+              />
+            </label>
+          </form>
 
           <button
             type="button"
@@ -182,7 +213,7 @@ export default function MyJrLists({
                 : "border-slate-300 bg-white text-slate-700 hover:bg-slate-100",
             ].join(" ")}
           >
-            {showAllMonths ? "กลับมาเลือกเดือน" : "เอกสารทั้งหมด"}
+            {showAllMonths ? "กลับมาเลือกเดือน" : "ดูทุกเดือน"}
           </button>
 
           <label className="block">
@@ -196,14 +227,14 @@ export default function MyJrLists({
                   value={keyword}
                   onChange={(event) => updateKeyword(event.target.value)}
                   placeholder="ค้นหา JR No., รายการ, ผู้แจ้ง, สถานะ หรืออื่นๆ..."
-                  className="h-full w-full min-w-0 rounded-l-md border border-r-0 border-slate-300 bg-white py-2 pl-10 pr-10 text-sm font-semibold text-[#111827] outline-none transition-colors placeholder:font-normal placeholder:text-slate-500 focus:border-[#7f1d1d] focus:ring-1 focus:ring-[#7f1d1d]"
+                  className="h-full w-full min-w-0 rounded-l-md border border-r-0 border-slate-300 bg-white py-2 pl-10 pr-12 text-sm font-semibold text-[#111827] outline-none transition-colors placeholder:font-normal placeholder:text-slate-500 focus:border-[#7f1d1d] focus:ring-1 focus:ring-[#7f1d1d]"
                 />
                 {keyword ? (
                   <button
                     type="button"
                     onClick={() => updateKeyword("")}
                     aria-label="ล้างคำค้นหา"
-                    className="absolute right-1.5 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md text-slate-500 transition-colors hover:bg-slate-100 hover:text-[#111827] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7f1d1d]"
+                    className="absolute right-0 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-md text-slate-500 transition-colors hover:bg-slate-100 hover:text-[#111827] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7f1d1d]"
                   >
                     <X size={16} aria-hidden="true" />
                   </button>
@@ -216,6 +247,24 @@ export default function MyJrLists({
               />
             </div>
           </label>
+        </div>
+
+        <div className="mt-4 flex flex-col gap-2 border-t border-slate-200 pt-4 sm:flex-row sm:items-center">
+          <span className="text-xs font-semibold text-slate-500">สถานะงาน</span>
+          <div className="flex w-full rounded-md border border-slate-200 bg-slate-50 p-1 sm:w-auto">
+            <ViewButton
+              active={activeView === "action"}
+              label="ต้องดำเนินการ"
+              count={drafts.length}
+              onClick={() => updateView("action")}
+            />
+            <ViewButton
+              active={activeView === "all"}
+              label="ทั้งหมด"
+              count={drafts.length + submitted.length}
+              onClick={() => updateView("all")}
+            />
+          </div>
         </div>
       </div>
 
@@ -251,7 +300,7 @@ export default function MyJrLists({
       </CollapsibleSection>
       ) : null}
 
-      {submitted.length > 0 ? (
+      {activeView === "all" && submitted.length > 0 ? (
       <CollapsibleSection
         icon={<FileText size={16} />}
         eyebrow="เกี่ยวข้องกับฉัน"
@@ -280,7 +329,15 @@ export default function MyJrLists({
       </CollapsibleSection>
       ) : null}
 
-      {drafts.length === 0 && submitted.length === 0 ? (
+      {activeView === "action" && drafts.length === 0 ? (
+        <EmptyState
+          text="ไม่มีเอกสารที่ต้องดำเนินการในช่วงเวลานี้"
+          actionLabel="ดูเอกสารทั้งหมด"
+          onAction={() => updateView("all")}
+        />
+      ) : null}
+
+      {activeView === "all" && drafts.length === 0 && submitted.length === 0 ? (
         <EmptyState
           text="ยังไม่มีรายการในเดือนที่เลือก"
           actionLabel={showAllMonths ? "สร้างเอกสาร JR ใหม่" : "ดูเอกสารทุกเดือน"}
@@ -289,6 +346,42 @@ export default function MyJrLists({
         />
       ) : null}
     </section>
+  );
+}
+
+function ViewButton({
+  active,
+  label,
+  count,
+  onClick,
+}: {
+  active: boolean;
+  label: string;
+  count: number;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      aria-pressed={active}
+      onClick={onClick}
+      className={[
+        "flex min-h-11 flex-1 items-center justify-center gap-2 rounded px-3 text-sm font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7f1d1d] focus-visible:ring-offset-1 sm:flex-none",
+        active
+          ? "bg-[#7f1d1d] text-white"
+          : "text-slate-600 hover:bg-white hover:text-[#111827]",
+      ].join(" ")}
+    >
+      <span>{label}</span>
+      <span
+        className={[
+          "min-w-6 rounded-full px-1.5 py-0.5 text-center text-xs",
+          active ? "bg-white/20 text-white" : "bg-slate-200 text-slate-700",
+        ].join(" ")}
+      >
+        {count}
+      </span>
+    </button>
   );
 }
 
@@ -330,7 +423,7 @@ function CollapsibleSection({
           type="button"
           onClick={onToggle}
           aria-expanded={open}
-          className="flex h-9 shrink-0 items-center gap-2 rounded-md border border-slate-300 bg-white px-3 text-xs font-bold text-[#111827] transition-colors hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7f1d1d] focus-visible:ring-offset-2"
+          className="flex h-11 shrink-0 items-center gap-2 rounded-md border border-slate-300 bg-white px-3 text-xs font-bold text-[#111827] transition-colors hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7f1d1d] focus-visible:ring-offset-2"
         >
           {open ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
           {open ? "ซ่อน" : "แสดง"}

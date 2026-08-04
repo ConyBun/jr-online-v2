@@ -69,6 +69,7 @@ export default async function MyJrPage({ searchParams }: MyJrPageProps) {
   const params = (await searchParams) ?? {};
   const month = normalizeMonth(getValue(params.month));
   const showAllMonths = getValue(params.all) === "1";
+  const activeView = getValue(params.view) === "action" ? "action" : "all";
   const monthRange = showAllMonths ? null : getMonthRange(month);
   const identityValues = await getUserIdentityValues(user);
   const [draftRows, jrRows] = await Promise.all([
@@ -177,6 +178,7 @@ export default async function MyJrPage({ searchParams }: MyJrPageProps) {
           fallbackUserName={(user.name as string) || (user.username as string)}
           month={month}
           showAllMonths={showAllMonths}
+          activeView={activeView}
         />
       </section>
     </main>

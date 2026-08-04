@@ -38,6 +38,7 @@ export function useEmployeeLookupPreferences() {
 
     void fetch(withAppBasePath("/api/employee-lookup-preferences"), {
       signal: abortController.signal,
+      cache: "no-store",
     })
       .then(async (response) => {
         if (!response.ok) throw new Error("load failed");
@@ -77,6 +78,7 @@ export function useEmployeeLookupPreferences() {
     ) => {
       const response = await fetch(withAppBasePath("/api/employee-lookup-preferences"), {
         method: "POST",
+        cache: "no-store",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action,

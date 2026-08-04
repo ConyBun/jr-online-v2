@@ -132,25 +132,51 @@ export default function EmployeeRequesterLookup({
   useEffect(() => () => searchAbortController.current?.abort(), []);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || activeTab !== "all") return;
 
     const timer = window.setTimeout(() => {
       void searchEmployees(query, 1);
     }, 350);
 
     return () => window.clearTimeout(timer);
-  }, [isOpen, query, searchEmployees]);
+  }, [activeTab, isOpen, query, searchEmployees]);
 
-  const selectEmployee = (employee: Employee) => {
+  const selectEmployee = async (employee: Employee) => {
+    let selectedEmployeeValue = employee;
+
+    if (activeTab !== "all") {
+      try {
+        const params = new URLSearchParams({
+          q: employee.id || employee.username || employee.name,
+          page: "1",
+          pageSize: "10",
+          fast: "1",
+        });
+        const response = await fetch(
+          `${withAppBasePath("/api/employees/search")}?${params.toString()}`,
+          { cache: "no-store" },
+        );
+        if (!response.ok) throw new Error("employee lookup failed");
+        const data = (await response.json()) as { employees: Employee[] };
+        selectedEmployeeValue =
+          data.employees.find(
+            (item) => getEmployeeLookupKey(item) === getEmployeeLookupKey(employee),
+          ) ?? data.employees[0] ?? employee;
+      } catch {
+        setError("โหลดข้อมูลพนักงานที่เลือกไม่สำเร็จ กรุณาลองอีกครั้ง");
+        return;
+      }
+    }
+
     searchAbortController.current?.abort();
-    setSelectedEmployee(employee);
-    setDepartment(employee.department ?? "");
-    recordSelection(employee);
+    setSelectedEmployee(selectedEmployeeValue);
+    setDepartment(selectedEmployeeValue.department ?? "");
+    recordSelection(selectedEmployeeValue);
     window.dispatchEvent(
       new CustomEvent("jr-requester-selected", {
         detail: {
-          requester: employee,
-          manager: employee.manager ?? null,
+          requester: selectedEmployeeValue,
+          manager: selectedEmployeeValue.manager ?? null,
         },
       }),
     );
@@ -172,6 +198,13 @@ export default function EmployeeRequesterLookup({
     setIsOpen(false);
     setIsLoading(false);
   };
+
+  const visibleEmployees: Employee[] =
+    activeTab === "favorite"
+      ? favorites
+      : activeTab === "recent"
+        ? recents
+        : employees;
 
   return (
     <div
@@ -290,16 +323,16 @@ export default function EmployeeRequesterLookup({
                   </tr>
                 </thead>
                 <tbody>
-                  {employees.length > 0 ? (
-                    employees.map((employee, index) => (
+                  {visibleEmployees.length > 0 ? (
+                    visibleEmployees.map((employee, index) => (
                       <tr
                         key={employee.rowKey ?? `${employee.id}-${employee.username ?? ""}-${index}`}
-                        onClick={() => selectEmployee(employee)}
+                        onClick={() => void selectEmployee(employee)}
                         tabIndex={0}
                         onKeyDown={(event) => {
                           if (event.key === "Enter" || event.key === " ") {
                             event.preventDefault();
-                            selectEmployee(employee);
+                            void selectEmployee(employee);
                           }
                         }}
                         className="cursor-pointer border-t border-slate-200 hover:bg-red-50 focus:bg-red-50 focus:outline-none"
@@ -325,7 +358,7 @@ export default function EmployeeRequesterLookup({
                             type="button"
                             onClick={(event) => {
                               event.stopPropagation();
-                              selectEmployee(employee);
+                              void selectEmployee(employee);
                             }}
                             className="h-7 w-14 rounded-sm bg-[#7f1d1d] text-[11px] font-semibold text-white hover:bg-[#991b1b]"
                           >

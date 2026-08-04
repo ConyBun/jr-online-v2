@@ -172,7 +172,7 @@ export default function JrSubmitReadiness() {
           </div>
         </div>
 
-        <div className="grid min-w-0 flex-1 grid-cols-2 gap-1.5 sm:grid-cols-4">
+        <div className="jr-readiness-sections flex min-w-0 flex-1 gap-1.5 overflow-x-auto pb-1 sm:grid sm:grid-cols-4 sm:overflow-visible sm:pb-0">
           {sections.map((section) => {
             const count = currentMissingFields.filter((field) => section.fields.includes(field.name)).length;
             const complete = !isChecking && !section.optional && count === 0;
@@ -182,7 +182,7 @@ export default function JrSubmitReadiness() {
                 key={section.id}
                 type="button"
                 onClick={() => handleSectionClick(section)}
-                className="flex min-h-10 items-center gap-2 rounded-md bg-white/[0.07] px-2.5 text-left transition-colors hover:bg-white/[0.12] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-300 motion-reduce:transition-none"
+                className="flex min-h-11 min-w-40 items-center gap-2 rounded-md bg-white/[0.07] px-2.5 text-left transition-colors hover:bg-white/[0.12] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-300 motion-reduce:transition-none sm:min-w-0"
               >
                 <span
                   className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md ${
