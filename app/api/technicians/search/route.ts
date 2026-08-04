@@ -1,6 +1,7 @@
 import { cookies } from "next/headers";
 import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/db";
+import { getJrCcSuggestions } from "@/lib/jr-cc-favorites";
 import {
   getCenterTeamCodeFromRoles,
   getRoleAliasValues,
@@ -53,6 +54,24 @@ export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const roleParam = searchParams.get("role") ?? "";
   const query = searchParams.get("q")?.trim() ?? "";
+  const savedTab = getSavedTab(searchParams.get("saved"));
+  const savedSuggestions = savedTab ? await getJrCcSuggestions(user) : null;
+  const savedEmployees = savedTab === "favorite"
+    ? savedSuggestions?.favorites ?? []
+    : savedTab === "recent"
+      ? savedSuggestions?.recents ?? []
+      : [];
+  const savedKeys = Array.from(
+    new Set(
+      savedEmployees
+        .flatMap((employee) => [employee.id, employee.username])
+        .map((value) => value?.trim())
+        .filter((value): value is string => Boolean(value)),
+    ),
+  );
+  const savedFilterValues = savedKeys.length > 0 ? savedKeys : ["__NO_SAVED_EMPLOYEE__"];
+  const savedOrder = new Map(savedKeys.map((key, index) => [key.toUpperCase(), index]));
+  const hasSavedFilter = savedTab ? 1 : 0;
   const fastMode = searchParams.get("fast") === "1";
   const page = getPositiveInt(searchParams.get("page"), 1);
   const pageSize = Math.min(getPositiveInt(searchParams.get("pageSize"), 10), 30);
@@ -173,16 +192,29 @@ export async function GET(request: Request) {
         OR employee.emp_cost_center LIKE ${whereQuery}
         OR employee.emp_email LIKE ${whereQuery}
       )
+      AND (
+        ${hasSavedFilter} = 0
+        OR role_user.jr_role_emp_no IN (${Prisma.join(savedFilterValues)})
+        OR role_user.jr_role_username IN (${Prisma.join(savedFilterValues)})
+        OR employee.emp_person_num IN (${Prisma.join(savedFilterValues)})
+        OR employee.emp_scg_emp_id IN (${Prisma.join(savedFilterValues)})
+        OR employee.emp_user_id IN (${Prisma.join(savedFilterValues)})
+      )
     ORDER BY
       COALESCE(employee.emp_display_id, role_user.jr_role_emp_no) ASC,
       COALESCE(employee.emp_name, role_user.jr_role_name) ASC
     OFFSET ${offset} ROWS FETCH NEXT ${fetchSize} ROWS ONLY
   `;
 
-  const rowsWithFuzzy = query && page === 1 && rows.length < fetchSize
+  const orderedRows = savedTab
+    ? [...rows].sort(
+        (left, right) => getSavedTechnicianOrder(left, savedOrder) - getSavedTechnicianOrder(right, savedOrder),
+      )
+    : rows;
+  const rowsWithFuzzy = query && page === 1 && orderedRows.length < fetchSize
     ? mergeTechnicianRowsWithFuzzyMatches(
         query,
-        rows,
+        orderedRows,
         await getFuzzyTechnicianRows({
           query,
           useRolePrefixMatch,
@@ -191,7 +223,7 @@ export async function GET(request: Request) {
         }),
         fetchSize,
       )
-    : rows;
+    : orderedRows;
   const hasNextPage = fastMode && rowsWithFuzzy.length > pageSize;
   const visibleRows = hasNextPage ? rowsWithFuzzy.slice(0, pageSize) : rowsWithFuzzy;
   const countRows = fastMode ? null : await prisma.$queryRaw<Array<{ total: number }>>`
@@ -254,6 +286,14 @@ export async function GET(request: Request) {
         OR employee.emp_dept LIKE ${whereQuery}
         OR employee.emp_cost_center LIKE ${whereQuery}
         OR employee.emp_email LIKE ${whereQuery}
+      )
+      AND (
+        ${hasSavedFilter} = 0
+        OR role_user.jr_role_emp_no IN (${Prisma.join(savedFilterValues)})
+        OR role_user.jr_role_username IN (${Prisma.join(savedFilterValues)})
+        OR employee.emp_person_num IN (${Prisma.join(savedFilterValues)})
+        OR employee.emp_scg_emp_id IN (${Prisma.join(savedFilterValues)})
+        OR employee.emp_user_id IN (${Prisma.join(savedFilterValues)})
       )
   `;
 
@@ -454,6 +494,20 @@ function getTechnicianUniqueKey(row: TechnicianRow) {
   ].find((value) => value?.trim()) ?? "";
 }
 
+function getSavedTechnicianOrder(row: TechnicianRow, order: Map<string, number>) {
+  const positions = [
+    row.emp_display_id,
+    row.emp_scg_emp_id,
+    row.emp_person_num,
+    row.emp_user_id,
+    row.jr_role_emp_no,
+    row.jr_role_username,
+  ]
+    .map((value) => order.get(value?.trim().toUpperCase() ?? ""))
+    .filter((value): value is number => value !== undefined);
+  return positions.length > 0 ? Math.min(...positions) : Number.MAX_SAFE_INTEGER;
+}
+
 function getTechnicianRoleFamily(role: string | null) {
   if (!role) return "";
 
@@ -472,4 +526,8 @@ function getRoleTeamCode(role: string) {
 function getPositiveInt(value: string | null, fallback: number) {
   const parsed = Number(value);
   return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback;
+}
+
+function getSavedTab(value: string | null): "recent" | "favorite" | null {
+  return value === "recent" || value === "favorite" ? value : null;
 }

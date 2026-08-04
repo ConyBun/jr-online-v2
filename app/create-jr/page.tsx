@@ -5,6 +5,9 @@ import AppSidebar from "@/components/app-sidebar";
 import AttachmentPicker from "@/components/attachment-picker";
 import CancelConfirmLink from "@/components/cancel-confirm-link";
 import CapexBudgetField from "@/components/capex-budget-field";
+import CcRecipientLookup, {
+  type CcRecipient,
+} from "@/components/cc-recipient-lookup";
 import CostElementLookup from "@/components/cost-element-lookup";
 import DateInputField from "@/components/date-input-field";
 import EmployeeRequesterLookup from "@/components/employee-requester-lookup";
@@ -239,6 +242,9 @@ export default async function CreateJrPage({
                 <ProblemLookup
                   initialCode={draftData.problemCode}
                   initialDetail={draftData.problemDetail}
+                />
+                <CcRecipientLookup
+                  initialRecipients={parseCcRecipients(draftData.ccRecipients)}
                 />
               </div>
             </FieldGroup>
@@ -668,6 +674,30 @@ function getValue(value: string | string[] | undefined) {
   }
 
   return value ?? "";
+}
+
+function parseCcRecipients(value?: string | null): CcRecipient[] {
+  if (!value?.trim()) return [];
+
+  try {
+    const parsed: unknown = JSON.parse(value);
+    if (!Array.isArray(parsed)) return [];
+
+    return parsed
+      .filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === "object")
+      .map((item) => ({
+        id: typeof item.id === "string" ? item.id : "",
+        username: typeof item.username === "string" ? item.username : null,
+        name: typeof item.name === "string" ? item.name : "",
+        department: typeof item.department === "string" ? item.department : null,
+        costCenter: typeof item.costCenter === "string" ? item.costCenter : null,
+        email: typeof item.email === "string" ? item.email : null,
+      }))
+      .filter((item) => item.id && item.name)
+      .slice(0, 20);
+  } catch {
+    return [];
+  }
 }
 
 function splitCsv(value: string) {

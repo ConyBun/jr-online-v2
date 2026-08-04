@@ -8,7 +8,11 @@ import { getAppBaseUrl, sendMail } from "@/lib/mail";
 import { ensureJrRoleTable } from "@/lib/roles";
 import { ensureJrReferenceColumns } from "@/lib/jr-reference-columns";
 import { resolveUploadPath } from "@/lib/upload-paths";
-import type { JrRequestInput } from "@/lib/jr-request";
+import {
+  ensureJrRequestColumns,
+  parseCcRecipients,
+  type JrRequestInput,
+} from "@/lib/jr-request";
 import type { SessionUser } from "@/lib/session";
 
 type FirstApproverRow = {
@@ -194,7 +198,10 @@ type SendJrSubmittedEmailInput = {
 };
 
 export async function sendJrSubmittedEmail(input: SendJrSubmittedEmailInput) {
-  return await sendJrApprovalEmail(input);
+  return await sendJrApprovalEmail({
+    ...input,
+    ccDelivery: "none",
+  });
 }
 
 export async function sendJrApprovalEmailFromRequest(
@@ -224,6 +231,7 @@ export async function sendJrApprovalEmailFromRequest(
       machineName: "",
       problemCode: "",
       problemDetail: "",
+      ccRecipients: "",
       requestDate: request.jr_req_need_dt || "",
       accountingCostType: request.jr_req_cost_type || "",
       budgetNo: request.jr_req_budget_no || "",
@@ -249,6 +257,7 @@ export async function sendJrApprovalEmailFromRequest(
       plantCode: null,
     },
     targetSeq,
+    ccDelivery: targetSeq ? "none" : "view-only-copy",
   });
 }
 
@@ -355,7 +364,7 @@ export async function sendJrRequesterDecisionEmailFromRequest({
     footer: "กรุณาเปิดเอกสาร JR เพื่อตรวจสอบรายละเอียดและดำเนินการต่อ",
   });
 
-  return await sendMail({
+  return await sendMailWithJrCc(jrReqId, {
     to: requesterEmail,
     subject,
     text,
@@ -514,12 +523,14 @@ export async function sendJrAssignedEmail({
     footer: "กรุณายืนยันการรับงาน หากรับงานแล้วระบบจะบันทึกข้อมูลไปยัง CMMS",
   });
 
-  return await sendMail({
+  return await sendMailWithJrCc(jrReqId, {
     to: email,
     subject,
     text,
     html,
     attachments: mailAttachments,
+  }, {
+    delivery: "view-only-copy",
   });
 }
 
@@ -589,7 +600,7 @@ export async function sendJrAssignmentRecalledEmail({
     introText: "ระบบ JR Online ขอแจ้งว่างานที่เคยมอบหมายให้ท่านถูกดึงกลับไปยัง Center เพื่อมอบหมายใหม่",
   });
 
-  return await sendMail({
+  return await sendMailWithJrCc(jrReqId, {
     to: email,
     subject,
     text,
@@ -805,7 +816,7 @@ export async function sendJrAssignmentRejectedEmailFromAssignment({
     footer: "ผู้มอบหมายงานสามารถตรวจสอบเหตุผลและมอบหมายงานให้ช่างใหม่ได้",
   });
 
-  return await sendMail({
+  return await sendMailWithJrCc(assignment.jr_req_id, {
     to: recipientEmails.join(","),
     subject,
     text,
@@ -987,7 +998,7 @@ export async function sendJrAssignmentAcceptedEmailFromAssignment({
     footer: "อีเมลนี้ส่งถึงผู้แจ้งงานและผู้ดูแล/ผู้มอบหมายงาน",
   });
 
-  return await sendMail({
+  return await sendMailWithJrCc(assignment.jr_req_id, {
     to: recipientEmails.join(","),
     cc: ccEmails.join(",") || undefined,
     subject,
@@ -1140,12 +1151,14 @@ export async function sendJrReadyForAssignmentEmailFromRequest({
     footer: "อีเมลนี้ส่งถึงผู้ใช้ Center ของ Plant นี้",
   });
 
-  const result = await sendMail({
+  const result = await sendMailWithJrCc(jrReqId, {
     to: recipientEmails.join(","),
     subject,
     text,
     html,
     attachments: mailAttachments,
+  }, {
+    delivery: "none",
   });
 
   console.log("[mail] center assignment notification result", {
@@ -1291,7 +1304,7 @@ export async function sendOverdueCenterAdminNotifications({
       footer: "อีเมลนี้ส่งถึง C_ADMIN เนื่องจาก JR ยังรอมอบหมายงานที่ Center",
     });
 
-    await sendMail({
+    await sendMailWithJrCc(request.jr_req_id, {
       to: adminEmails.join(","),
       subject,
       text,
@@ -1439,7 +1452,7 @@ export async function sendOverdueCenterPlantNotifications({
       footer: "อีเมลนี้ส่งถึง Center ของ Plant เนื่องจาก JR ยังรอมอบหมายงานที่ Center",
     });
 
-    const result = await sendMail({
+    const result = await sendMailWithJrCc(request.jr_req_id, {
       to: recipientEmails.join(","),
       subject,
       text,
@@ -1617,12 +1630,14 @@ export async function sendOverdueApprovalReminderNotifications({
       footer: `อีเมลนี้เป็นการแจ้งเตือนอัตโนมัติ เนื่องจาก JR ค้างอนุมัติเกิน ${APPROVAL_REMINDER_DAYS} วัน`,
     });
 
-    const result = await sendMail({
+    const result = await sendMailWithJrCc(request.jr_req_id, {
       to: approverEmail,
       subject,
       text,
       html,
       attachments: mailAttachments,
+    }, {
+      delivery: "view-only-copy",
     });
 
     if (result.status === "sent") {
@@ -1789,12 +1804,14 @@ export async function sendOverdueTechnicianAcceptReminderNotifications({
       footer: `อีเมลนี้เป็นการแจ้งเตือนอัตโนมัติ เนื่องจากงานค้างรับเกิน ${TECHNICIAN_ACCEPT_REMINDER_DAYS} วัน`,
     });
 
-    const result = await sendMail({
+    const result = await sendMailWithJrCc(assignment.jr_req_id, {
       to: technicianEmail,
       subject,
       text,
       html,
       attachments: mailAttachments,
+    }, {
+      delivery: "view-only-copy",
     });
 
     if (result.status === "sent") {
@@ -1915,7 +1932,7 @@ export async function sendJrRecallNotificationEmailFromRequest({
     footer: "กรุณาเปิดเอกสาร JR เพื่อตรวจสอบข้อมูลล่าสุด",
   });
 
-  return await sendMail({
+  return await sendMailWithJrCc(jrReqId, {
     to: recipientEmails.join(","),
     subject,
     text,
@@ -1924,8 +1941,16 @@ export async function sendJrRecallNotificationEmailFromRequest({
   });
 }
 
-async function sendJrApprovalEmail(input: SendJrSubmittedEmailInput & { targetSeq?: number }) {
+type JrCcDelivery = "header" | "view-only-copy" | "none";
+
+async function sendJrApprovalEmail(
+  input: SendJrSubmittedEmailInput & {
+    targetSeq?: number;
+    ccDelivery?: JrCcDelivery;
+  },
+) {
   await ensureJrReferenceColumns();
+  await ensureJrRequestColumns();
 
   const [approver, attachments] = await Promise.all([
     getTargetApprover(input.jrReqId, input.targetSeq),
@@ -1999,12 +2024,14 @@ async function sendJrApprovalEmail(input: SendJrSubmittedEmailInput & { targetSe
     requestOverride: dbRequest ?? undefined,
   });
 
-  return await sendMail({
+  return await sendMailWithJrCc(input.jrReqId, {
     to: approverEmail,
     subject,
     text,
     html,
     attachments: mailAttachments,
+  }, {
+    delivery: input.ccDelivery ?? "view-only-copy",
   });
 }
 
@@ -3637,6 +3664,7 @@ function buildRequestInputFromEmailRow(row: JrEmailRequestRow): JrRequestInput {
     machineName: "",
     problemCode: "",
     problemDetail: "",
+    ccRecipients: "",
     requestDate: row.jr_req_need_dt || "",
     accountingCostType: row.jr_req_cost_type || "",
     budgetNo: row.jr_req_budget_no || "",
@@ -3651,6 +3679,162 @@ function buildRequestInputFromEmailRow(row: JrEmailRequestRow): JrRequestInput {
     attachmentMeta: "",
     attachmentExistingTouched: "0",
   };
+}
+
+async function getJrCcRecipientEmails(jrReqId: string) {
+  await ensureJrRequestColumns();
+
+  const rows = await prisma.$queryRaw<Array<{ jr_req_people_cc: string | null }>>`
+    SELECT TOP (1) jr_req_people_cc
+    FROM dbo.jr_req
+    WHERE jr_req_id = ${jrReqId}
+  `;
+  const recipients = parseCcRecipients(rows[0]?.jr_req_people_cc || "");
+  const lookupValues = Array.from(
+    new Set(
+      recipients
+        .flatMap((recipient) => [recipient.id, recipient.username])
+        .filter((value): value is string => Boolean(value?.trim()))
+        .flatMap((value) => [value.trim(), value.trim().replace(/-/g, "")]),
+    ),
+  );
+
+  if (lookupValues.length === 0) return [];
+
+  const employees = await prisma.$queryRaw<Array<{ emp_email_bus: string | null }>>`
+    SELECT DISTINCT emp_email_bus
+    FROM dbo.emp_mstr
+    WHERE emp_person_num IN (${Prisma.join(lookupValues)})
+      OR emp_scg_emp_id IN (${Prisma.join(lookupValues)})
+      OR REPLACE(emp_person_num, '-', '') IN (${Prisma.join(lookupValues)})
+      OR REPLACE(emp_scg_emp_id, '-', '') IN (${Prisma.join(lookupValues)})
+      OR emp_user_id IN (${Prisma.join(lookupValues)})
+  `;
+
+  return Array.from(
+    new Set(
+      employees
+        .map((employee) => employee.emp_email_bus?.trim().toLowerCase() || "")
+        .filter(Boolean),
+    ),
+  );
+}
+
+type JrMailInput = Parameters<typeof sendMail>[0];
+
+async function sendMailWithJrCc(
+  jrReqId: string,
+  input: JrMailInput,
+  options: { delivery?: JrCcDelivery } = {},
+) {
+  const delivery = options.delivery ?? "header";
+
+  if (delivery === "none") {
+    return await sendMail(input);
+  }
+
+  let selectedCcEmails: string[] = [];
+  try {
+    selectedCcEmails = await getJrCcRecipientEmails(jrReqId);
+  } catch (error) {
+    console.error("[mail] CC recipient lookup failed", {
+      jrReqId,
+      subject: input.subject,
+      error,
+    });
+  }
+
+  const toEmails = new Set(splitEmailAddresses(input.to));
+  const existingCcEmails = input.cc ? splitEmailAddresses(input.cc) : [];
+  const mergedCcEmails = Array.from(
+    new Set([...existingCcEmails, ...selectedCcEmails]),
+  ).filter((email) => !toEmails.has(email));
+
+  if (delivery === "header") {
+    return await sendMail({
+      ...input,
+      cc: mergedCcEmails.join(",") || undefined,
+    });
+  }
+
+  const primaryResult = await sendMail(input);
+  const primaryRecipientEmails = new Set([...toEmails, ...existingCcEmails]);
+  const viewOnlyRecipients = selectedCcEmails.filter(
+    (email) => !primaryRecipientEmails.has(email.toLowerCase()),
+  );
+
+  if (viewOnlyRecipients.length === 0) return primaryResult;
+
+  try {
+
+    const [request, attachments, approvers] = await Promise.all([
+      getJrRequest(jrReqId),
+      getAttachments(jrReqId),
+      getAllApprovers(jrReqId),
+    ]);
+
+    if (!request) return primaryResult;
+
+    const viewUrl = `${getAppBaseUrl()}/preview-jr?jrId=${encodeURIComponent(jrReqId)}`;
+    const attachmentNames = getAttachmentNames(
+      attachments,
+      buildRequestInputFromEmailRow(request),
+    );
+    const text = [
+      input.subject,
+      `JR No.: ${request.jr_req_no}`,
+      "คุณได้รับอีเมลนี้ในฐานะ CC / ผู้เกี่ยวข้อง",
+      "อีเมลฉบับนี้ใช้สำหรับติดตามข้อมูลเท่านั้น ไม่มีลิงก์สำหรับอนุมัติ รับงาน ปฏิเสธ หรือแก้ไขเอกสาร",
+      `ผู้แจ้งงาน: ${formatPersonDisplay(request.jr_req_emp_name, request.jr_req_emp_no)}`,
+      `ประเภทงาน: ${request.jr_req_work_type || "-"}`,
+      `รหัสเครื่องจักร: ${request.jr_req_mc_code || "-"}`,
+      `รายละเอียดงาน: ${request.jr_req_detail || "-"}`,
+      `เปิดดู JR: ${viewUrl}`,
+    ].join("\n");
+    const html = standardJrEmailHtml({
+      jrNo: request.jr_req_no,
+      title: input.subject.replace(/^\[JR Online\]\s*/i, ""),
+      recipientName: "CC / ผู้เกี่ยวข้อง",
+      request,
+      attachmentNames,
+      approvers,
+      extraLines: `
+        <div style="margin: 10px 0 16px; border: 1px solid #cbd5e1; background: #f8fafc; color: #334155; padding: 12px; font-size: 14px; font-weight: 700;">
+          สำเนาสำหรับผู้เกี่ยวข้อง ใช้เพื่อติดตามข้อมูลเท่านั้น และไม่มีสิทธิ์ดำเนินการแทนผู้แจ้ง ผู้อนุมัติ หรือช่าง
+        </div>
+      `,
+      actions: emailButton({
+        href: viewUrl,
+        label: "เปิดดู JR",
+        color: "#111827",
+        width: 108,
+      }),
+      footer: "อีเมลนี้ส่งถึง CC / ผู้เกี่ยวข้อง โดยไม่มี action token สำหรับดำเนินการใน Workflow",
+    });
+
+    await sendMail({
+      to: viewOnlyRecipients.join(","),
+      subject: input.subject,
+      text,
+      html,
+      attachments: input.attachments,
+    });
+  } catch (error) {
+    console.error("[mail] CC notification failed", {
+      jrReqId,
+      subject: input.subject,
+      error,
+    });
+  }
+
+  return primaryResult;
+}
+
+function splitEmailAddresses(value: string) {
+  return value
+    .split(/[;,]/)
+    .map((email) => email.trim().toLowerCase())
+    .filter(Boolean);
 }
 
 function getAttachmentNames(attachments: JrEmailAttachmentRow[], requestInput: JrRequestInput) {

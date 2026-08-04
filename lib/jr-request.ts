@@ -30,6 +30,7 @@ export type JrRequestInput = {
   machineName: string;
   problemCode: string;
   problemDetail: string;
+  ccRecipients: string;
   requestDate: string;
   accountingCostType: string;
   budgetNo: string;
@@ -44,6 +45,18 @@ export type JrRequestInput = {
   attachmentMeta: string;
   attachmentExistingTouched: string;
 };
+
+export type JrCcRecipient = {
+  id: string;
+  username: string | null;
+  name: string;
+  department: string | null;
+  costCenter: string | null;
+  email: string | null;
+};
+
+const MAX_CC_RECIPIENTS = 20;
+const MAX_CC_RECIPIENTS_JSON_LENGTH = 20_000;
 
 type JrNoRow = {
   next_no: number;
@@ -65,6 +78,7 @@ type RevisableJrRow = {
   jr_req_mc_code: string | null;
   jr_req_pbm_code: string | null;
   jr_req_pbm_detail: string | null;
+  jr_req_people_cc: string | null;
   jr_req_cost_type: string | null;
   jr_req_work_type: string | null;
   jr_req_rank: string | null;
@@ -125,6 +139,12 @@ export async function ensureJrRequestColumns() {
       ALTER TABLE dbo.jr_req
       ADD jr_req_pbm_detail nvarchar(255) NULL;
     END
+
+    IF COL_LENGTH('dbo.jr_req', 'jr_req_people_cc') IS NULL
+    BEGIN
+      ALTER TABLE dbo.jr_req
+      ADD jr_req_people_cc nvarchar(max) NULL;
+    END
   `;
 }
 
@@ -175,6 +195,7 @@ export async function createJrRequest(input: JrRequestInput, user: SessionUser) 
         jr_req_mc_code,
         jr_req_pbm_code,
         jr_req_pbm_detail,
+        jr_req_people_cc,
         jr_req_cost_type,
         jr_req_work_type,
         jr_req_rank,
@@ -206,6 +227,7 @@ export async function createJrRequest(input: JrRequestInput, user: SessionUser) 
         ${input.machineCode || null},
         ${input.problemCode || null},
         ${input.problemDetail || null},
+        ${input.ccRecipients || null},
         ${input.accountingCostType || null},
         ${input.workType || null},
         ${input.ranking || null},
@@ -410,6 +432,7 @@ export async function submitDraftJrRequest(
           jr_req_mc_code = ${input.machineCode || null},
           jr_req_pbm_code = ${input.problemCode || null},
           jr_req_pbm_detail = ${input.problemDetail || null},
+          jr_req_people_cc = ${input.ccRecipients || null},
           jr_req_cost_type = ${input.accountingCostType || null},
           jr_req_work_type = ${input.workType || null},
           jr_req_rank = ${input.ranking || null},
@@ -550,6 +573,7 @@ export async function getRevisableJrRequest(jrId: string, user: SessionUser) {
       jr_req_mc_code,
       jr_req_pbm_code,
       jr_req_pbm_detail,
+      jr_req_people_cc,
       jr_req_cost_type,
       jr_req_work_type,
       jr_req_rank,
@@ -608,6 +632,7 @@ export async function getRevisableJrRequest(jrId: string, user: SessionUser) {
       machineName: "",
       problemCode: jr.jr_req_pbm_code || legacyDetail.problemCode,
       problemDetail: jr.jr_req_pbm_detail || legacyDetail.problemDetail,
+      ccRecipients: jr.jr_req_people_cc || "",
       requestDate: jr.jr_req_need_dt || "",
       accountingCostType: jr.jr_req_cost_type || "",
       budgetNo: jr.jr_req_budget_no || "",
@@ -701,6 +726,7 @@ export async function resubmitRevisedJrRequest(
           jr_req_mc_code = ${input.machineCode || null},
           jr_req_pbm_code = ${input.problemCode || null},
           jr_req_pbm_detail = ${input.problemDetail || null},
+          jr_req_people_cc = ${input.ccRecipients || null},
           jr_req_cost_type = ${input.accountingCostType || null},
           jr_req_work_type = ${input.workType || null},
           jr_req_rank = ${input.ranking || null},
@@ -862,6 +888,7 @@ export async function saveRevisedJrRequest(
         jr_req_mc_code = ${input.machineCode || null},
         jr_req_pbm_code = ${input.problemCode || null},
         jr_req_pbm_detail = ${input.problemDetail || null},
+        jr_req_people_cc = ${input.ccRecipients || null},
         jr_req_cost_type = ${input.accountingCostType || null},
         jr_req_work_type = ${input.workType || null},
         jr_req_rank = ${input.ranking || null},
@@ -977,6 +1004,7 @@ async function getWhoCanReadCandidates(
     user.name,
     user.email,
   ];
+  const verifiedCcCandidates = await getVerifiedCcCandidates(tx, input.ccRecipients);
   const requesterLookupValues = Array.from(
     new Set(
       [input.requesterId, input.requesterName]
@@ -989,7 +1017,7 @@ async function getWhoCanReadCandidates(
   );
 
   if (requesterLookupValues.length === 0) {
-    return baseCandidates;
+    return [...baseCandidates, ...verifiedCcCandidates];
   }
 
   const requesterRows = await tx.$queryRaw<RequesterIdentityRow[]>`
@@ -1017,7 +1045,40 @@ async function getWhoCanReadCandidates(
     requester?.emp_scg_emp_id,
     requester?.emp_user_id,
     requester?.emp_email_bus,
+    ...verifiedCcCandidates,
   ];
+}
+
+async function getVerifiedCcCandidates(
+  tx: Prisma.TransactionClient,
+  value?: string | null,
+) {
+  const lookupValues = getIdentityLookupValues(
+    parseCcRecipients(value).flatMap((recipient) => [recipient.id, recipient.username]),
+  );
+
+  if (lookupValues.length === 0) return [];
+
+  const rows = await tx.$queryRaw<RequesterIdentityRow[]>`
+    SELECT
+      emp_person_num,
+      emp_scg_emp_id,
+      emp_user_id,
+      emp_email_bus
+    FROM dbo.emp_mstr
+    WHERE emp_person_num IN (${Prisma.join(lookupValues)})
+      OR emp_scg_emp_id IN (${Prisma.join(lookupValues)})
+      OR REPLACE(emp_person_num, '-', '') IN (${Prisma.join(lookupValues)})
+      OR REPLACE(emp_scg_emp_id, '-', '') IN (${Prisma.join(lookupValues)})
+      OR emp_user_id IN (${Prisma.join(lookupValues)})
+  `;
+
+  return rows.flatMap((row) => [
+    row.emp_person_num,
+    row.emp_scg_emp_id,
+    row.emp_user_id,
+    row.emp_email_bus,
+  ]);
 }
 
 async function resolveApproverEmail(
@@ -1138,7 +1199,8 @@ export function validateJrRequestInput(input: JrRequestInput) {
   return requiredFields
     .filter(([field]) => !input[field]?.trim())
     .map(([, label]) => label)
-    .concat(input.budgetNo.length > 12 ? ["เลขที่งบประมาณต้องไม่เกิน 12 ตัว"] : []);
+    .concat(input.budgetNo.length > 12 ? ["เลขที่งบประมาณต้องไม่เกิน 12 ตัว"] : [])
+    .concat(getCcRecipientsValidationErrors(input.ccRecipients));
 }
 
 function hasAttachmentInput(input: JrRequestInput) {
@@ -1164,6 +1226,7 @@ export function getJrRequestInput(formData: FormData): JrRequestInput {
     machineName: getString(formData, "machineName"),
     problemCode: getString(formData, "problemCode"),
     problemDetail: getString(formData, "problemDetail"),
+    ccRecipients: getString(formData, "ccRecipients"),
     requestDate: getString(formData, "requestDate"),
     accountingCostType: getString(formData, "accountingCostType"),
     budgetNo: getString(formData, "budgetNo"),
@@ -1178,6 +1241,71 @@ export function getJrRequestInput(formData: FormData): JrRequestInput {
     attachmentMeta: getString(formData, "attachmentMeta"),
     attachmentExistingTouched: getString(formData, "attachmentExistingTouched"),
   };
+}
+
+export function parseCcRecipients(value?: string | null): JrCcRecipient[] {
+  if (!value?.trim()) return [];
+
+  try {
+    const parsed: unknown = JSON.parse(value);
+    if (!Array.isArray(parsed)) return [];
+
+    const recipients = parsed
+      .filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === "object")
+      .map((item) => ({
+        id: typeof item.id === "string" ? item.id.trim() : "",
+        username: typeof item.username === "string" ? item.username.trim() || null : null,
+        name: typeof item.name === "string" ? item.name.trim() : "",
+        department: typeof item.department === "string" ? item.department.trim() || null : null,
+        costCenter: typeof item.costCenter === "string" ? item.costCenter.trim() || null : null,
+        email: typeof item.email === "string" ? item.email.trim() || null : null,
+      }))
+      .filter((recipient) => recipient.id && recipient.name);
+
+    const seen = new Set<string>();
+    return recipients.filter((recipient) => {
+      const key = (recipient.id || recipient.username || recipient.email || recipient.name).toLowerCase();
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  } catch {
+    return [];
+  }
+}
+
+function getCcRecipientsValidationErrors(value?: string | null) {
+  if (!value?.trim()) return [];
+  if (value.length > MAX_CC_RECIPIENTS_JSON_LENGTH) {
+    return ["ข้อมูล CC / ผู้เกี่ยวข้องมีขนาดใหญ่เกินไป"];
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(value);
+  } catch {
+    return ["ข้อมูล CC / ผู้เกี่ยวข้องไม่ถูกต้อง"];
+  }
+
+  if (!Array.isArray(parsed)) return ["ข้อมูล CC / ผู้เกี่ยวข้องไม่ถูกต้อง"];
+  if (parsed.length > MAX_CC_RECIPIENTS) {
+    return [`เพิ่ม CC / ผู้เกี่ยวข้องได้สูงสุด ${MAX_CC_RECIPIENTS} คน`];
+  }
+
+  const hasInvalidRecipient = parsed.some((item) => {
+    if (!item || typeof item !== "object") return true;
+    const recipient = item as Record<string, unknown>;
+    return (
+      typeof recipient.id !== "string" ||
+      !recipient.id.trim() ||
+      recipient.id.length > 50 ||
+      typeof recipient.name !== "string" ||
+      !recipient.name.trim() ||
+      recipient.name.length > 255
+    );
+  });
+
+  return hasInvalidRecipient ? ["ข้อมูล CC / ผู้เกี่ยวข้องไม่ถูกต้อง"] : [];
 }
 
 export function formatWorkDetailForStorage(input: JrRequestInput) {

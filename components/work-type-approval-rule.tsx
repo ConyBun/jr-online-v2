@@ -17,6 +17,14 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import LookupPagination from "@/components/lookup-pagination";
+import {
+  EmployeeFavoriteButton,
+  EmployeeLookupTabs,
+  getEmployeeLookupEmptyMessage,
+  getEmployeeLookupKey,
+  type EmployeeLookupTab,
+  useEmployeeLookupPreferences,
+} from "@/components/employee-lookup-preferences";
 import SpeechSearchButton from "@/components/speech-search-button";
 import { WORK_TYPE_CHANGED_EVENT } from "@/components/ranking-select-gate";
 import { withAppBasePath } from "@/lib/app-paths";
@@ -88,6 +96,16 @@ export default function WorkTypeApprovalRule({
   });
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState("");
+  const [activeTab, setActiveTab] = useState<EmployeeLookupTab>("all");
+  const {
+    favorites,
+    recents,
+    isLoadingPreferences,
+    savingFavoriteKey,
+    isFavorite,
+    recordSelection,
+    toggleFavorite,
+  } = useEmployeeLookupPreferences();
   const searchRequestId = useRef(0);
   const searchAbortController = useRef<AbortController | null>(null);
   const managerResolveRequestId = useRef(0);
@@ -201,6 +219,7 @@ export default function WorkTypeApprovalRule({
   };
 
   const openLookup = (id: number) => {
+    setActiveTab("all");
     setActiveRowId(id);
     setQuery("");
     setEmployees([]);
@@ -218,7 +237,7 @@ export default function WorkTypeApprovalRule({
   };
 
   const searchEmployees = useCallback(async (searchValue: string, page = 1) => {
-    const searchText = searchValue.trim();
+    const searchText = activeTab === "all" ? searchValue.trim() : "";
     const requestId = searchRequestId.current + 1;
     searchRequestId.current = requestId;
     searchAbortController.current?.abort();
@@ -231,10 +250,11 @@ export default function WorkTypeApprovalRule({
       const params = new URLSearchParams({
         q: searchText,
         page: page.toString(),
-        pageSize: "10",
+        pageSize: activeTab === "all" ? "10" : "30",
         fast: "1",
         includeManagers: "1",
       });
+      if (activeTab !== "all") params.set("saved", activeTab);
       const response = await fetch(`${withAppBasePath("/api/employees/search")}?${params.toString()}`, {
         signal: abortController.signal,
       });
@@ -269,7 +289,7 @@ export default function WorkTypeApprovalRule({
         setIsLoading(false);
       }
     }
-  }, []);
+  }, [activeTab]);
 
   useEffect(() => () => searchAbortController.current?.abort(), []);
 
@@ -293,6 +313,7 @@ export default function WorkTypeApprovalRule({
           : approver
       )
     );
+    recordSelection(employee);
     closeLookup();
   };
 
@@ -414,7 +435,20 @@ export default function WorkTypeApprovalRule({
               </button>
             </div>
 
-            <div className="flex h-9">
+            <EmployeeLookupTabs
+              activeTab={activeTab}
+              onChange={(tab) => {
+                setActiveTab(tab);
+                setQuery("");
+                setEmployees([]);
+                setError("");
+              }}
+              favoriteCount={favorites.length}
+              recentCount={recents.length}
+              isLoading={isLoadingPreferences}
+            />
+
+            {activeTab === "all" ? <div className="flex h-9">
               <input
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
@@ -433,7 +467,9 @@ export default function WorkTypeApprovalRule({
                 title="พูดเพื่อค้นหาผู้อนุมัติ"
                 className="rounded-r-md"
               />
-            </div>
+            </div> : (
+              <p className="text-xs text-slate-500">เลือกพนักงานจากรายการ หรือกดดาวเพื่อจัดการรายการโปรด</p>
+            )}
 
             {error ? <p className="mt-2 text-xs text-red-600">{error}</p> : null}
             {isLoading && employees.length > 0 ? (
@@ -447,6 +483,7 @@ export default function WorkTypeApprovalRule({
                   <col />
                   <col className="w-[150px]" />
                   <col className="w-[100px]" />
+                  <col className="w-[58px]" />
                   <col className="w-[82px]" />
                 </colgroup>
                 <thead className="sticky top-0 bg-[#181b22] text-center text-[11px] font-semibold text-white">
@@ -455,6 +492,7 @@ export default function WorkTypeApprovalRule({
                     <th className="border-b border-r border-slate-300 px-2 py-2">ชื่อ-นามสกุล</th>
                     <th className="border-b border-r border-slate-300 px-2 py-2">แผนก</th>
                     <th className="border-b border-r border-slate-300 px-2 py-2">Cost Center</th>
+                    <th className="border-b border-r border-slate-300 px-2 py-2" aria-label="รายการโปรด">ดาว</th>
                     <th className="border-b border-slate-300 px-2 py-2">เลือก</th>
                   </tr>
                 </thead>
@@ -477,6 +515,18 @@ export default function WorkTypeApprovalRule({
                         <td className="border-r border-slate-200 px-2 py-2">{employee.name}</td>
                         <td className="border-r border-slate-200 px-2 py-2">{employee.department ?? "-"}</td>
                         <td className="border-r border-slate-200 px-2 py-2">{employee.costCenter ?? "-"}</td>
+                        <td className="border-r border-slate-200 px-2 py-1 text-center">
+                          <EmployeeFavoriteButton
+                            employee={employee}
+                            isFavorite={isFavorite(employee)}
+                            isSaving={savingFavoriteKey === getEmployeeLookupKey(employee)}
+                            onToggle={(item) => {
+                              void toggleFavorite(item).catch((favoriteError) =>
+                                setError(favoriteError instanceof Error ? favoriteError.message : "บันทึกรายการโปรดไม่สำเร็จ"),
+                              );
+                            }}
+                          />
+                        </td>
                         <td className="px-2 py-1 text-center">
                           <button
                             type="button"
@@ -493,27 +543,27 @@ export default function WorkTypeApprovalRule({
                     ))
                   ) : isLoading ? (
                     <tr>
-                      <td colSpan={5} className="px-3 py-5 text-center text-xs text-slate-500">
+                      <td colSpan={6} className="px-3 py-5 text-center text-xs text-slate-500">
                         กำลังค้นหา...
                       </td>
                     </tr>
                   ) : (
                     <tr>
-                      <td colSpan={5} className="px-3 py-5 text-center text-xs text-slate-500">
-                        พิมพ์คำค้นหาหรือกดพูดค้นหา
+                      <td colSpan={6} className="px-3 py-5 text-center text-xs text-slate-500">
+                        {getEmployeeLookupEmptyMessage(activeTab)}
                       </td>
                     </tr>
                   )}
                 </tbody>
               </table>
             </div>
-            <LookupPagination
+            {activeTab === "all" ? <LookupPagination
               page={pagination.page}
               totalPages={pagination.totalPages}
               total={pagination.total}
               isLoading={isLoading}
               onGoPage={(targetPage) => searchEmployees(query, targetPage)}
-            />
+            /> : null}
           </div>
         </div>
       ) : null}

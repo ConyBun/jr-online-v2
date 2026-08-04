@@ -804,7 +804,7 @@ function QueueSearchForm({
   const clearHref = getQueuePageHref(basePath, queueMode, month, 1, showAll);
 
   return (
-    <form action={basePath} className="mb-3 rounded-xl border border-slate-200 bg-slate-50 p-2">
+    <form action={withAppBasePath(basePath)} className="mb-3 rounded-xl border border-slate-200 bg-slate-50 p-2">
       <input type="hidden" name="queue" value={queueMode} />
       <input type="hidden" name="month" value={month} />
       <input type="hidden" name="page" value="1" />

@@ -4,6 +4,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { CheckCircle2, Plus, Trash2, Users, X } from "lucide-react";
 import LookupPagination from "@/components/lookup-pagination";
+import {
+  EmployeeFavoriteButton,
+  EmployeeLookupTabs,
+  getEmployeeLookupEmptyMessage,
+  getEmployeeLookupKey,
+  type EmployeeLookupTab,
+  useEmployeeLookupPreferences,
+} from "@/components/employee-lookup-preferences";
 import SpeechSearchButton from "@/components/speech-search-button";
 import SubmitConfirmButton from "@/components/submit-confirm-button";
 
@@ -57,6 +65,16 @@ export default function TechnicianTeamPanel({
   });
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState("");
+  const [activeTab, setActiveTab] = useState<EmployeeLookupTab>("all");
+  const {
+    favorites,
+    recents,
+    isLoadingPreferences,
+    savingFavoriteKey,
+    isFavorite,
+    recordSelection,
+    toggleFavorite,
+  } = useEmployeeLookupPreferences();
   const [lastAddedName, setLastAddedName] = useState("");
   const searchRequestId = useRef(0);
   const searchAbortController = useRef<AbortController | null>(null);
@@ -73,6 +91,7 @@ export default function TechnicianTeamPanel({
 
 
   const openLookup = () => {
+    setActiveTab("all");
     setIsOpen(true);
     setQuery("");
     setPagination({
@@ -101,7 +120,7 @@ export default function TechnicianTeamPanel({
   };
 
   const searchEmployees = useCallback(async (searchValue: string, page = 1) => {
-    const searchText = searchValue.trim();
+    const searchText = activeTab === "all" ? searchValue.trim() : "";
     const requestId = searchRequestId.current + 1;
     searchRequestId.current = requestId;
     searchAbortController.current?.abort();
@@ -116,9 +135,10 @@ export default function TechnicianTeamPanel({
         q: searchText,
         role: technicianRoleCode,
         page: page.toString(),
-        pageSize: "10",
+        pageSize: activeTab === "all" ? "10" : "30",
         fast: "1",
       });
+      if (activeTab !== "all") params.set("saved", activeTab);
       const response = await fetch(`api/technicians/search?${params.toString()}`, {
         signal: abortController.signal,
       });
@@ -157,7 +177,7 @@ export default function TechnicianTeamPanel({
         setIsLoading(false);
       }
     }
-  }, [technicianRoleCode]);
+  }, [technicianRoleCode, activeTab]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -172,6 +192,7 @@ export default function TechnicianTeamPanel({
   useEffect(() => () => searchAbortController.current?.abort(), []);
 
   const addMember = (employee: Employee) => {
+    recordSelection(employee);
     setMembers((current) => {
       if (current.some((member) => member.id === employee.id)) {
         setLastAddedName(`${employee.name || employee.id} อยู่ในทีมแล้ว`);
@@ -283,6 +304,23 @@ export default function TechnicianTeamPanel({
           pagination={pagination}
           isLoading={isLoading}
           error={error}
+          activeTab={activeTab}
+          favoriteCount={favorites.length}
+          recentCount={recents.length}
+          isLoadingPreferences={isLoadingPreferences}
+          savingFavoriteKey={savingFavoriteKey}
+          isFavorite={isFavorite}
+          onToggleFavorite={(employee) => {
+            void toggleFavorite(employee).catch((favoriteError) =>
+              setError(favoriteError instanceof Error ? favoriteError.message : "บันทึกรายการโปรดไม่สำเร็จ"),
+            );
+          }}
+          onTabChange={(tab) => {
+            setActiveTab(tab);
+            setQuery("");
+            setEmployees([]);
+            setError("");
+          }}
           onSearch={() => searchEmployees(query, 1)}
           onGoPage={(targetPage) => searchEmployees(query, targetPage)}
           onClose={closeLookup}
@@ -312,6 +350,14 @@ function EmployeeLookupModal({
   pagination,
   isLoading,
   error,
+  activeTab,
+  favoriteCount,
+  recentCount,
+  isLoadingPreferences,
+  savingFavoriteKey,
+  isFavorite,
+  onToggleFavorite,
+  onTabChange,
   onSearch,
   onGoPage,
   onClose,
@@ -326,6 +372,14 @@ function EmployeeLookupModal({
   pagination: Pagination;
   isLoading: boolean;
   error: string;
+  activeTab: EmployeeLookupTab;
+  favoriteCount: number;
+  recentCount: number;
+  isLoadingPreferences: boolean;
+  savingFavoriteKey: string;
+  isFavorite: (employee: Employee) => boolean;
+  onToggleFavorite: (employee: Employee) => void;
+  onTabChange: (tab: EmployeeLookupTab) => void;
   onSearch: () => void;
   onGoPage: (page: number) => void;
   onClose: () => void;
@@ -400,7 +454,15 @@ function EmployeeLookupModal({
           )}
         </div>
 
-        <div className="flex h-9">
+        <EmployeeLookupTabs
+          activeTab={activeTab}
+          onChange={onTabChange}
+          favoriteCount={favoriteCount}
+          recentCount={recentCount}
+          isLoading={isLoadingPreferences}
+        />
+
+        {activeTab === "all" ? <div className="flex h-9">
           <input
             value={query}
             onChange={(event) => setQuery(event.target.value)}
@@ -419,7 +481,9 @@ function EmployeeLookupModal({
             title="พูดเพื่อค้นหาพนักงานเข้าทีม"
             className="rounded-r-md"
           />
-        </div>
+        </div> : (
+          <p className="text-xs text-slate-500">แสดงเฉพาะช่างในทีมเดียวกันที่สามารถเพิ่มเข้าร่วมงานได้</p>
+        )}
 
         {error ? <p className="mt-2 text-xs text-red-600">{error}</p> : null}
         {isLoading && employees.length > 0 ? (
@@ -435,6 +499,7 @@ function EmployeeLookupModal({
               <col />
               <col className="w-[150px]" />
               <col className="w-[100px]" />
+              <col className="w-[58px]" />
               <col className="w-[82px]" />
             </colgroup>
             <thead className="sticky top-0 bg-[#181b22] text-center text-[11px] font-semibold text-white">
@@ -451,6 +516,7 @@ function EmployeeLookupModal({
                 <th className="border-b border-r border-slate-300 px-2 py-2">
                   Cost Center
                 </th>
+                <th className="border-b border-r border-slate-300 px-2 py-2" aria-label="รายการโปรด">ดาว</th>
                 <th className="border-b border-slate-300 px-2 py-2">เพิ่ม</th>
               </tr>
             </thead>
@@ -492,6 +558,14 @@ function EmployeeLookupModal({
                       <td className="border-r border-slate-200 px-2 py-2">
                         {employee.costCenter ?? "-"}
                       </td>
+                      <td className="border-r border-slate-200 px-2 py-1 text-center">
+                        <EmployeeFavoriteButton
+                          employee={employee}
+                          isFavorite={isFavorite(employee)}
+                          isSaving={savingFavoriteKey === getEmployeeLookupKey(employee)}
+                          onToggle={onToggleFavorite}
+                        />
+                      </td>
                       <td className="px-2 py-1 text-center">
                         <button
                           type="button"
@@ -511,7 +585,7 @@ function EmployeeLookupModal({
               ) : isLoading ? (
                 <tr>
                   <td
-                    colSpan={5}
+                    colSpan={6}
                     className="px-3 py-5 text-center text-xs text-slate-500"
                   >
                     กำลังค้นหา...
@@ -520,23 +594,23 @@ function EmployeeLookupModal({
               ) : (
                 <tr>
                   <td
-                    colSpan={5}
+                    colSpan={6}
                     className="px-3 py-5 text-center text-xs text-slate-500"
                   >
-                    พิมพ์คำค้นหาหรือกดพูดค้นหา
+                    {getEmployeeLookupEmptyMessage(activeTab)}
                   </td>
                 </tr>
               )}
             </tbody>
           </table>
         </div>
-        <LookupPagination
+        {activeTab === "all" ? <LookupPagination
           page={pagination.page}
           totalPages={pagination.totalPages}
           total={pagination.total}
           isLoading={isLoading}
           onGoPage={onGoPage}
-        />
+        /> : null}
       </div>
     </div>
   );

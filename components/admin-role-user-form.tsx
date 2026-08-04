@@ -3,6 +3,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, Pencil, Search, ShieldCheck, UserRound, X } from "lucide-react";
+import {
+  EmployeeFavoriteButton,
+  EmployeeLookupTabs,
+  getEmployeeLookupEmptyMessage,
+  getEmployeeLookupKey,
+  type EmployeeLookupTab,
+  useEmployeeLookupPreferences,
+} from "@/components/employee-lookup-preferences";
 import SpeechSearchButton from "@/components/speech-search-button";
 import SubmitConfirmButton from "@/components/submit-confirm-button";
 import { PLANT_OPTIONS } from "@/lib/plant-codes";
@@ -105,6 +113,16 @@ export default function AdminRoleUserForm({
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState("");
+  const [activeTab, setActiveTab] = useState<EmployeeLookupTab>("all");
+  const {
+    favorites,
+    recents,
+    isLoadingPreferences,
+    savingFavoriteKey,
+    isFavorite,
+    recordSelection,
+    toggleFavorite,
+  } = useEmployeeLookupPreferences();
   const searchRequestId = useRef(0);
   const searchAbortController = useRef<AbortController | null>(null);
   const selectedRoleGroup = roleOptionGroups.find((group) =>
@@ -112,7 +130,7 @@ export default function AdminRoleUserForm({
   );
 
   const searchEmployees = useCallback(async (searchValue: string) => {
-    const searchText = searchValue.trim();
+    const searchText = activeTab === "all" ? searchValue.trim() : "";
     const requestId = searchRequestId.current + 1;
     searchRequestId.current = requestId;
     searchAbortController.current?.abort();
@@ -124,9 +142,10 @@ export default function AdminRoleUserForm({
     try {
       const params = new URLSearchParams({
         q: searchText,
-        pageSize: "10",
+        pageSize: activeTab === "all" ? "10" : "30",
         fast: "1",
       });
+      if (activeTab !== "all") params.set("saved", activeTab);
       const response = await fetch(`${withAppBasePath("/api/employees/search")}?${params.toString()}`, {
         signal: abortController.signal,
       });
@@ -150,7 +169,7 @@ export default function AdminRoleUserForm({
         setIsLoading(false);
       }
     }
-  }, []);
+  }, [activeTab]);
 
   useEffect(() => () => searchAbortController.current?.abort(), []);
 
@@ -165,6 +184,7 @@ export default function AdminRoleUserForm({
   }, [isOpen, query, searchEmployees]);
 
   const openLookup = () => {
+    setActiveTab("all");
     setIsOpen(true);
     setQuery("");
   };
@@ -172,6 +192,7 @@ export default function AdminRoleUserForm({
   const selectEmployee = (employee: Employee) => {
     searchAbortController.current?.abort();
     setSelectedEmployee(employee);
+    recordSelection(employee);
     setIsOpen(false);
     setQuery("");
     setEmployees([]);
@@ -360,7 +381,20 @@ export default function AdminRoleUserForm({
               </button>
             </div>
 
-            <div className="flex h-10">
+            <EmployeeLookupTabs
+              activeTab={activeTab}
+              onChange={(tab) => {
+                setActiveTab(tab);
+                setQuery("");
+                setEmployees([]);
+                setError("");
+              }}
+              favoriteCount={favorites.length}
+              recentCount={recents.length}
+              isLoading={isLoadingPreferences}
+            />
+
+            {activeTab === "all" ? <div className="flex h-10">
               <input
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
@@ -379,7 +413,9 @@ export default function AdminRoleUserForm({
                 title="พูดเพื่อค้นหาพนักงาน"
                 className="h-10 rounded-r-md"
               />
-            </div>
+            </div> : (
+              <p className="text-xs text-slate-500">Select an employee from the list, or use the star to manage favorites.</p>
+            )}
 
             {error ? <p className="mt-2 text-xs text-red-600">{error}</p> : null}
             {isLoading && employees.length > 0 ? (
@@ -394,6 +430,7 @@ export default function AdminRoleUserForm({
                   <col />
                   <col className="w-[160px]" />
                   <col className="w-[110px]" />
+                  <col className="w-[58px]" />
                   <col className="w-[84px]" />
                 </colgroup>
                 <thead className="sticky top-0 bg-[#181b22] text-center text-[11px] font-semibold text-white">
@@ -403,6 +440,7 @@ export default function AdminRoleUserForm({
                     <th className="border-b border-r border-slate-300 px-2 py-2">Name</th>
                     <th className="border-b border-r border-slate-300 px-2 py-2">Department</th>
                     <th className="border-b border-r border-slate-300 px-2 py-2">Cost Center</th>
+                    <th className="border-b border-r border-slate-300 px-2 py-2" aria-label="Favorite">Star</th>
                     <th className="border-b border-slate-300 px-2 py-2">Select</th>
                   </tr>
                 </thead>
@@ -432,6 +470,18 @@ export default function AdminRoleUserForm({
                         <td className="border-r border-slate-200 px-2 py-2">
                           {employee.costCenter ?? "-"}
                         </td>
+                        <td className="border-r border-slate-200 px-2 py-1 text-center">
+                          <EmployeeFavoriteButton
+                            employee={employee}
+                            isFavorite={isFavorite(employee)}
+                            isSaving={savingFavoriteKey === getEmployeeLookupKey(employee)}
+                            onToggle={(item) => {
+                              void toggleFavorite(item).catch((favoriteError) =>
+                                setError(favoriteError instanceof Error ? favoriteError.message : "Save favorite failed"),
+                              );
+                            }}
+                          />
+                        </td>
                         <td className="px-2 py-1 text-center">
                           <button
                             type="button"
@@ -448,14 +498,14 @@ export default function AdminRoleUserForm({
                     ))
                   ) : isLoading ? (
                     <tr>
-                      <td colSpan={6} className="px-3 py-5 text-center text-xs text-slate-500">
+                      <td colSpan={7} className="px-3 py-5 text-center text-xs text-slate-500">
                         Searching...
                       </td>
                     </tr>
                   ) : (
                     <tr>
-                      <td colSpan={6} className="px-3 py-5 text-center text-xs text-slate-500">
-                        Type a keyword or use voice search.
+                      <td colSpan={7} className="px-3 py-5 text-center text-xs text-slate-500">
+                        {getEmployeeLookupEmptyMessage(activeTab)}
                       </td>
                     </tr>
                   )}

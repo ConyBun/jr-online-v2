@@ -1,5 +1,7 @@
 import { cookies } from "next/headers";
+import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/db";
+import { getJrCcSuggestions } from "@/lib/jr-cc-favorites";
 import { verifySessionToken } from "@/lib/session";
 import { buildThaiInitialLikePattern, getThaiFuzzyScore } from "@/lib/thai-fuzzy-search";
 
@@ -35,9 +37,27 @@ export async function GET(request: Request) {
     return Response.json({ employees: [] }, { status: 401 });
   }
 
-  await verifySessionToken(token);
+  const user = await verifySessionToken(token);
 
   const { searchParams } = new URL(request.url);
+  const savedTab = getSavedTab(searchParams.get("saved"));
+  const savedSuggestions = savedTab ? await getJrCcSuggestions(user) : null;
+  const savedEmployees = savedTab === "favorite"
+    ? savedSuggestions?.favorites ?? []
+    : savedTab === "recent"
+      ? savedSuggestions?.recents ?? []
+      : [];
+  const savedKeys = Array.from(
+    new Set(
+      savedEmployees
+        .flatMap((employee) => [employee.id, employee.username])
+        .map((value) => value?.trim())
+        .filter((value): value is string => Boolean(value)),
+    ),
+  );
+  const savedFilterValues = savedKeys.length > 0 ? savedKeys : ["__NO_SAVED_EMPLOYEE__"];
+  const savedOrder = new Map(savedKeys.map((key, index) => [key.toUpperCase(), index]));
+  const hasSavedFilter = savedTab ? 1 : 0;
   const query = searchParams.get("q")?.trim();
   const includeManagers = searchParams.get("includeManagers") === "1";
   const fastMode = searchParams.get("fast") === "1";
@@ -255,6 +275,10 @@ export async function GET(request: Request) {
           emp_manager_user_id,
           emp_manager_email
         FROM dbo.emp_mstr
+        WHERE ${hasSavedFilter} = 0
+          OR emp_person_num IN (${Prisma.join(savedFilterValues)})
+          OR emp_scg_emp_id IN (${Prisma.join(savedFilterValues)})
+          OR emp_user_id IN (${Prisma.join(savedFilterValues)})
         ORDER BY
           CASE
             WHEN LEFT(LTRIM(COALESCE(emp_scg_emp_id, emp_user_id, '')), 1) LIKE '[0-9]' THEN 0
@@ -267,14 +291,19 @@ export async function GET(request: Request) {
         OFFSET ${offset} ROWS FETCH NEXT ${fetchSize} ROWS ONLY
       `;
 
-  const rowsWithFuzzy = query && canSearchNames && page === 1 && rows.length < fetchSize
+  const orderedRows = savedTab
+    ? [...rows].sort(
+        (left, right) => getSavedEmployeeOrder(left, savedOrder) - getSavedEmployeeOrder(right, savedOrder),
+      )
+    : rows;
+  const rowsWithFuzzy = query && canSearchNames && page === 1 && orderedRows.length < fetchSize
     ? mergeEmployeeRowsWithFuzzyMatches(
         query,
-        rows,
+        orderedRows,
         await getFuzzyEmployeeRows(query, includeManagers),
         fetchSize,
       )
-    : rows;
+    : orderedRows;
   const hasNextPage = fastMode && rowsWithFuzzy.length > pageSize;
   const employees = hasNextPage ? rowsWithFuzzy.slice(0, pageSize) : rowsWithFuzzy;
   const exactTotal = fastMode
@@ -285,6 +314,8 @@ export async function GET(request: Request) {
         nameLikeQuery,
         includeManagers,
         canSearchNames,
+        hasSavedFilter,
+        savedFilterValues,
       );
   const total = exactTotal ?? offset + employees.length + (hasNextPage ? 1 : 0);
 
@@ -436,12 +467,21 @@ function getEmployeeUniqueKey(row: EmployeeRow) {
   ].find((value) => value?.trim()) ?? "";
 }
 
+function getSavedEmployeeOrder(row: EmployeeRow, order: Map<string, number>) {
+  const positions = [row.emp_scg_emp_id, row.emp_person_num, row.emp_user_id]
+    .map((value) => order.get(value?.trim().toUpperCase() ?? ""))
+    .filter((value): value is number => value !== undefined);
+  return positions.length > 0 ? Math.min(...positions) : Number.MAX_SAFE_INTEGER;
+}
+
 async function getEmployeeTotal(
   query: string | undefined,
   codeLikeQuery: string,
   nameLikeQuery: string,
   includeManagers: boolean,
   canSearchNames: boolean,
+  hasSavedFilter: number,
+  savedFilterValues: string[],
 ) {
   const countRows = query
     ? includeManagers
@@ -522,9 +562,17 @@ async function getEmployeeTotal(
     : await prisma.$queryRaw<Array<{ total: number }>>`
         SELECT COUNT(1) AS total
         FROM dbo.emp_mstr
+        WHERE ${hasSavedFilter} = 0
+          OR emp_person_num IN (${Prisma.join(savedFilterValues)})
+          OR emp_scg_emp_id IN (${Prisma.join(savedFilterValues)})
+          OR emp_user_id IN (${Prisma.join(savedFilterValues)})
       `;
 
   return Number(countRows[0]?.total ?? 0);
+}
+
+function getSavedTab(value: string | null): "recent" | "favorite" | null {
+  return value === "recent" || value === "favorite" ? value : null;
 }
 
 function getPositiveInt(value: string | null, fallback: number) {

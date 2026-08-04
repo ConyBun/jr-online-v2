@@ -35,6 +35,7 @@ type JrReqDraftRow = {
   jr_req_mc_code: string | null;
   jr_req_pbm_code: string | null;
   jr_req_pbm_detail: string | null;
+  jr_req_people_cc: string | null;
   jr_req_cost_type: string | null;
   jr_req_work_type: string | null;
   jr_req_rank: string | null;
@@ -58,6 +59,7 @@ const MAX_FIELD_LENGTHS: Partial<Record<keyof JrDraftData, number>> = {
   machineName: 255,
   problemCode: 100,
   problemDetail: 255,
+  ccRecipients: 20_000,
   requestDate: 10,
   accountingCostType: 20,
   budgetNo: 12,
@@ -107,6 +109,7 @@ export async function saveJrDraft(formData: FormData, user: SessionUser) {
             jr_req_mc_code = ${data.machineCode || null},
             jr_req_pbm_code = ${data.problemCode || null},
             jr_req_pbm_detail = ${data.problemDetail || null},
+            jr_req_people_cc = ${data.ccRecipients || null},
             jr_req_cost_type = ${data.accountingCostType || null},
             jr_req_work_type = ${data.workType || null},
             jr_req_rank = ${data.ranking || null},
@@ -173,6 +176,7 @@ export async function saveJrDraft(formData: FormData, user: SessionUser) {
         jr_req_mc_code,
         jr_req_pbm_code,
         jr_req_pbm_detail,
+        jr_req_people_cc,
         jr_req_cost_type,
         jr_req_work_type,
         jr_req_rank,
@@ -204,6 +208,7 @@ export async function saveJrDraft(formData: FormData, user: SessionUser) {
         ${data.machineCode || null},
         ${data.problemCode || null},
         ${data.problemDetail || null},
+        ${data.ccRecipients || null},
         ${data.accountingCostType || null},
         ${data.workType || null},
         ${data.ranking || null},
@@ -254,6 +259,7 @@ export async function getJrDraft(draftId: string, user: SessionUser) {
       jr_req_mc_code,
       jr_req_pbm_code,
       jr_req_pbm_detail,
+      jr_req_people_cc,
       jr_req_cost_type,
       jr_req_work_type,
       jr_req_rank,
@@ -487,6 +493,7 @@ export function emptyJrDraftData(): JrDraftData {
     machineName: "",
     problemCode: "",
     problemDetail: "",
+    ccRecipients: "",
     requestDate: "",
     accountingCostType: "",
     budgetNo: "",
@@ -566,6 +573,7 @@ function parseJrReqDraftData(row: JrReqDraftRow): JrDraftData {
     ranking: row.jr_req_rank || "",
     problemCode: row.jr_req_pbm_code || parsedWorkDetail.problemCode,
     problemDetail: row.jr_req_pbm_detail || parsedWorkDetail.problemDetail,
+    ccRecipients: row.jr_req_people_cc || "",
     workDetail: parsedWorkDetail.workDetail,
     operationStatus: row.jr_req_op_status || "",
   };
@@ -577,6 +585,7 @@ function mergeDraftJsonWithJrReqData(jsonData: JrDraftData, dbData: JrDraftData)
     ...dbData,
     approvers: jsonData.approvers,
     machineName: jsonData.machineName,
+    ccRecipients: dbData.ccRecipients || jsonData.ccRecipients,
     attachmentTempIds: jsonData.attachmentTempIds,
     attachmentNames: jsonData.attachmentNames,
     attachmentCount: jsonData.attachmentCount,
