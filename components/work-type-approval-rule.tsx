@@ -6,7 +6,6 @@ import {
   Ellipsis,
   FolderKanban,
   Plus,
-  Search,
   ShieldCheck,
   Siren,
   TriangleAlert,
@@ -18,6 +17,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import LookupPagination from "@/components/lookup-pagination";
+import SpeechSearchButton from "@/components/speech-search-button";
 import { WORK_TYPE_CHANGED_EVENT } from "@/components/ranking-select-gate";
 import { withAppBasePath } from "@/lib/app-paths";
 
@@ -428,14 +428,11 @@ export default function WorkTypeApprovalRule({
                 className="min-w-0 flex-1 rounded-l-md border border-r-0 border-slate-300 px-3 text-sm text-slate-700 outline-none focus:border-[#7f1d1d]"
                 autoFocus
               />
-              <button
-                type="button"
-                onClick={() => searchEmployees(query, 1)}
-                className="flex w-24 items-center justify-center gap-2 rounded-r-md bg-[#7f1d1d] text-xs font-semibold text-white hover:bg-[#991b1b]"
-              >
-                <Search size={16} />
-                ค้นหา
-              </button>
+              <SpeechSearchButton
+                onText={setQuery}
+                title="พูดเพื่อค้นหาผู้อนุมัติ"
+                className="rounded-r-md"
+              />
             </div>
 
             {error ? <p className="mt-2 text-xs text-red-600">{error}</p> : null}
@@ -503,7 +500,7 @@ export default function WorkTypeApprovalRule({
                   ) : (
                     <tr>
                       <td colSpan={5} className="px-3 py-5 text-center text-xs text-slate-500">
-                        พิมพ์คำค้นหาแล้วกดค้นหา
+                        พิมพ์คำค้นหาหรือกดพูดค้นหา
                       </td>
                     </tr>
                   )}

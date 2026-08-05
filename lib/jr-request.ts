@@ -1094,7 +1094,7 @@ function parseLegacyWorkDetail(value: string) {
   const lines = value.split(/\r?\n/);
   const firstLine = lines[0]?.trim() ?? "";
   const thaiPrefix = "ปัญหา:";
-  const mojibakePrefix = "เธเธฑเธเธซเธฒ:";
+  const mojibakePrefix = "\u0e40\u0e18\u009b\u0e40\u0e18\u0e11\u0e40\u0e18\u008d\u0e40\u0e18\u0e0b\u0e40\u0e18\u0e12:";
   const isProblemLine =
     firstLine.startsWith(thaiPrefix) ||
     firstLine.startsWith(mojibakePrefix) ||

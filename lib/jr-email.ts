@@ -92,6 +92,16 @@ type JrAssignmentRejectEmailRow = JrEmailRequestRow & {
   creator_email: string | null;
 };
 
+type JrAssignmentRecallEmailInput = {
+  jrReqId: string;
+  jrNo: string;
+  unit: string | null;
+  technicianName: string;
+  technicianEmail: string | null;
+  reason: string;
+  requestOrigin?: string;
+};
+
 type JrAssignmentMailTokenRow = {
   jr_asg_id: string;
   jr_asg_req_id: string;
@@ -473,6 +483,80 @@ export async function sendJrAssignedEmail({
     text,
     html,
     attachments: mailAttachments,
+  });
+}
+
+export async function sendJrAssignmentRecalledEmail({
+  jrReqId,
+  jrNo,
+  unit,
+  technicianName,
+  technicianEmail,
+  reason,
+  requestOrigin,
+}: JrAssignmentRecallEmailInput) {
+  const email = technicianEmail?.trim();
+
+  if (!email) {
+    return {
+      status: "skipped" as const,
+      reason: "Technician email was not found",
+    };
+  }
+
+  const [request, approvers] = await Promise.all([
+    getJrRequest(jrReqId),
+    getAllApprovers(jrReqId),
+  ]);
+
+  if (!request) {
+    return {
+      status: "skipped" as const,
+      reason: "JR request was not found",
+    };
+  }
+
+  const baseUrl = getAppBaseUrl(requestOrigin);
+  const viewUrl = `${baseUrl}/preview-jr?jrId=${encodeURIComponent(jrReqId)}`;
+  const unitLabel = formatAssignmentUnitForEmail(unit);
+  const subject = `[JR Online] ดึงงานกลับ / JR ${jrNo}`;
+  const text = [
+    `JR No.: ${jrNo}`,
+    `หน่วยงาน: ${unitLabel}`,
+    `ช่างผู้รับงานเดิม: ${technicianName}`,
+    `เหตุผลในการดึงงานกลับ: ${reason || "-"}`,
+    "สถานะ: งานนี้ถูกดึงกลับไปยัง Center เพื่อมอบหมายใหม่ กรุณาไม่ดำเนินการต่อจากเมลมอบหมายเดิม",
+    `เปิดดู JR: ${viewUrl}`,
+  ].join("\n");
+  const html = standardJrEmailHtml({
+    jrNo,
+    title: "ดึงงานกลับจากช่าง",
+    recipientName: technicianName,
+    request,
+    attachmentNames: "กรุณากด Open JR เพื่อดูไฟล์แนบในเว็บ",
+    approvers,
+    extraLines: [
+      formLine("หน่วยงาน", unitLabel),
+      formLine("ช่างผู้รับงานเดิม", technicianName),
+      formLine("เหตุผลในการดึงงานกลับ", reason || "-"),
+      formLine("สถานะ", "งานนี้ถูกดึงกลับไปยัง Center เพื่อมอบหมายใหม่ กรุณาไม่ดำเนินการต่อจากเมลมอบหมายเดิม"),
+    ].join(""),
+    actions: emailButton({
+      href: viewUrl,
+      label: "Open JR",
+      color: "#111827",
+      width: 108,
+    }),
+    footer: "อีเมลนี้แจ้งเฉพาะช่างที่ถูกดึงงานกลับ ไม่ต้องกดรับงานหรือ Reject จากเมลมอบหมายเดิม",
+    subjectLine: `ดึงงานกลับ / JR ${jrNo}`,
+    introText: "ระบบ JR Online ขอแจ้งว่างานที่เคยมอบหมายให้ท่านถูกดึงกลับไปยัง Center เพื่อมอบหมายใหม่",
+  });
+
+  return await sendMail({
+    to: email,
+    subject,
+    text,
+    html,
   });
 }
 

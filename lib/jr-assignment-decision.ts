@@ -73,8 +73,8 @@ export async function decideJrFromAssignment({
 
     if (
       jr.jr_req_status !== JR_STATUS.WAIT_ASSIGN &&
-      jr.jr_req_status !== JR_STATUS.WAIT_ACCEPT &&
-      jr.jr_req_status !== JR_STATUS.APPROVED
+      jr.jr_req_status !== JR_STATUS.APPROVED &&
+      jr.jr_req_status !== JR_STATUS.TEC_REJECT
     ) {
       throw new JrAssignmentDecisionError(
         "JR นี้ไม่อยู่ในสถานะที่ส่งกลับหรือ Reject จากหน้ามอบหมายงานได้",

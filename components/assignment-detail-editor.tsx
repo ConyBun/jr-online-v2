@@ -7,11 +7,13 @@ import { useState } from "react";
 type AssignmentDetailEditorProps = {
   jrId: string;
   initialDetail: string;
+  canEdit?: boolean;
 };
 
 export default function AssignmentDetailEditor({
   jrId,
   initialDetail,
+  canEdit = true,
 }: AssignmentDetailEditorProps) {
   const router = useRouter();
   const [isEditing, setIsEditing] = useState(false);
@@ -86,7 +88,11 @@ export default function AssignmentDetailEditor({
     <div className="mt-5 rounded-md border border-slate-200 bg-slate-50 p-4">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-3">
         <div className="text-sm font-semibold text-[#111827]">รายละเอียดงาน</div>
-        {isEditing ? (
+        {!canEdit ? (
+          <div className="rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-500">
+            จ่ายงานให้ช่างแล้ว หากต้องการแก้ไขให้ดึงงานกลับก่อน
+          </div>
+        ) : isEditing ? (
           <div className="flex gap-2">
             <button
               type="button"

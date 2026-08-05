@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Search, X } from "lucide-react";
 import LookupPagination from "@/components/lookup-pagination";
+import SpeechSearchButton from "@/components/speech-search-button";
 import { withAppBasePath } from "@/lib/app-paths";
 
 type Machine = {
@@ -256,14 +257,11 @@ export default function MachineLookup({
                 autoFocus
               />
 
-              <button
-                type="button"
-                onClick={() => searchMachines(query, 1)}
-                className="flex w-24 items-center justify-center gap-2 rounded-r-md bg-[#7f1d1d] text-xs font-semibold text-white hover:bg-[#991b1b]"
-              >
-                <Search size={16} />
-                ค้นหา
-              </button>
+              <SpeechSearchButton
+                onText={setQuery}
+                title="พูดเพื่อค้นหาเครื่องจักร"
+                className="rounded-r-md"
+              />
             </div>
 
             {error ? (

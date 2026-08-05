@@ -1,6 +1,7 @@
 import { cookies } from "next/headers";
 import { prisma } from "@/lib/db";
 import { verifySessionToken } from "@/lib/session";
+import { buildThaiInitialLikePattern, getThaiFuzzyScore } from "@/lib/thai-fuzzy-search";
 
 export const runtime = "nodejs";
 
@@ -266,8 +267,16 @@ export async function GET(request: Request) {
         OFFSET ${offset} ROWS FETCH NEXT ${fetchSize} ROWS ONLY
       `;
 
-  const hasNextPage = fastMode && rows.length > pageSize;
-  const employees = hasNextPage ? rows.slice(0, pageSize) : rows;
+  const rowsWithFuzzy = query && canSearchNames && page === 1 && rows.length < fetchSize
+    ? mergeEmployeeRowsWithFuzzyMatches(
+        query,
+        rows,
+        await getFuzzyEmployeeRows(query, includeManagers),
+        fetchSize,
+      )
+    : rows;
+  const hasNextPage = fastMode && rowsWithFuzzy.length > pageSize;
+  const employees = hasNextPage ? rowsWithFuzzy.slice(0, pageSize) : rowsWithFuzzy;
   const exactTotal = fastMode
     ? null
     : await getEmployeeTotal(
@@ -317,6 +326,114 @@ export async function GET(request: Request) {
       totalPages: Math.max(1, fastMode ? page + (hasNextPage ? 1 : 0) : Math.ceil(total / pageSize)),
     },
   });
+}
+
+async function getFuzzyEmployeeRows(query: string, includeManagers: boolean) {
+  const initialLikePattern = buildThaiInitialLikePattern(query);
+  if (!initialLikePattern) return [];
+
+  const managerNamePattern = `%${query.trim().slice(0, 1)}%`;
+
+  const rows = await prisma.$queryRaw<EmployeeRow[]>`
+    SELECT TOP (300)
+      emp_person_num,
+      emp_scg_emp_id,
+      emp_user_id,
+      emp_th_firstname,
+      emp_th_lastname,
+      emp_en_firstname,
+      emp_en_lastname,
+      emp_th_dept,
+      emp_en_dept,
+      emp_th_div,
+      emp_en_div,
+      emp_th_sec,
+      emp_en_sec,
+      emp_cc_code,
+      emp_email_bus,
+      emp_manager_per_num,
+      emp_manager_name,
+      emp_manager_user_id,
+      emp_manager_email
+    FROM dbo.emp_mstr
+    WHERE
+      emp_th_firstname LIKE ${initialLikePattern}
+      OR emp_th_lastname LIKE ${initialLikePattern}
+      OR emp_en_firstname LIKE ${initialLikePattern}
+      OR emp_en_lastname LIKE ${initialLikePattern}
+      OR (
+        ${includeManagers ? 1 : 0} = 1
+        AND emp_manager_name LIKE ${managerNamePattern}
+      )
+    ORDER BY
+      CASE
+        WHEN emp_th_firstname LIKE ${initialLikePattern}
+          OR emp_en_firstname LIKE ${initialLikePattern}
+        THEN 0
+        ELSE 1
+      END ASC,
+      COALESCE(emp_th_firstname, emp_en_firstname, emp_user_id, emp_scg_emp_id, '') ASC,
+      COALESCE(emp_th_lastname, emp_en_lastname, '') ASC,
+      COALESCE(emp_scg_emp_id, emp_user_id, emp_person_num) ASC
+  `;
+
+  return rows
+    .map((row) => ({
+      row,
+      score: getEmployeeFuzzyScore(query, row),
+    }))
+    .filter((item) => item.score >= 35)
+    .sort((left, right) => right.score - left.score)
+    .map((item) => item.row);
+}
+
+function mergeEmployeeRowsWithFuzzyMatches(
+  query: string,
+  exactRows: EmployeeRow[],
+  fuzzyRows: EmployeeRow[],
+  fetchSize: number,
+) {
+  const seenKeys = new Set(exactRows.map(getEmployeeUniqueKey));
+  const rankedFuzzyRows = fuzzyRows
+    .filter((row) => {
+      const key = getEmployeeUniqueKey(row);
+      if (seenKeys.has(key)) return false;
+      seenKeys.add(key);
+      return true;
+    })
+    .sort((left, right) => getEmployeeFuzzyScore(query, right) - getEmployeeFuzzyScore(query, left));
+
+  return [...exactRows, ...rankedFuzzyRows].slice(0, fetchSize);
+}
+
+function getEmployeeFuzzyScore(query: string, row: EmployeeRow) {
+  const thaiName = `${row.emp_th_firstname ?? ""} ${row.emp_th_lastname ?? ""}`.trim();
+  const englishName = `${row.emp_en_firstname ?? ""} ${row.emp_en_lastname ?? ""}`.trim();
+
+  return getThaiFuzzyScore(query, [
+    thaiName,
+    englishName,
+    row.emp_th_firstname,
+    row.emp_th_lastname,
+    row.emp_en_firstname,
+    row.emp_en_lastname,
+    row.emp_user_id,
+    row.emp_scg_emp_id,
+    row.emp_person_num,
+    row.emp_email_bus,
+    row.emp_cc_code,
+    row.emp_manager_name,
+    row.emp_manager_user_id,
+  ]);
+}
+
+function getEmployeeUniqueKey(row: EmployeeRow) {
+  return [
+    row.emp_person_num,
+    row.emp_scg_emp_id,
+    row.emp_user_id,
+    row.emp_email_bus,
+  ].find((value) => value?.trim()) ?? "";
 }
 
 async function getEmployeeTotal(
