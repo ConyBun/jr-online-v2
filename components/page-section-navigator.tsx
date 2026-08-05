@@ -29,7 +29,7 @@ export default function PageSectionNavigator({
       : "ข้อมูลพร้อมใช้งาน";
 
   return (
-    <section className="sticky top-3 z-30 rounded-xl bg-[#181b22] p-2.5 text-white shadow-xl">
+    <section className="app-mobile-sticky sticky top-3 z-30 rounded-xl bg-[#181b22] p-2.5 text-white shadow-xl">
       <div className="flex flex-col gap-2 xl:flex-row xl:items-center">
         <div className="flex min-w-56 items-center gap-2 px-2">
           <div

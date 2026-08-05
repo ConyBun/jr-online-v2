@@ -144,7 +144,7 @@ export default function JrSubmitReadiness() {
   return (
     <section
       ref={wrapperRef}
-      className="sticky top-3 z-30 rounded-xl bg-[#181b22] p-2.5 text-white shadow-xl"
+      className="app-mobile-sticky sticky top-3 z-30 rounded-xl bg-[#181b22] p-2.5 text-white shadow-xl"
       aria-live="polite"
     >
       <div className="flex flex-col gap-2 xl:flex-row xl:items-center">

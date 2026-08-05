@@ -9,12 +9,22 @@ const MAX_TOTAL_SIZE_MB = 300;
 const MAX_ATTACHMENT_COUNT = 50;
 const MAX_FILE_SIZE_BYTES = MAX_FILE_SIZE_MB * 1024 * 1024;
 const MAX_TOTAL_SIZE_BYTES = MAX_TOTAL_SIZE_MB * 1024 * 1024;
-const ALLOWED_FILE_EXTENSION_PATTERN = /\.(pdf|jpe?g|png|docx?|xlsx?|pptx?|mp4|mov|m4v|webm|avi)$/i;
+const ALLOWED_FILE_EXTENSION_PATTERN = /\.(pdf|jpe?g|jpe|jfif|png|webp|heic|heif|avif|gif|bmp|tiff?|docx?|xlsx?|pptx?|mp4|mov|m4v|webm|avi)$/i;
 const ACCEPTED_FILE_TYPES = [
   ".pdf",
   ".jpg",
   ".jpeg",
+  ".jpe",
+  ".jfif",
   ".png",
+  ".webp",
+  ".heic",
+  ".heif",
+  ".avif",
+  ".gif",
+  ".bmp",
+  ".tif",
+  ".tiff",
   ".doc",
   ".docx",
   ".xls",
@@ -29,6 +39,13 @@ const ACCEPTED_FILE_TYPES = [
   "application/pdf",
   "image/jpeg",
   "image/png",
+  "image/webp",
+  "image/heic",
+  "image/heif",
+  "image/avif",
+  "image/gif",
+  "image/bmp",
+  "image/tiff",
   "application/msword",
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
   "application/vnd.ms-excel",
@@ -40,7 +57,7 @@ const ACCEPTED_FILE_TYPES = [
   "video/webm",
   "video/x-msvideo",
 ].join(",");
-const ACCEPTED_FILE_LABEL = "PDF, JPG, PNG, Word, Excel, PowerPoint และ Video";
+const ACCEPTED_FILE_LABEL = "PDF, รูปภาพจากมือถือ, Word, Excel, PowerPoint และ Video";
 
 type Attachment = {
   tempId?: string;

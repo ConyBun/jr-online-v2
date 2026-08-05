@@ -38,7 +38,8 @@ export async function saveTempAttachment(file: File, uploadedBy: string) {
   const originalName = sanitizeFileName(file.name || "attachment");
   const storedName = `${tempId}-${originalName}`;
   const tempPath = path.join(TEMP_ROOT, storedName);
-  const bytes = Buffer.from(await file.arrayBuffer());
+  const uploadedBytes = Buffer.from(await file.arrayBuffer());
+  const bytes = normalizeAllowedFileBytes(originalName, uploadedBytes);
   const mimeType = detectAllowedFileType(originalName, file.type, bytes);
 
   await writeFile(tempPath, bytes);
@@ -48,7 +49,7 @@ export async function saveTempAttachment(file: File, uploadedBy: string) {
     originalName,
     storedName,
     mimeType,
-    fileSize: file.size,
+    fileSize: bytes.length,
     tempPath,
     uploadedBy,
     uploadedAt: new Date().toISOString(),
@@ -188,6 +189,32 @@ function sanitizePathSegment(value: string) {
   return value.replace(/[^a-zA-Z0-9._-]/g, "_");
 }
 
+function normalizeAllowedFileBytes(fileName: string, bytes: Buffer) {
+  const extension = fileName.split(".").pop()?.toLowerCase() ?? "";
+
+  if (!["jpg", "jpeg", "jpe", "jfif"].includes(extension)) {
+    return bytes;
+  }
+
+  const startsAsJpeg =
+    bytes.length >= 4 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+
+  if (!startsAsJpeg) {
+    return bytes;
+  }
+
+  const jpegEndMarker = Buffer.from([0xff, 0xd9]);
+  const jpegEndIndex = bytes.lastIndexOf(jpegEndMarker);
+
+  if (jpegEndIndex < 3 || jpegEndIndex === bytes.length - jpegEndMarker.length) {
+    return bytes;
+  }
+
+  // Some mobile apps (including LINE) append a small opaque trailer after the
+  // JPEG end marker. Keep only the valid JPEG payload instead of storing it.
+  return bytes.subarray(0, jpegEndIndex + jpegEndMarker.length);
+}
+
 function detectAllowedFileType(fileName: string, reportedMimeType: string, bytes: Buffer) {
   const extension = fileName.split(".").pop()?.toLowerCase() ?? "";
   const normalizedMimeType = reportedMimeType.trim().toLowerCase();
@@ -208,7 +235,7 @@ function detectAllowedFileType(fileName: string, reportedMimeType: string, bytes
     return "application/pdf";
   }
 
-  if (extension === "jpg" || extension === "jpeg") {
+  if (["jpg", "jpeg", "jpe", "jfif"].includes(extension)) {
     if (!allowsReportedMimeType("image/jpeg", "image/jpg", "image/pjpeg")) {
       throw new Error("FILE_TYPE_MISMATCH");
     }
@@ -239,6 +266,76 @@ function detectAllowedFileType(fileName: string, reportedMimeType: string, bytes
     }
 
     return "image/png";
+  }
+
+  if (extension === "webp") {
+    if (!allowsReportedMimeType("image/webp")) {
+      throw new Error("FILE_TYPE_MISMATCH");
+    }
+
+    assertWebpSignature(bytes);
+    return "image/webp";
+  }
+
+  if (extension === "heic" || extension === "heif") {
+    if (
+      !allowsReportedMimeType(
+        "image/heic",
+        "image/heic-sequence",
+        "image/heif",
+        "image/heif-sequence",
+      )
+    ) {
+      throw new Error("FILE_TYPE_MISMATCH");
+    }
+
+    assertIsoBaseMediaImageSignature(bytes, [
+      "heic",
+      "heix",
+      "hevc",
+      "hevx",
+      "heim",
+      "heis",
+      "mif1",
+      "msf1",
+    ]);
+    return extension === "heic" ? "image/heic" : "image/heif";
+  }
+
+  if (extension === "avif") {
+    if (!allowsReportedMimeType("image/avif", "image/avif-sequence")) {
+      throw new Error("FILE_TYPE_MISMATCH");
+    }
+
+    assertIsoBaseMediaImageSignature(bytes, ["avif", "avis"]);
+    return "image/avif";
+  }
+
+  if (extension === "gif") {
+    if (!allowsReportedMimeType("image/gif")) {
+      throw new Error("FILE_TYPE_MISMATCH");
+    }
+
+    assertGifSignature(bytes);
+    return "image/gif";
+  }
+
+  if (extension === "bmp") {
+    if (!allowsReportedMimeType("image/bmp", "image/x-ms-bmp")) {
+      throw new Error("FILE_TYPE_MISMATCH");
+    }
+
+    assertBmpSignature(bytes);
+    return "image/bmp";
+  }
+
+  if (extension === "tif" || extension === "tiff") {
+    if (!allowsReportedMimeType("image/tiff")) {
+      throw new Error("FILE_TYPE_MISMATCH");
+    }
+
+    assertTiffSignature(bytes);
+    return "image/tiff";
   }
 
   if (extension === "docx") {
@@ -344,6 +441,66 @@ function assertCompoundDocumentSignature(bytes: Buffer) {
   const signature = Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]);
 
   if (bytes.length < signature.length || !bytes.subarray(0, signature.length).equals(signature)) {
+    throw new Error("INVALID_FILE_SIGNATURE");
+  }
+}
+
+function assertWebpSignature(bytes: Buffer) {
+  if (
+    bytes.length < 12 ||
+    bytes.subarray(0, 4).toString("ascii") !== "RIFF" ||
+    bytes.subarray(8, 12).toString("ascii") !== "WEBP"
+  ) {
+    throw new Error("INVALID_FILE_SIGNATURE");
+  }
+}
+
+function assertIsoBaseMediaImageSignature(bytes: Buffer, allowedBrands: readonly string[]) {
+  if (bytes.length < 16 || bytes.subarray(4, 8).toString("ascii") !== "ftyp") {
+    throw new Error("INVALID_FILE_SIGNATURE");
+  }
+
+  const declaredBoxSize = bytes.readUInt32BE(0);
+
+  if (declaredBoxSize < 16 || declaredBoxSize > bytes.length) {
+    throw new Error("INVALID_FILE_SIGNATURE");
+  }
+
+  const brandBoxEnd = declaredBoxSize;
+  const brands = [bytes.subarray(8, 12).toString("ascii")];
+
+  for (let offset = 16; offset + 4 <= brandBoxEnd; offset += 4) {
+    brands.push(bytes.subarray(offset, offset + 4).toString("ascii"));
+  }
+
+  if (!brands.some((brand) => allowedBrands.includes(brand))) {
+    throw new Error("INVALID_FILE_SIGNATURE");
+  }
+}
+
+function assertGifSignature(bytes: Buffer) {
+  const signature = bytes.subarray(0, 6).toString("ascii");
+
+  if (bytes.length < 6 || (signature !== "GIF87a" && signature !== "GIF89a")) {
+    throw new Error("INVALID_FILE_SIGNATURE");
+  }
+}
+
+function assertBmpSignature(bytes: Buffer) {
+  if (bytes.length < 14 || bytes.subarray(0, 2).toString("ascii") !== "BM") {
+    throw new Error("INVALID_FILE_SIGNATURE");
+  }
+}
+
+function assertTiffSignature(bytes: Buffer) {
+  const littleEndianSignature = Buffer.from([0x49, 0x49, 0x2a, 0x00]);
+  const bigEndianSignature = Buffer.from([0x4d, 0x4d, 0x00, 0x2a]);
+
+  if (
+    bytes.length < 8 ||
+    (!bytes.subarray(0, 4).equals(littleEndianSignature) &&
+      !bytes.subarray(0, 4).equals(bigEndianSignature))
+  ) {
     throw new Error("INVALID_FILE_SIGNATURE");
   }
 }
