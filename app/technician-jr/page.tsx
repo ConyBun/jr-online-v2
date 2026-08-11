@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import {
   CheckCircle2,
+  AlertTriangle,
   Clock3,
   Download,
   Eye,
@@ -89,6 +90,7 @@ export default async function TechnicianJrPage({
   const technicianTeamCode = mapPlantCodeToTeamCode(user.plantCode);
   const params = (await searchParams) ?? {};
   const accepted = getValue(params.accepted) === "1";
+  const cmmsSyncFailed = getValue(params.cmmsSync) === "failed";
   const teamSaved = getValue(params.teamSaved) === "1";
   const rejected = getValue(params.rejected) === "1";
   const error = getValue(params.error);
@@ -131,7 +133,11 @@ export default async function TechnicianJrPage({
         key={accepted ? "technician-accepted-open" : "technician-accepted-closed"}
         open={accepted}
         title="รับงานเรียบร้อยแล้ว"
-        message="สามารถดูข้อมูลเพิ่มเติมได้ที่ CMMS"
+        message={
+          cmmsSyncFailed
+            ? "รับงานใน JR Online แล้ว แต่ระบบยังส่งข้อมูลไป CMMS ไม่สำเร็จ กรุณาแจ้ง Admin/IT ตรวจสอบ"
+            : "สามารถดูข้อมูลเพิ่มเติมได้ที่ CMMS"
+        }
       />
       <SuccessNoticeModal
         key={rejected ? "technician-rejected-open" : "technician-rejected-closed"}
@@ -168,9 +174,21 @@ export default async function TechnicianJrPage({
         </header>
 
         {accepted ? (
-          <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-green-200 bg-green-50 px-4 py-3 text-sm font-semibold text-green-800">
-            <span>สามารถดูข้อมูลเพิ่มเติมได้ที่ CMMS</span>
-            {cmmsUrl ? (
+          <div
+            className={[
+              "mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 text-sm font-semibold",
+              cmmsSyncFailed
+                ? "border-amber-200 bg-amber-50 text-amber-900"
+                : "border-green-200 bg-green-50 text-green-800",
+            ].join(" ")}
+          >
+            <span className="inline-flex items-center gap-2">
+              {cmmsSyncFailed ? <AlertTriangle size={18} /> : null}
+              {cmmsSyncFailed
+                ? "รับงานใน JR Online แล้ว แต่ยังส่งข้อมูลไป CMMS ไม่สำเร็จ กรุณาแจ้ง Admin/IT ตรวจสอบ"
+                : "สามารถดูข้อมูลเพิ่มเติมได้ที่ CMMS"}
+            </span>
+            {cmmsUrl && !cmmsSyncFailed ? (
               <Link
                 href={cmmsUrl}
                 target="_blank"

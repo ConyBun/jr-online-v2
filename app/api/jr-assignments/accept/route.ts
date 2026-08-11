@@ -73,12 +73,21 @@ export async function POST(request: Request) {
     console.error("[assignment] whoCanRead sync after accept failed", syncError);
   }
 
-  await syncAcceptedJrToCmmsHist({
-    assignmentId,
-    user,
-  }).catch((cmmsError) => {
-    console.error("[cmms] hist sync failed", cmmsError);
-  });
+  let cmmsSyncFailed = false;
+
+  try {
+    await syncAcceptedJrToCmmsHist({
+      assignmentId,
+      user,
+    });
+  } catch (cmmsError) {
+    cmmsSyncFailed = true;
+    console.error("[cmms] hist sync failed", {
+      assignmentId,
+      userId: user.id,
+      error: cmmsError,
+    });
+  }
 
   await sendJrAssignmentAcceptedEmailFromAssignment({
     assignmentId,
@@ -88,7 +97,11 @@ export async function POST(request: Request) {
     console.error("[mail] assignment accepted notification failed", mailError);
   });
 
-  redirect(withRequestBasePath(request, "/technician-jr?accepted=1"));
+  const acceptedPath = cmmsSyncFailed
+    ? "/technician-jr?accepted=1&cmmsSync=failed"
+    : "/technician-jr?accepted=1";
+
+  redirect(withRequestBasePath(request, acceptedPath));
 }
 
 function getString(formData: FormData, name: string) {

@@ -42,6 +42,7 @@ export async function POST(request: Request) {
   const actor = buildAssignmentActor(tokenRow);
 
   let resultStatus: "accepted" | "rejected" = "accepted";
+  let cmmsSyncFailed = false;
 
   try {
     if (action === "ACCEPT") {
@@ -54,12 +55,19 @@ export async function POST(request: Request) {
         actor.username,
         actor.email,
       ]);
-      await syncAcceptedJrToCmmsHist({
-        assignmentId: tokenRow.jr_atok_asg_id,
-        user: actor,
-      }).catch((cmmsError) => {
-        console.error("[cmms] hist sync failed", cmmsError);
-      });
+      try {
+        await syncAcceptedJrToCmmsHist({
+          assignmentId: tokenRow.jr_atok_asg_id,
+          user: actor,
+        });
+      } catch (cmmsError) {
+        cmmsSyncFailed = true;
+        console.error("[cmms] hist sync failed", {
+          assignmentId: tokenRow.jr_atok_asg_id,
+          userId: actor.id,
+          error: cmmsError,
+        });
+      }
       await sendJrAssignmentAcceptedEmailFromAssignment({
         assignmentId: tokenRow.jr_atok_asg_id,
         acceptedBy: actor,
@@ -97,7 +105,7 @@ export async function POST(request: Request) {
 
   redirect(
     withAppBasePath(
-      `/email-assignment/result?status=${resultStatus}&jrNo=${encodeURIComponent(tokenRow.jr_atok_req_no || "")}`,
+      `/email-assignment/result?status=${resultStatus}&jrNo=${encodeURIComponent(tokenRow.jr_atok_req_no || "")}${cmmsSyncFailed ? "&cmmsSync=failed" : ""}`,
     ),
   );
 }

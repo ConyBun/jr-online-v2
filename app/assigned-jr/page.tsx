@@ -267,6 +267,7 @@ export default async function AssignedJrPage({
                   </div>
                   <div id="center-section-assignment" className="scroll-mt-28">
                     <AssignmentPanel
+                      key={getAssignmentPanelKey(detail.jr_req_id, visibleAssignments)}
                       jrId={detail.jr_req_id}
                       defaultTeamCode={defaultAssignmentTeam}
                       allowAllTeams={isAdmin}
@@ -996,6 +997,20 @@ function getAssignmentStatusView(status: string | null, statusName: string | nul
     badgeClass: "bg-slate-100 text-slate-700",
     detailClass: "border border-slate-700 bg-[#111827] text-white",
   };
+}
+
+function getAssignmentPanelKey(jrId: string, assignments: Awaited<ReturnType<typeof getJrAssignments>>) {
+  const assignmentKey = assignments
+    .map((assignment) => [
+      assignment.jr_asg_id,
+      assignment.jr_asg_unit,
+      assignment.jr_asg_team_code || "",
+      assignment.jr_asg_emp_no || "",
+      assignment.jr_asg_status || "",
+    ].join(":"))
+    .join("|");
+
+  return `${jrId}:${assignmentKey}`;
 }
 
 async function getAssignableJrRows(

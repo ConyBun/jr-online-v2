@@ -443,7 +443,7 @@ export default function AssignmentPanel({
               const isRejected = initialAssignment?.status === "REJECTED";
               const canRecall = Boolean(
                 initialAssignment?.id &&
-                initialAssignment?.status === "ASSIGNED",
+                isRecallableAssignmentStatus(initialAssignment?.status),
               );
 
               return (
@@ -893,4 +893,10 @@ function getTechnicianRole(
   }
 
   return `${prefix}_${teamCode}`;
+}
+
+function isRecallableAssignmentStatus(status: string | null | undefined) {
+  const normalized = status?.trim().toUpperCase();
+
+  return normalized === "ASSIGNED" || normalized === "WAIT_ACCEPT";
 }

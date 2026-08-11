@@ -49,6 +49,7 @@ export default async function EmailAssignmentResultPage({
   const status = getValue(params.status);
   const jrNo = getValue(params.jrNo);
   const message = getValue(params.message);
+  const cmmsSyncFailed = getValue(params.cmmsSync) === "failed";
   const result = resultText[status] ?? resultText.failed;
 
   return (
@@ -66,6 +67,12 @@ export default async function EmailAssignmentResultPage({
           {message || result.detail}
         </p>
 
+        {cmmsSyncFailed ? (
+          <div className="mt-5 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-left text-sm font-semibold leading-6 text-amber-900">
+            รับงานใน JR Online แล้ว แต่ระบบยังส่งข้อมูลไป CMMS ไม่สำเร็จ กรุณาแจ้ง Admin/IT ตรวจสอบ
+          </div>
+        ) : null}
+
         {jrNo ? (
           <div className="mt-5 rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-lg font-bold text-[#111827]">
             JR No. {jrNo}
@@ -73,7 +80,7 @@ export default async function EmailAssignmentResultPage({
         ) : null}
 
         <div className="mt-6 flex flex-wrap justify-center gap-3">
-          {status === "accepted" ? (
+          {status === "accepted" && !cmmsSyncFailed ? (
             <Link
               href={CMMS_URL}
               className="inline-flex h-11 items-center rounded-md bg-[#111827] px-6 text-sm font-bold text-white hover:bg-black"

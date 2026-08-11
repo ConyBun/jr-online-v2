@@ -875,7 +875,7 @@ export async function recallJrAssignment({
       INNER JOIN dbo.jr_req r WITH (UPDLOCK, HOLDLOCK)
         ON r.jr_req_id = a.jr_asg_req_id
       WHERE a.jr_asg_id = ${trimmedAssignmentId}
-        AND a.jr_asg_status = ${"ASSIGNED"}
+        AND a.jr_asg_status IN (${"ASSIGNED"}, ${JR_STATUS.WAIT_ACCEPT})
         AND a.jr_asg_accept_dt IS NULL
         AND r.jr_req_status IN (${JR_STATUS.WAIT_ACCEPT}, ${"ASSIGNED"})
     `;
