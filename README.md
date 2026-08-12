@@ -202,7 +202,7 @@ IT Business Solution Team
 พบว่าเมื่อ CMMS ส่งสถานะปิดงานกลับมาให้ JR Online ผ่าน `jronline/apicmms/status-sync`
 ระบบ JR Online จะ update `dbo.jr_req` เป็น `CLOSED / 90 / 999` แล้ว
 
-แต่ฝั่ง CMMS table ใช้ฐานจาก `CMMS_DB_NAME` (default `CMMS_2025`) เช่น `CMMS_2025.dbo.jrp_hist` สำหรับงานแบบ Plant และ `CMMS_2025.dbo.jrb_hist` สำหรับงาน Breakdown/BD
+แต่ฝั่ง CMMS table ใช้ฐานจาก `CMMS_DB_NAME` (default `Dev_CMMS2025`) เช่น `Dev_CMMS2025.dbo.jrp_hist` สำหรับงานแบบ Plant และ `Dev_CMMS2025.dbo.jrb_hist` สำหรับงาน Breakdown/BD
 Plant code ฝั่ง CMMS แยกจากทีมช่างด้วย `CMMS_PLANT_MAP` เช่น `NKIE:NE1,HK:HK1,NK1:NK1,NK2:NK2`
 ยังอาจคงค่า `jrb_job_status` / `jrp_job_status` เป็น `S_NEW`
 
