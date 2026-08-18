@@ -693,6 +693,7 @@ async function getApprovalDebugInfo(
           JOIN dbo.jr_appr ap
             ON ap.jr_appr_req_id = r.jr_req_id
           WHERE r.jr_req_status = ${"WAIT_APPROVE"}
+            AND ISNULL(r.jr_req_is_active, 1) = 1
             AND (${dateRange?.startDate ?? null} IS NULL OR r.jr_req_cr_dt >= ${dateRange?.startDate ?? null})
             AND (${dateRange?.endDate ?? null} IS NULL OR r.jr_req_cr_dt < ${dateRange?.endDate ?? null})
             AND ap.jr_appr_status = ${"WAIT"}
@@ -709,7 +710,8 @@ async function getApprovalDebugInfo(
           FROM dbo.jr_req r
           JOIN dbo.jr_appr ap
             ON ap.jr_appr_req_id = r.jr_req_id
-          WHERE (${dateRange?.startDate ?? null} IS NULL OR r.jr_req_cr_dt >= ${dateRange?.startDate ?? null})
+          WHERE ISNULL(r.jr_req_is_active, 1) = 1
+            AND (${dateRange?.startDate ?? null} IS NULL OR r.jr_req_cr_dt >= ${dateRange?.startDate ?? null})
             AND (${dateRange?.endDate ?? null} IS NULL OR r.jr_req_cr_dt < ${dateRange?.endDate ?? null})
             AND ap.jr_appr_status IN (${"APPROVED"}, ${"REVISE"}, ${"REJECTED"})
             AND ap.jr_appr_emp_no IN (${Prisma.join(lookupIds)})
@@ -723,6 +725,7 @@ async function getApprovalDebugInfo(
           JOIN dbo.jr_appr ap
             ON ap.jr_appr_req_id = r.jr_req_id
           WHERE r.jr_req_status = ${"WAIT_APPROVE"}
+            AND ISNULL(r.jr_req_is_active, 1) = 1
             AND (${dateRange?.startDate ?? null} IS NULL OR r.jr_req_cr_dt >= ${dateRange?.startDate ?? null})
             AND (${dateRange?.endDate ?? null} IS NULL OR r.jr_req_cr_dt < ${dateRange?.endDate ?? null})
             AND ap.jr_appr_status = ${"WAIT"}
@@ -740,7 +743,8 @@ async function getApprovalDebugInfo(
           FROM dbo.jr_req r
           JOIN dbo.jr_appr ap
             ON ap.jr_appr_req_id = r.jr_req_id
-          WHERE (${dateRange?.startDate ?? null} IS NULL OR r.jr_req_cr_dt >= ${dateRange?.startDate ?? null})
+          WHERE ISNULL(r.jr_req_is_active, 1) = 1
+            AND (${dateRange?.startDate ?? null} IS NULL OR r.jr_req_cr_dt >= ${dateRange?.startDate ?? null})
             AND (${dateRange?.endDate ?? null} IS NULL OR r.jr_req_cr_dt < ${dateRange?.endDate ?? null})
             AND ap.jr_appr_status IN (${"APPROVED"}, ${"REVISE"}, ${"REJECTED"})
             AND ap.jr_appr_emp_no IN (${Prisma.join(lookupIds)})

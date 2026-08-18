@@ -1313,7 +1313,7 @@ BEGIN TRY
     (N'TAG_CLOSE_OPEN', N'YOTHIMAL', N'โยธิน มาเลิศ', N'NK2'),
     (N'VIEWER', N'YUTTHASO', N'ยุทธนา สมทอง', N'NE1');
 
-    INSERT INTO [Dev_CMMS2025].dbo.[สร้างใหม่] (
+    INSERT INTO [CMMS_2025].dbo.[สร้างใหม่] (
         [role_code],
         [role_user_login],
         [role_desc],
@@ -1327,7 +1327,7 @@ BEGIN TRY
     FROM @Roles AS r
     WHERE NOT EXISTS (
         SELECT 1
-        FROM [Dev_CMMS2025].dbo.[สร้างใหม่] AS t
+        FROM [CMMS_2025].dbo.[สร้างใหม่] AS t
         WHERE t.[role_code] = r.role_code
           AND t.[role_user_login] = r.role_user_login
           AND t.[role_plant] = r.role_plant

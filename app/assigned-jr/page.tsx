@@ -1065,6 +1065,7 @@ async function getAssignableJrRows(
         AND r.jr_req_status IN (${"WAIT_ACCEPT"}, ${"ASSIGNED"}, ${"ACCEPTED"}, ${"IN_PROGRESS"}, ${"CLOSED"})
       )
       )
+      AND ISNULL(r.jr_req_is_active, 1) = 1
       AND (
         ${monthRange ? 1 : 0} = 0
         OR (
@@ -1129,6 +1130,7 @@ async function getJrDetail(jrId: string, user: SessionUser, isAdmin: boolean) {
       ON requester.emp_person_num = r.jr_req_emp_no
       OR requester.emp_user_id = r.jr_req_emp_no
     WHERE r.jr_req_id = ${jrId}
+      AND ISNULL(r.jr_req_is_active, 1) = 1
       AND r.jr_req_status IN (
         ${"WAIT_ASSIGN"},
         ${"WAIT_ACCEPT"},

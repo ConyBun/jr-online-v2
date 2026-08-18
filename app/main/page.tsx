@@ -628,6 +628,7 @@ async function getCalendarItems(
     WHERE r.jr_req_cr_dt >= ${startDate}
       AND r.jr_req_cr_dt < ${endDate}
       AND r.jr_req_status <> ${"DRAFT"}
+      AND ISNULL(r.jr_req_is_active, 1) = 1
       AND (
         ${isAdmin ? 1 : 0} = 1
         OR r.jr_req_emp_no = ${userId}
@@ -651,6 +652,7 @@ async function getCreatedAttachments(
     FROM dbo.jr_attach a
     JOIN dbo.jr_req r ON r.jr_req_id = a.jr_attach_req_id
     WHERE r.jr_req_no = ${jrNo}
+      AND ISNULL(r.jr_req_is_active, 1) = 1
       AND (
         ${isAdmin ? 1 : 0} = 1
         OR r.jr_req_emp_no = ${userId}
@@ -682,6 +684,7 @@ async function getDraftTasks(
       jr_req_emp_name
     FROM dbo.jr_req
     WHERE jr_req_status = ${"DRAFT"}
+      AND ISNULL(jr_req_is_active, 1) = 1
       AND jr_req_upd_dt >= ${selectedDate}
       AND jr_req_upd_dt < DATEADD(day, 1, CONVERT(date, ${selectedDate}))
       AND (

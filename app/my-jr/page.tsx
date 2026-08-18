@@ -220,7 +220,8 @@ async function getDraftRows(
       FROM dbo.jr_req r
       LEFT JOIN dbo.jr_status s
         ON s.jr_status_code = r.jr_req_status
-      WHERE jr_req_status IN (${"DRAFT"}, ${"REVISE"})
+      WHERE ISNULL(r.jr_req_is_active, 1) = 1
+        AND jr_req_status IN (${"DRAFT"}, ${"REVISE"})
         AND (
           ${monthRange ? 1 : 0} = 0
           OR (
@@ -292,6 +293,7 @@ async function getJrRows(
           )
         )
         AND r.jr_req_status <> ${"DRAFT"}
+        AND ISNULL(r.jr_req_is_active, 1) = 1
         AND (
           ${isAdmin ? 1 : 0} = 1
           OR r.jr_req_cr_by IN (${Prisma.join(identityValues)})

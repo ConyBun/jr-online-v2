@@ -4,9 +4,11 @@ import { unstable_noStore as noStore } from "next/cache";
 import Link from "next/link";
 import AdminRoleUserList from "@/components/admin-role-user-list";
 import AdminRoleUserForm from "@/components/admin-role-user-form";
+import AdminJrVisibilityManager from "@/components/admin-jr-visibility-manager";
 import AppSidebar from "@/components/app-sidebar";
 import UserIdentityBlock from "@/components/user-identity-block";
 import { getRoleLogs, getRoleUsers, isAdminUser } from "@/lib/roles";
+import { getAdminJrVisibilityRows } from "@/lib/jr-visibility";
 import { verifySessionToken } from "@/lib/session";
 import { MailCheck, PencilLine, UserPlus } from "lucide-react";
 
@@ -31,11 +33,14 @@ export default async function AdminUsersPage({ searchParams }: AdminUsersPagePro
   const updated = getValue(params.updated) === "1";
   const edited = getValue(params.edited) === "1";
   const error = getValue(params.error);
+  const jrVisibility = getValue(params.jrVisibility);
+  const jrVisibilityError = getValue(params.jrVisibilityError);
   const editRoleId = getValue(params.editRoleId);
   const roleLogPage = parsePositiveInt(getValue(params.roleLogPage), 1);
-  const [roleUsers, roleLogPageInfo] = await Promise.all([
+  const [roleUsers, roleLogPageInfo, jrVisibilityRows] = await Promise.all([
     getRoleUsers(),
     getRoleLogs(roleLogPage, 10),
+    getAdminJrVisibilityRows(),
   ]);
   const roleLogs = roleLogPageInfo.rows;
   const editingRoleUser = roleUsers.find((roleUser) => roleUser.jr_role_id === editRoleId) ?? null;
@@ -81,11 +86,23 @@ export default async function AdminUsersPage({ searchParams }: AdminUsersPagePro
           <Alert tone="success" text="Role user status updated successfully." />
         ) : null}
         {edited ? <Alert tone="success" text="Role changed successfully." /> : null}
+        {jrVisibility === "hidden" ? (
+          <Alert tone="success" text="ซ่อนเอกสาร JR จากหน้าผู้ใช้เรียบร้อยแล้ว" />
+        ) : null}
+        {jrVisibility === "shown" ? (
+          <Alert tone="success" text="แสดงเอกสาร JR บนเว็บเรียบร้อยแล้ว" />
+        ) : null}
+        {jrVisibilityError ? (
+          <Alert tone="danger" text="ไม่สามารถเปลี่ยนการแสดงผลเอกสาร JR ได้" />
+        ) : null}
         {error ? (
           <Alert tone="danger" text={`Save failed: ${error}`} />
         ) : null}
 
-        <div className="grid gap-6 xl:grid-cols-[420px_1fr]">
+        <div className="space-y-6">
+          <AdminJrVisibilityManager rows={jrVisibilityRows} />
+
+          <div className="grid gap-6 xl:grid-cols-[420px_1fr]">
           <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
             <div className="mb-5 flex items-center gap-3">
               <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#7f1d1d] text-white">
@@ -122,6 +139,7 @@ export default async function AdminUsersPage({ searchParams }: AdminUsersPagePro
 
             <AdminRoleUserList roleUsers={roleUsers} />
           </section>
+          </div>
         </div>
 
         <section className="mt-6 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">

@@ -20,6 +20,7 @@ import {
   ensureJrWhoCanReadColumn,
   syncJrWhoCanReadUsers,
 } from "@/lib/jr-who-can-read";
+import { ensureJrVisibilityColumn } from "@/lib/jr-visibility";
 
 export type JrRequestInput = {
   requesterId: string;
@@ -126,6 +127,7 @@ export async function ensureJrRequestColumns() {
   await ensureJrStatusInfrastructure();
   await ensureJrReferenceColumns();
   await ensureJrWhoCanReadColumn();
+  await ensureJrVisibilityColumn();
 
   await prisma.$executeRaw`
     IF COL_LENGTH('dbo.jr_req', 'jr_req_pbm_code') IS NULL

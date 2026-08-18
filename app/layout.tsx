@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { cookies } from "next/headers";
 import IdleTimeout from "@/components/idletimeout";
+import { ensureJrVisibilityColumn } from "@/lib/jr-visibility";
 import { normalizeViewMode, VIEW_MODE_COOKIE } from "@/lib/view-mode";
 import "./globals.css";
 
@@ -25,6 +26,7 @@ export default async function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  await ensureJrVisibilityColumn();
   const cookieStore = await cookies();
   const viewMode = normalizeViewMode(cookieStore.get(VIEW_MODE_COOKIE)?.value);
 

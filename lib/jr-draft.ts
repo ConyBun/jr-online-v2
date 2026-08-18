@@ -274,6 +274,7 @@ export async function getJrDraft(draftId: string, user: SessionUser) {
     FROM dbo.jr_req
     WHERE CONVERT(varchar(30), jr_req_id) = ${draftId}
       AND jr_req_status = ${JR_STATUS.DRAFT}
+      AND ISNULL(jr_req_is_active, 1) = 1
       AND (
         jr_req_emp_no = ${user.id}
         OR jr_req_cr_by = ${user.id}

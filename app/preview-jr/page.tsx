@@ -458,6 +458,7 @@ async function getSubmittedJr(jrId: string, user: SessionUser, isAdmin: boolean)
       ORDER BY mc.tmm_mc_code ASC
     ) mc
     WHERE r.jr_req_id = ${jrId}
+      AND ISNULL(r.jr_req_is_active, 1) = 1
       AND (
         ${isAdmin ? 1 : 0} = 1
         OR r.jr_req_cr_by IN (${Prisma.join(identityValues)})

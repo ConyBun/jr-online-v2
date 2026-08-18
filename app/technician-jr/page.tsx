@@ -1069,6 +1069,7 @@ async function getTechnicianTasks(
         )
       )
     )
+    AND ISNULL(r.jr_req_is_active, 1) = 1
     AND (
       ${monthRange ? 1 : 0} = 0
       OR (
