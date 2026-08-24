@@ -86,11 +86,8 @@ export default async function AdminUsersPage({ searchParams }: AdminUsersPagePro
           <Alert tone="success" text="Role user status updated successfully." />
         ) : null}
         {edited ? <Alert tone="success" text="Role changed successfully." /> : null}
-        {jrVisibility === "hidden" ? (
-          <Alert tone="success" text="ซ่อนเอกสาร JR จากหน้าผู้ใช้เรียบร้อยแล้ว" />
-        ) : null}
-        {jrVisibility === "shown" ? (
-          <Alert tone="success" text="แสดงเอกสาร JR บนเว็บเรียบร้อยแล้ว" />
+        {jrVisibility === "saved" ? (
+          <Alert tone="success" text="บันทึกการแสดงผลเอกสาร JR เรียบร้อยแล้ว" />
         ) : null}
         {jrVisibilityError ? (
           <Alert tone="danger" text="ไม่สามารถเปลี่ยนการแสดงผลเอกสาร JR ได้" />

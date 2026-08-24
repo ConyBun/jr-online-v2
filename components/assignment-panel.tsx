@@ -51,6 +51,7 @@ type AssignmentPanelProps = {
   jrId: string;
   defaultTeamCode?: string;
   allowAllTeams?: boolean;
+  allowedUnits?: readonly string[];
   initialAssignments?: Array<{
     id?: string | null;
     unit: string;
@@ -80,6 +81,7 @@ export default function AssignmentPanel({
   jrId,
   defaultTeamCode = "",
   allowAllTeams = false,
+  allowedUnits,
   initialAssignments = [],
 }: AssignmentPanelProps) {
   const initialResponsible = Object.fromEntries(
@@ -357,7 +359,7 @@ export default function AssignmentPanel({
       ) : null}
 
       <div className="grid gap-2 lg:grid-cols-3">
-        {assignmentUnits.map((unit) => {
+        {assignmentUnits.filter((unit) => !allowedUnits || allowedUnits.includes(unit.code)).map((unit) => {
           const checked = selectedUnits.includes(unit.code);
           const lockedStatus = lockedAssignments[unit.code];
           const isLocked = Boolean(lockedStatus);

@@ -50,8 +50,14 @@ const roleOptionGroups: readonly RoleOptionGroup[] = [
       { value: "C_ADMIN", label: "C_ADMIN · Center Admin (ทุกทีม)" },
       ...PLANT_OPTIONS.map((plant) => ({
         value: `C_${plant.teamCode}`,
-        label: `C_${plant.teamCode} · Center ${plant.label}`,
+        label: `C_${plant.teamCode} · Center Maintenance ${plant.label}`,
       })),
+      ...(["UT", "ENG"] as const).flatMap((unit) =>
+        PLANT_OPTIONS.map((plant) => ({
+          value: `C_${unit}_${plant.teamCode}`,
+          label: `C_${unit}_${plant.teamCode} · Center ${unit === "UT" ? "Utility" : "Engineering"} ${plant.label}`,
+        })),
+      ),
     ],
   },
   {

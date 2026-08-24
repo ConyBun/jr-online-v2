@@ -7,6 +7,7 @@ import { createAssignmentToken } from "@/lib/jr-assignment-token";
 import { getAppBaseUrl, sendMail } from "@/lib/mail";
 import { ensureJrRoleTable } from "@/lib/roles";
 import { ensureJrReferenceColumns } from "@/lib/jr-reference-columns";
+import { ensureJrVisibilityColumn } from "@/lib/jr-visibility";
 import { resolveUploadPath } from "@/lib/upload-paths";
 import {
   ensureJrRequestColumns,
@@ -321,6 +322,7 @@ export async function sendJrRequesterDecisionEmailFromRequest({
     `สถานะ: ${decisionLabel}`,
     `ผู้แจ้งงาน: ${formatPersonDisplay(request.jr_req_emp_name, request.jr_req_emp_no)}`,
     `แผนก/หน่วยงาน: ${request.jr_req_dept || "-"}`.trim(),
+    `วันที่ผู้ขอต้องการ: ${request.jr_req_need_dt || "-"}`,
     `รหัสเครื่องจักร: ${request.jr_req_mc_code || "-"}`,
     `ประเภทค่าใช้จ่ายทางบัญชี: ${request.jr_req_cost_type || "-"}`,
     `เลขที่งบประมาณ: ${request.jr_req_budget_no || "-"}`,
@@ -1219,6 +1221,7 @@ export async function sendOverdueCenterAdminNotifications({
   dryRun?: boolean;
   detail?: boolean;
 } = {}) {
+  await ensureJrVisibilityColumn();
   const [requests, roleRecipients] = await Promise.all([
     getOverdueCenterRequestsForAdminNotification(),
     getCenterRoleRecipients(CENTER_ADMIN_NOTIFICATION_ROLES),
@@ -1332,6 +1335,7 @@ export async function sendOverdueCenterPlantNotifications({
   dryRun?: boolean;
   detail?: boolean;
 } = {}) {
+  await ensureJrVisibilityColumn();
   const requests = await getOverdueCenterRequestsForPlantNotification();
 
   if (requests.length === 0) {
@@ -1492,6 +1496,7 @@ export async function sendOverdueApprovalReminderNotifications({
   detail?: boolean;
 } = {}) {
   await ensureJrReferenceColumns();
+  await ensureJrVisibilityColumn();
 
   const requests = await getOverdueApprovalRequestsForReminder();
 
@@ -1666,6 +1671,7 @@ export async function sendOverdueTechnicianAcceptReminderNotifications({
   dryRun?: boolean;
   detail?: boolean;
 } = {}) {
+  await ensureJrVisibilityColumn();
   const assignments = await getOverdueTechnicianAcceptAssignmentsForReminder();
 
   if (assignments.length === 0) {
@@ -2400,6 +2406,7 @@ async function getOverdueCenterRequestsForAdminNotification() {
         emp.emp_person_num ASC
     ) creator
     WHERE r.jr_req_status IN (${"WAIT_ASSIGN"}, ${"APPROVED"}, ${"TEC_REJECT"})
+      AND ISNULL(r.jr_req_is_active, 1) = 1
       AND r.jr_req_upd_dt <= DATEADD(day, ${-CENTER_OVERDUE_ADMIN_DAYS}, SYSDATETIME())
       AND NOT EXISTS (
         SELECT 1
@@ -2471,6 +2478,7 @@ async function getOverdueCenterRequestsForPlantNotification() {
         emp.emp_person_num ASC
     ) creator
     WHERE r.jr_req_status IN (${"WAIT_ASSIGN"}, ${"APPROVED"}, ${"TEC_REJECT"})
+      AND ISNULL(r.jr_req_is_active, 1) = 1
       AND r.jr_req_upd_dt <= DATEADD(day, ${-CENTER_OVERDUE_PLANT_DAYS}, SYSDATETIME())
       AND NOT EXISTS (
         SELECT 1
@@ -2585,6 +2593,7 @@ async function getOverdueApprovalRequestsForReminder() {
         emp.emp_person_num ASC
     ) creator
     WHERE r.jr_req_status = ${"WAIT_APPROVE"}
+      AND ISNULL(r.jr_req_is_active, 1) = 1
       AND ap.jr_appr_status = ${"WAIT"}
       AND ap.jr_appr_seq = (
         SELECT MIN(next_ap.jr_appr_seq)
@@ -2672,6 +2681,7 @@ async function getOverdueTechnicianAcceptAssignmentsForReminder() {
         emp.emp_person_num ASC
     ) creator
     WHERE r.jr_req_status = ${"WAIT_ACCEPT"}
+      AND ISNULL(r.jr_req_is_active, 1) = 1
       AND a.jr_asg_status = ${"ASSIGNED"}
       AND a.jr_asg_accept_dt IS NULL
       AND a.jr_asg_cr_dt <= DATEADD(day, ${-TECHNICIAN_ACCEPT_REMINDER_DAYS}, SYSDATETIME())
@@ -3458,6 +3468,7 @@ function standardJrEmailHtml({
         ${formLine("ผู้สร้าง", formatCreatorDisplay(request))}
         ${formLine("ผู้แจ้ง", formatPersonDisplay(request.jr_req_emp_name, request.jr_req_emp_no))}
         ${formLine("แผนก", request.jr_req_dept || "-")}
+        ${formLine("วันที่ผู้ขอต้องการ", request.jr_req_need_dt || "-")}
         ${formLine("รหัสเครื่องจักร", formatCodeName(request.jr_req_mc_code, request.jr_req_mc_name))}
         ${formLine("ประเภทค่า", request.jr_req_cost_type || "-")}
         ${formLine("เลขที่งบประมาณ", request.jr_req_budget_no || "-")}

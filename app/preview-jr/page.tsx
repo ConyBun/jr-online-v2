@@ -311,12 +311,14 @@ export default async function PreviewJrPage({ searchParams }: PreviewJrPageProps
           </div>
 
           <aside className="print-compact-aside space-y-4 rounded-xl border border-slate-300 bg-slate-50 p-4 text-sm leading-relaxed text-slate-600 print:bg-white">
-            <div className="rounded-lg border border-slate-200 bg-white px-3 py-3">
-              <div className="text-xs font-bold uppercase tracking-[0.16em] text-[#7f1d1d]">
-                Current Status
-              </div>
-              <div className="mt-2 text-lg font-bold text-[#111827]">{data.statusName}</div>
-            </div>
+            <CurrentStatusCard
+              status={data.status}
+              statusName={data.statusName}
+              requester={data.preparedBy}
+              approvers={data.approverRows}
+              technicians={data.technicianRows}
+              closedBy={data.cmmsClosedBy}
+            />
             <ApprovalTimeline approvers={data.approverRows} />
           </aside>
         </div>
@@ -533,8 +535,7 @@ async function getSubmittedJr(jrId: string, user: SessionUser, isAdmin: boolean)
         CONVERT(varchar(16), jr_asg_accept_dt, 120) AS jr_asg_accept_dt
       FROM dbo.jr_assign
       WHERE jr_asg_req_id = ${jrId}
-        AND jr_asg_status = ${"ACCEPTED"}
-      ORDER BY jr_asg_accept_dt ASC, jr_asg_id ASC
+      ORDER BY jr_asg_unit ASC, jr_asg_id ASC
     `,
     prisma.$queryRaw<JrHistoryLogRow[]>`
       SELECT
@@ -1031,6 +1032,103 @@ function ApproverPreview({ approvers }: { approvers: string[] }) {
   );
 }
 
+function CurrentStatusCard({
+  status,
+  statusName,
+  requester,
+  approvers,
+  technicians,
+  closedBy,
+}: {
+  status: string;
+  statusName: string;
+  requester: string;
+  approvers: JrApproverRow[];
+  technicians: JrTechnicianStampRow[];
+  closedBy: string;
+}) {
+  const responsibility = getCurrentResponsibility({ status, requester, approvers, technicians, closedBy });
+
+  return (
+    <div className="rounded-lg border border-slate-200 bg-white px-3 py-3">
+      <div className="text-xs font-bold uppercase tracking-[0.16em] text-[#7f1d1d]">
+        Current Status
+      </div>
+      <div className="mt-2 text-lg font-bold text-[#111827]">{statusName}</div>
+      <div className="mt-3 border-t border-slate-100 pt-3">
+        <div className="text-[11px] font-bold uppercase tracking-[0.12em] text-slate-500">
+          {responsibility.label}
+        </div>
+        <div className="mt-1 text-sm font-bold leading-5 text-[#7f1d1d]">{responsibility.value}</div>
+      </div>
+    </div>
+  );
+}
+
+function getCurrentResponsibility({
+  status,
+  requester,
+  approvers,
+  technicians,
+  closedBy,
+}: {
+  status: string;
+  requester: string;
+  approvers: JrApproverRow[];
+  technicians: JrTechnicianStampRow[];
+  closedBy: string;
+}) {
+  const waitApprover = approvers.find((approver) => approver.jr_appr_status === "WAIT");
+  const waitingTechnicians = formatTechnicianNames(
+    technicians.filter((technician) => technician.jr_asg_status === "ASSIGNED"),
+  );
+  const acceptedTechnicians = formatTechnicianNames(
+    technicians.filter((technician) => technician.jr_asg_status === "ACCEPTED"),
+  );
+
+  switch (status) {
+    case "WAIT_APPROVE":
+      return {
+        label: "รอการดำเนินการจาก",
+        value: formatPersonDisplay(waitApprover?.jr_appr_name, waitApprover?.jr_appr_emp_no),
+      };
+    case "WAIT_ASSIGN":
+    case "APPROVED":
+    case "TEC_REJECT":
+      return { label: "รอการดำเนินการจาก", value: "Center / Dispatcher" };
+    case "WAIT_ACCEPT":
+    case "ASSIGNED":
+      return {
+        label: "รอการตอบรับจาก",
+        value: waitingTechnicians || "Center / Dispatcher",
+      };
+    case "ACCEPTED":
+    case "IN_PROGRESS":
+      return {
+        label: "ผู้รับผิดชอบ",
+        value: acceptedTechnicians || "ช่างผู้รับผิดชอบ",
+      };
+    case "REVISE":
+      return { label: "รอการแก้ไขจาก", value: requester || "ผู้แจ้งงาน" };
+    case "CLOSED":
+      return { label: "ปิดงานโดย", value: closedBy || "CMMS" };
+    case "REJECTED":
+      return { label: "การดำเนินการ", value: "เอกสารถูกไม่อนุมัติ" };
+    default:
+      return { label: "ผู้รับผิดชอบ", value: requester || "ผู้แจ้งงาน" };
+  }
+}
+
+function formatTechnicianNames(technicians: JrTechnicianStampRow[]) {
+  return Array.from(
+    new Set(
+      technicians
+        .map((technician) => formatPersonDisplay(technician.jr_asg_emp_name, technician.jr_asg_emp_no))
+        .filter((name) => name !== "-"),
+    ),
+  ).join(", ");
+}
+
 function ApprovalTimeline({ approvers }: { approvers: JrApproverRow[] }) {
   if (approvers.length === 0) {
     return null;
@@ -1150,7 +1248,7 @@ function TechnicianTimeline({
 }
 
 function formatReceivedBy(technicians: JrTechnicianStampRow[]) {
-  const firstTechnician = technicians[0];
+  const firstTechnician = technicians.find((technician) => technician.jr_asg_status === "ACCEPTED");
 
   if (!firstTechnician) return "-";
 
@@ -1158,7 +1256,7 @@ function formatReceivedBy(technicians: JrTechnicianStampRow[]) {
 }
 
 function formatReceivedAt(technicians: JrTechnicianStampRow[]) {
-  return technicians[0]?.jr_asg_accept_dt || "";
+  return technicians.find((technician) => technician.jr_asg_status === "ACCEPTED")?.jr_asg_accept_dt || "";
 }
 
 function formatApprovedBy(approvers: JrApproverRow[]) {

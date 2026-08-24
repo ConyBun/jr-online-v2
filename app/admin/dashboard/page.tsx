@@ -756,6 +756,7 @@ async function getOverdueRows(today: string) {
     LEFT JOIN dbo.jr_status s
       ON s.jr_status_code = r.jr_req_status
     WHERE r.jr_req_need_dt IS NOT NULL
+      AND ISNULL(r.jr_req_is_active, 1) = 1
       AND CONVERT(date, r.jr_req_need_dt) < CONVERT(date, ${today})
       AND r.jr_req_status IN (
         ${"WAIT_APPROVE"},

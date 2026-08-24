@@ -1,9 +1,15 @@
 import { readFile, stat } from "fs/promises";
 import { cookies } from "next/headers";
+import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/db";
-import { isAdminUser } from "@/lib/roles";
-import { verifySessionToken } from "@/lib/session";
+import {
+  getCenterPlantCodeFromRoles,
+  getCenterUnitCodeFromRoles,
+  getUserRoleAccess,
+} from "@/lib/roles";
+import { verifySessionToken, type SessionUser } from "@/lib/session";
 import { resolveUploadPath } from "@/lib/upload-paths";
+import { ensureJrCenterTransferTable } from "@/lib/jr-center-transfer";
 
 export const runtime = "nodejs";
 
@@ -13,14 +19,10 @@ type AttachmentRow = {
   jr_attach_org_name: string;
   jr_attach_path: string;
   jr_attach_type: string | null;
+  jr_req_no: string | null;
   jr_req_emp_no: string | null;
   jr_req_cr_by: string | null;
   jr_appr_emp_no: string | null;
-};
-
-type AssignmentTableRow = {
-  assign_table_id: number | null;
-  team_table_id: number | null;
 };
 
 type AccessFlagRow = {
@@ -39,7 +41,8 @@ export async function GET(
   }
 
   const user = await verifySessionToken(token);
-  const isAdmin = await isAdminUser(user);
+  const roleAccess = await getUserRoleAccess(user);
+  await ensureJrCenterTransferTable();
   const { id } = await params;
   const attachmentId = Number(id);
 
@@ -54,6 +57,7 @@ export async function GET(
       a.jr_attach_org_name,
       a.jr_attach_path,
       a.jr_attach_type,
+      r.jr_req_no,
       r.jr_req_emp_no,
       r.jr_req_cr_by,
       ap.jr_appr_emp_no
@@ -74,8 +78,9 @@ export async function GET(
   }
 
   const canAccess =
-    canAccessAttachment(user, attachment, isAdmin) ||
-    (await canAccessAssignedAttachment(user.id, user.username, attachment.jr_req_id));
+    canAccessAttachment(user, attachment, roleAccess.isAdmin) ||
+    (await canAccessCenterAttachment(user, roleAccess.roleCodes, attachment)) ||
+    (await canAccessAssignedAttachment(user, attachment.jr_req_id));
 
   if (!canAccess) {
     return new Response("Forbidden", { status: 403 });
@@ -134,47 +139,13 @@ function canAccessAttachment(
 }
 
 async function canAccessAssignedAttachment(
-  userId: string,
-  username: string,
+  user: SessionUser,
   jrReqId: string,
 ) {
-  const tableRows = await prisma.$queryRaw<AssignmentTableRow[]>`
-    SELECT
-      OBJECT_ID(N'dbo.jr_assign', N'U') AS assign_table_id,
-      OBJECT_ID(N'dbo.jr_assign_team', N'U') AS team_table_id
-  `;
-  const tables = tableRows[0];
-
-  if (!tables?.assign_table_id) {
-    return false;
-  }
-
-  if (tables.team_table_id) {
-    const rows = await prisma.$queryRaw<AccessFlagRow[]>`
-      SELECT TOP (1) 1 AS has_access
-      WHERE EXISTS (
-        SELECT 1
-        FROM dbo.jr_assign
-        WHERE jr_asg_req_id = ${jrReqId}
-          AND (
-            jr_asg_emp_no = ${userId}
-            OR UPPER(jr_asg_emp_no) = ${username.toUpperCase()}
-          )
-      )
-      OR EXISTS (
-        SELECT 1
-        FROM dbo.jr_assign_team
-        WHERE jr_team_req_id = ${jrReqId}
-          AND (
-            jr_team_emp_no = ${userId}
-            OR UPPER(jr_team_emp_no) = ${username.toUpperCase()}
-          )
-          AND jr_team_status = ${"ACTIVE"}
-      )
-    `;
-
-    return rows.length > 0;
-  }
+  const identityValues = getUserIdentityValues(user);
+  const safeIdentityValues = identityValues.length > 0
+    ? identityValues
+    : ["__NO_MATCHING_USER_IDENTITY__"];
 
   const rows = await prisma.$queryRaw<AccessFlagRow[]>`
     SELECT TOP (1) 1 AS has_access
@@ -183,11 +154,98 @@ async function canAccessAssignedAttachment(
       FROM dbo.jr_assign
       WHERE jr_asg_req_id = ${jrReqId}
         AND (
-          jr_asg_emp_no = ${userId}
-          OR UPPER(jr_asg_emp_no) = ${username.toUpperCase()}
+          jr_asg_emp_no IN (${Prisma.join(safeIdentityValues)})
+          OR REPLACE(jr_asg_emp_no, '-', '') IN (${Prisma.join(safeIdentityValues)})
+          OR jr_asg_email IN (${Prisma.join(safeIdentityValues)})
+          OR EXISTS (
+            SELECT 1
+            FROM dbo.emp_mstr emp
+            WHERE (
+              emp.emp_person_num = jr_asg_emp_no
+              OR emp.emp_scg_emp_id = jr_asg_emp_no
+              OR emp.emp_user_id = jr_asg_emp_no
+              OR emp.emp_email_bus = jr_asg_email
+            )
+            AND (
+              emp.emp_person_num IN (${Prisma.join(safeIdentityValues)})
+              OR emp.emp_scg_emp_id IN (${Prisma.join(safeIdentityValues)})
+              OR emp.emp_user_id IN (${Prisma.join(safeIdentityValues)})
+              OR emp.emp_email_bus IN (${Prisma.join(safeIdentityValues)})
+              OR REPLACE(emp.emp_person_num, '-', '') IN (${Prisma.join(safeIdentityValues)})
+              OR REPLACE(emp.emp_scg_emp_id, '-', '') IN (${Prisma.join(safeIdentityValues)})
+            )
+          )
+        )
+    )
+    OR EXISTS (
+      SELECT 1
+      FROM dbo.jr_assign_team team
+      WHERE team.jr_team_req_id = ${jrReqId}
+        AND team.jr_team_status = ${"ACTIVE"}
+        AND (
+          team.jr_team_emp_no IN (${Prisma.join(safeIdentityValues)})
+          OR REPLACE(team.jr_team_emp_no, '-', '') IN (${Prisma.join(safeIdentityValues)})
+          OR EXISTS (
+            SELECT 1
+            FROM dbo.emp_mstr emp
+            WHERE (
+              emp.emp_person_num = team.jr_team_emp_no
+              OR emp.emp_scg_emp_id = team.jr_team_emp_no
+              OR emp.emp_user_id = team.jr_team_emp_no
+            )
+            AND (
+              emp.emp_person_num IN (${Prisma.join(safeIdentityValues)})
+              OR emp.emp_scg_emp_id IN (${Prisma.join(safeIdentityValues)})
+              OR emp.emp_user_id IN (${Prisma.join(safeIdentityValues)})
+              OR emp.emp_email_bus IN (${Prisma.join(safeIdentityValues)})
+              OR REPLACE(emp.emp_person_num, '-', '') IN (${Prisma.join(safeIdentityValues)})
+              OR REPLACE(emp.emp_scg_emp_id, '-', '') IN (${Prisma.join(safeIdentityValues)})
+            )
+          )
         )
     )
   `;
 
   return rows.length > 0;
+}
+
+async function canAccessCenterAttachment(
+  user: SessionUser,
+  roleCodes: readonly string[],
+  attachment: AttachmentRow,
+) {
+  const centerPlantCode = getCenterPlantCodeFromRoles(roleCodes, user.plantCode);
+  const centerUnitCode = getCenterUnitCodeFromRoles(roleCodes);
+  const jrPlantCode = attachment.jr_req_no?.split("-", 1)[0] ?? "";
+
+  if (!centerPlantCode || centerPlantCode !== jrPlantCode || !centerUnitCode) {
+    return false;
+  }
+
+  if (centerUnitCode === "M") {
+    return true;
+  }
+
+  const rows = await prisma.$queryRaw<AccessFlagRow[]>`
+    SELECT TOP (1) 1 AS has_access
+    FROM dbo.jr_center_transfer
+    WHERE jr_ctr_req_id = ${attachment.jr_req_id}
+      AND jr_ctr_status = ${"PENDING"}
+      AND jr_ctr_team_code = ${centerPlantCode}
+      AND jr_ctr_to_unit = ${centerUnitCode}
+  `;
+
+  return rows.length > 0;
+}
+
+function getUserIdentityValues(user: SessionUser) {
+  return Array.from(
+    new Set(
+      [user.id, user.username, user.email]
+        .flatMap((value) => {
+          const normalized = value?.trim();
+          return normalized ? [normalized, normalized.replace(/-/g, "")] : [];
+        }),
+    ),
+  );
 }

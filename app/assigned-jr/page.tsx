@@ -21,9 +21,12 @@ import RouteMonthPicker from "@/components/route-month-picker";
 import UserIdentityBlock from "@/components/user-identity-block";
 import { prisma } from "@/lib/db";
 import { sendOverdueCenterAdminNotifications } from "@/lib/jr-email";
+import { ensureJrCenterTransferTable } from "@/lib/jr-center-transfer";
 import { ensureJrAssignTable, getJrAssignments } from "@/lib/jr-assignment";
 import {
+  getCenterPlantCodeFromRoles,
   getCenterTeamCodeFromRoles,
+  getCenterUnitCodeFromRoles,
   getUserRoleAccess,
   hasDispatcherRoleCode,
 } from "@/lib/roles";
@@ -94,6 +97,8 @@ export default async function AssignedJrPage({
   }
 
   const defaultAssignmentTeam = getCenterTeamCodeFromRoles(userRoleCodes, user.plantCode);
+  const centerPlantCode = getCenterPlantCodeFromRoles(userRoleCodes, user.plantCode);
+  const centerUnitCode = getCenterUnitCodeFromRoles(userRoleCodes);
   const params = (await searchParams) ?? {};
   const selectedJrId = getValue(params.jrId);
   const assigned = getValue(params.assigned) === "1";
@@ -110,9 +115,12 @@ export default async function AssignedJrPage({
   await sendOverdueCenterAdminNotifications().catch((error) => {
     console.error("[mail] overdue Center admin notification failed", error);
   });
+  await ensureJrCenterTransferTable();
   const jrRows = await getAssignableJrRows(
     user,
     isAdmin,
+    centerPlantCode,
+    centerUnitCode,
     queueMode,
     searchText ? null : monthRange,
     searchText,
@@ -125,7 +133,7 @@ export default async function AssignedJrPage({
     selectedRowInPage?.jr_req_id || queuePageInfo.items[0]?.jr_req_id || "";
   const detailData = activeJrId
     ? await Promise.all([
-        getJrDetail(activeJrId, user, isAdmin),
+        getJrDetail(activeJrId, isAdmin, centerPlantCode, centerUnitCode),
         getApproverStamps(activeJrId),
         getAttachments(activeJrId),
         getJrAssignments(activeJrId),
@@ -266,11 +274,26 @@ export default async function AssignedJrPage({
                     />
                   </div>
                   <div id="center-section-assignment" className="scroll-mt-28">
+                    {!isAdmin && centerUnitCode === "M" ? (
+                      <form action="api/jr-center-transfers" method="post" className="rounded-xl border border-amber-200 bg-amber-50 p-4 shadow-sm">
+                        <input type="hidden" name="jrId" value={detail.jr_req_id} />
+                        <div className="flex flex-wrap items-end gap-3">
+                          <label className="text-sm font-bold text-amber-950">ส่งต่อ Center
+                            <select name="toUnit" defaultValue="UT" className="ml-2 h-10 rounded-md border border-amber-300 bg-white px-2 text-sm">
+                              <option value="UT">Utility</option><option value="ENG">Engineering</option>
+                            </select>
+                          </label>
+                          <input name="remark" maxLength={1000} placeholder="เหตุผล (ถ้ามี)" className="h-10 min-w-48 flex-1 rounded-md border border-amber-300 bg-white px-3 text-sm" />
+                          <button type="submit" className="h-10 rounded-md bg-amber-600 px-4 text-sm font-bold text-white hover:bg-amber-700">ส่งต่อคิว</button>
+                        </div>
+                      </form>
+                    ) : null}
                     <AssignmentPanel
                       key={getAssignmentPanelKey(detail.jr_req_id, visibleAssignments)}
                       jrId={detail.jr_req_id}
                       defaultTeamCode={defaultAssignmentTeam}
                       allowAllTeams={isAdmin}
+                      allowedUnits={isAdmin ? undefined : centerUnitCode ? [centerUnitCode] : []}
                       initialAssignments={visibleAssignments.map((assignment) => ({
                         id: assignment.jr_asg_id,
                         unit: assignment.jr_asg_unit,
@@ -1016,6 +1039,8 @@ function getAssignmentPanelKey(jrId: string, assignments: Awaited<ReturnType<typ
 async function getAssignableJrRows(
   user: SessionUser,
   isAdmin: boolean,
+  centerPlantCode: string | null,
+  centerUnitCode: string | null,
   queueMode: QueueMode,
   monthRange: { startDate: string; endDate: string } | null,
   searchText: string,
@@ -1024,6 +1049,7 @@ async function getAssignableJrRows(
   const startDate = monthRange?.startDate ?? "1900-01-01";
   const endDate = monthRange?.endDate ?? "9999-12-31";
   const searchLike = `%${searchText}%`;
+  const centerJrPrefix = centerPlantCode ? `${centerPlantCode}-%` : "__NO_CENTER_QUEUE__";
 
   return await prisma.$queryRaw<JrAssignListRow[]>`
     SELECT TOP (50)
@@ -1075,8 +1101,14 @@ async function getAssignableJrRows(
       )
       AND (
         ${isAdmin ? 1 : 0} = 1
-        OR r.jr_req_com_code = ${user.companyCode}
-        OR r.jr_req_emp_no = ${user.id}
+        OR (${centerUnitCode === "M" ? 1 : 0} = 1 AND r.jr_req_no LIKE ${centerJrPrefix})
+        OR (${["UT", "ENG"].includes(centerUnitCode ?? "") ? 1 : 0} = 1 AND EXISTS (
+          SELECT 1 FROM dbo.jr_center_transfer transfer
+          WHERE transfer.jr_ctr_req_id = r.jr_req_id
+            AND transfer.jr_ctr_status = ${"PENDING"}
+            AND transfer.jr_ctr_team_code = ${centerPlantCode || "__NO_CENTER_QUEUE__"}
+            AND transfer.jr_ctr_to_unit = ${centerUnitCode || "__NO_CENTER_QUEUE__"}
+        ))
       )
       AND (
         ${searchText ? 1 : 0} = 0
@@ -1103,7 +1135,9 @@ async function getAssignableJrRows(
   `;
 }
 
-async function getJrDetail(jrId: string, user: SessionUser, isAdmin: boolean) {
+async function getJrDetail(jrId: string, isAdmin: boolean, centerPlantCode: string | null, centerUnitCode: string | null) {
+  const centerJrPrefix = centerPlantCode ? `${centerPlantCode}-%` : "__NO_CENTER_QUEUE__";
+
   const rows = await prisma.$queryRaw<JrAssignDetailRow[]>`
     SELECT TOP (1)
       CONVERT(varchar(30), r.jr_req_id) AS jr_req_id,
@@ -1143,8 +1177,13 @@ async function getJrDetail(jrId: string, user: SessionUser, isAdmin: boolean) {
       )
       AND (
         ${isAdmin ? 1 : 0} = 1
-        OR r.jr_req_com_code = ${user.companyCode}
-        OR r.jr_req_emp_no = ${user.id}
+        OR (${centerUnitCode === "M" ? 1 : 0} = 1 AND r.jr_req_no LIKE ${centerJrPrefix})
+        OR (${["UT", "ENG"].includes(centerUnitCode ?? "") ? 1 : 0} = 1 AND EXISTS (
+          SELECT 1 FROM dbo.jr_center_transfer transfer
+          WHERE transfer.jr_ctr_req_id = r.jr_req_id AND transfer.jr_ctr_status = ${"PENDING"}
+            AND transfer.jr_ctr_team_code = ${centerPlantCode || "__NO_CENTER_QUEUE__"}
+            AND transfer.jr_ctr_to_unit = ${centerUnitCode || "__NO_CENTER_QUEUE__"}
+        ))
       )
   `;
 

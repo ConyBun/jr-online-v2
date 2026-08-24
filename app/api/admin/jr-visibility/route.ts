@@ -1,7 +1,7 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { withAppBasePath } from "@/lib/app-paths";
-import { JrVisibilityError, setJrVisibility } from "@/lib/jr-visibility";
+import { JrVisibilityError, setJrVisibility, type JrVisibilityChange } from "@/lib/jr-visibility";
 import { verifySessionToken } from "@/lib/session";
 
 export const runtime = "nodejs";
@@ -11,28 +11,43 @@ export async function POST(request: Request) {
   if (!token) redirect(withAppBasePath("/login"));
 
   const formData = await request.formData();
-  const jrId = getString(formData, "jrId");
-  const isActive = getString(formData, "isActive");
+  const changes = parseChanges(getString(formData, "changes"));
 
-  if (!jrId || (isActive !== "true" && isActive !== "false")) {
+  if (!changes) {
     redirect(withAppBasePath("/admin/users?jrVisibilityError=invalid"));
   }
 
   try {
-    await setJrVisibility({
-      jrId,
-      isActive: isActive === "true",
-      user: await verifySessionToken(token),
-    });
+    await setJrVisibility(changes, await verifySessionToken(token));
   } catch (error) {
     const reason = error instanceof JrVisibilityError ? error.code.toLowerCase() : "failed";
     redirect(withAppBasePath(`/admin/users?jrVisibilityError=${reason}`));
   }
 
-  redirect(withAppBasePath(`/admin/users?jrVisibility=${isActive === "true" ? "shown" : "hidden"}`));
+  redirect(withAppBasePath("/admin/users?jrVisibility=saved"));
 }
 
 function getString(formData: FormData, name: string) {
   const value = formData.get(name);
   return typeof value === "string" ? value.trim() : "";
+}
+
+function parseChanges(value: string): JrVisibilityChange[] | null {
+  try {
+    const parsed: unknown = JSON.parse(value);
+    if (!Array.isArray(parsed) || parsed.length === 0 || parsed.length > 100) return null;
+
+    const changes = parsed.filter(
+      (item): item is JrVisibilityChange =>
+        typeof item === "object" &&
+        item !== null &&
+        typeof (item as { jrId?: unknown }).jrId === "string" &&
+        Boolean((item as { jrId: string }).jrId.trim()) &&
+        typeof (item as { isActive?: unknown }).isActive === "boolean",
+    );
+
+    return changes.length === parsed.length ? changes : null;
+  } catch {
+    return null;
+  }
 }

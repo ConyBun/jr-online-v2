@@ -5,7 +5,10 @@ import AppSidebar from "@/components/app-sidebar";
 import MainMonthPicker from "@/components/main-month-picker";
 import UserIdentityBlock from "@/components/user-identity-block";
 import { prisma } from "@/lib/db";
-import { isAdminUser } from "@/lib/roles";
+import {
+  getCenterPlantCodeFromRoles,
+  getUserRoleAccess,
+} from "@/lib/roles";
 import { verifySessionToken } from "@/lib/session";
 import {
   CalendarDays,
@@ -41,6 +44,7 @@ type JrCalendarItem = {
   jr_req_work_type: string | null;
   jr_req_mc_code: string | null;
   jr_req_emp_name: string | null;
+  jr_req_is_center_queue: number;
 };
 
 type DraftTaskItem = {
@@ -86,7 +90,8 @@ export default async function MainPage({ searchParams }: MainPageProps) {
   if (!token) redirect("/login");
 
   const user = await verifySessionToken(token);
-  const isAdmin = await isAdminUser(user);
+  const { isAdmin, roleCodes } = await getUserRoleAccess(user);
+  const centerQueuePlantCode = getCenterQueuePlantCode(user.plantCode, roleCodes);
   const params = (await searchParams) ?? {};
   const accessDenied = getValue(params.accessDenied);
   const createdJrNo = getValue(params.createdJrNo);
@@ -106,6 +111,7 @@ export default async function MainPage({ searchParams }: MainPageProps) {
       monthInfo.endDate,
       user.id,
       isAdmin,
+      centerQueuePlantCode,
     ),
     getDraftTasks(selectedDate, user.id, user.username, isAdmin),
     createdJrNo
@@ -383,6 +389,14 @@ export default async function MainPage({ searchParams }: MainPageProps) {
                     </div>
 
                     <dl className="space-y-2 text-sm">
+                      {item.kind === "jr" && item.jr_req_is_center_queue === 1 ? (
+                        <div className="flex justify-between gap-3">
+                          <dt className="text-slate-400">คิวงาน</dt>
+                          <dd className="text-right font-semibold text-amber-200">
+                            รอมอบหมาย ({centerQueuePlantCode})
+                          </dd>
+                        </div>
+                      ) : null}
                       <div className="flex justify-between gap-3">
                         <dt className="text-slate-400">รหัสเครื่องจักร</dt>
                         <dd className="text-right font-semibold text-white">
@@ -610,7 +624,12 @@ async function getCalendarItems(
   endDate: string,
   userId: string,
   isAdmin: boolean,
+  centerQueuePlantCode: string | null,
 ) {
+  const centerQueueJrPrefix = centerQueuePlantCode
+    ? `${centerQueuePlantCode}-%`
+    : "__NO_CENTER_QUEUE__";
+
   return await prisma.$queryRaw<JrCalendarItem[]>`
     SELECT
       CONVERT(varchar(30), r.jr_req_id) AS jr_req_id,
@@ -621,7 +640,15 @@ async function getCalendarItems(
       s.jr_status_color,
       r.jr_req_work_type,
       r.jr_req_mc_code,
-      r.jr_req_emp_name
+      r.jr_req_emp_name,
+      CASE
+        WHEN ${centerQueuePlantCode ? 1 : 0} = 1
+          AND r.jr_req_emp_no <> ${userId}
+          AND r.jr_req_status IN (${"WAIT_ASSIGN"}, ${"APPROVED"}, ${"TEC_REJECT"})
+          AND r.jr_req_no LIKE ${centerQueueJrPrefix}
+        THEN 1
+        ELSE 0
+      END AS jr_req_is_center_queue
     FROM dbo.jr_req r
     LEFT JOIN dbo.jr_status s
       ON s.jr_status_code = r.jr_req_status
@@ -632,9 +659,21 @@ async function getCalendarItems(
       AND (
         ${isAdmin ? 1 : 0} = 1
         OR r.jr_req_emp_no = ${userId}
+        OR (
+          ${centerQueuePlantCode ? 1 : 0} = 1
+          AND r.jr_req_status IN (${"WAIT_ASSIGN"}, ${"APPROVED"}, ${"TEC_REJECT"})
+          AND r.jr_req_no LIKE ${centerQueueJrPrefix}
+        )
       )
     ORDER BY r.jr_req_cr_dt DESC, r.jr_req_id DESC
   `;
+}
+
+function getCenterQueuePlantCode(
+  plantCode: string | null | undefined,
+  roleCodes: readonly string[],
+) {
+  return getCenterPlantCodeFromRoles(roleCodes, plantCode);
 }
 
 async function getCreatedAttachments(

@@ -41,29 +41,38 @@ export async function getAdminJrVisibilityRows() {
   `;
 }
 
-export async function setJrVisibility(input: {
+export type JrVisibilityChange = {
   jrId: string;
   isActive: boolean;
-  user: SessionUser;
-}) {
-  const isAdmin = await isAdminUser(input.user);
+};
+
+export async function setJrVisibility(changes: readonly JrVisibilityChange[], user: SessionUser) {
+  const isAdmin = await isAdminUser(user);
   if (!isAdmin) {
     throw new JrVisibilityError("FORBIDDEN");
   }
 
   await ensureJrVisibilityColumn();
-  const auditUserId = await getAuditUserId(input.user);
-  const result = await prisma.$executeRaw`
-    UPDATE dbo.jr_req
-    SET jr_req_is_active = ${input.isActive ? 1 : 0},
-        jr_req_upd_by = ${auditUserId},
-        jr_req_upd_dt = SYSDATETIME()
-    WHERE CONVERT(varchar(30), jr_req_id) = ${input.jrId}
-  `;
-
-  if (result !== 1) {
+  if (changes.length === 0 || changes.length > 100) {
     throw new JrVisibilityError("NOT_FOUND");
   }
+
+  const auditUserId = await getAuditUserId(user);
+  await prisma.$transaction(async (tx) => {
+    for (const change of changes) {
+      const result = await tx.$executeRaw`
+        UPDATE dbo.jr_req
+        SET jr_req_is_active = ${change.isActive ? 1 : 0},
+            jr_req_upd_by = ${auditUserId},
+            jr_req_upd_dt = SYSDATETIME()
+        WHERE CONVERT(varchar(30), jr_req_id) = ${change.jrId}
+      `;
+
+      if (result !== 1) {
+        throw new JrVisibilityError("NOT_FOUND");
+      }
+    }
+  });
 }
 
 export class JrVisibilityError extends Error {

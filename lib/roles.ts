@@ -17,6 +17,18 @@ export const JR_ROLE_CODES = [
   "C_HK1",
   "C_NK1",
   "C_NK2",
+  "C_M_NE1",
+  "C_M_HK1",
+  "C_M_NK1",
+  "C_M_NK2",
+  "C_UT_NE1",
+  "C_UT_HK1",
+  "C_UT_NK1",
+  "C_UT_NK2",
+  "C_ENG_NE1",
+  "C_ENG_HK1",
+  "C_ENG_NK1",
+  "C_ENG_NK2",
   "MTN_NE1",
   "MTN_HK1",
   "MTN_NK1",
@@ -32,6 +44,7 @@ export const JR_ROLE_CODES = [
 ] as const;
 
 export type JrRole = string;
+export type CenterUnitCode = "M" | "UT" | "ENG";
 
 export type JrRoleAccess = {
   isAdmin: boolean;
@@ -259,14 +272,42 @@ export function getCenterTeamCodeFromRoles(
   }
 
   const normalizedRoles = roles.map((role) => normalizeRole(role));
-  const centerRole = normalizedRoles.find((role) => /^C_[A-Z0-9]+$/.test(role));
-  const roleTeamCode = normalizeTeamCode(centerRole?.replace("C_", "") ?? "");
+  const centerRole = normalizedRoles.find((role) => /^C_(?:(?:M|UT|ENG)_)?[A-Z0-9]+$/.test(role));
+  const roleTeamCode = normalizeTeamCode(centerRole?.split("_").at(-1) ?? "");
 
   if (plantTeamCode && roleTeamCode && plantTeamCode !== roleTeamCode) {
     return "";
   }
 
   return roleTeamCode || plantTeamCode;
+}
+
+export function getCenterUnitCodeFromRoles(roles: readonly string[]): CenterUnitCode | null {
+  const normalizedRoles = roles.map((role) => normalizeRole(role));
+
+  if (normalizedRoles.some((role) => /^C_ENG_/.test(role))) return "ENG";
+  if (normalizedRoles.some((role) => /^C_UT_/.test(role))) return "UT";
+  if (normalizedRoles.some((role) => /^C_M_/.test(role) || /^C_[A-Z0-9]+$/.test(role))) return "M";
+
+  return null;
+}
+
+export function getCenterPlantCodeFromRoles(
+  roles: readonly string[],
+  plantCode?: string | null,
+) {
+  const normalizedPlantCode = plantCode?.trim().toUpperCase() ?? "";
+  const hasCenterRole = roles.some((roleCode) =>
+    normalizeRole(roleCode).startsWith("C_"),
+  );
+  const centerTeamCode = getCenterTeamCodeFromRoles(roles, normalizedPlantCode);
+  const plantTeamCode = mapPlantCodeToTeamCode(normalizedPlantCode);
+
+  if (!hasCenterRole || !normalizedPlantCode || !centerTeamCode || centerTeamCode !== plantTeamCode) {
+    return null;
+  }
+
+  return normalizedPlantCode;
 }
 
 export function mapPlantCodeToTeamCode(plantCode?: string | null) {

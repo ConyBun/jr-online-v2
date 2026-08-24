@@ -2,11 +2,12 @@ import { prisma } from "@/lib/db";
 import { Prisma } from "@/generated/prisma/client";
 import { sendJrAssignedEmail, sendJrAssignmentRecalledEmail } from "@/lib/jr-email";
 import {
+  getCenterPlantCodeFromRoles,
   getCenterTeamCodeFromRoles,
+  getCenterUnitCodeFromRoles,
   getRoleAliasValues,
   getUserRoleAccess,
   hasDispatcherRoleCode,
-  hasRoleUser,
   isKnownTeamCode,
   isAdminUser,
   normalizeRole,
@@ -14,6 +15,7 @@ import {
 } from "@/lib/roles";
 import { JR_STATUS } from "@/lib/jr-status";
 import { getAuditUserId } from "@/lib/audit-user";
+import { ensureJrCenterTransferTable } from "@/lib/jr-center-transfer";
 import type { SessionUser } from "@/lib/session";
 import { ensureJrWhoCanReadColumn, syncJrWhoCanReadUsers } from "@/lib/jr-who-can-read";
 
@@ -268,15 +270,22 @@ export async function assignJrToTechnicians(
   }
 
   const allowedTeamCode = getCenterTeamCodeFromRoles(roleCodes, user.plantCode);
+  const centerPlantCode = getCenterPlantCodeFromRoles(roleCodes, user.plantCode);
+  const centerUnitCode = getCenterUnitCodeFromRoles(roleCodes);
 
   if (
     !isAdmin &&
-    (!allowedTeamCode || assignments.some((assignment) => assignment.teamCode !== allowedTeamCode))
+    (!allowedTeamCode ||
+      !centerPlantCode ||
+      !centerUnitCode ||
+      assignments.some((assignment) => assignment.unit !== centerUnitCode) ||
+      assignments.some((assignment) => assignment.teamCode !== allowedTeamCode))
   ) {
     throw new Error("คุณไม่มีสิทธิ์มอบหมายงานข้าม Team");
   }
 
   await ensureJrAssignTable();
+  await ensureJrCenterTransferTable();
   await ensureJrWhoCanReadColumn();
   const auditUserId = await getAuditUserId(user);
 
@@ -314,13 +323,7 @@ export async function assignJrToTechnicians(
           )
       `;
     } else {
-      const companyCode = user.companyCode?.trim();
-
-      if (!companyCode) {
-        throw new Error(
-          "ไม่พบ Company Code ของผู้ใช้งาน กรุณาออกจากระบบแล้วเข้าสู่ระบบใหม่",
-        );
-      }
+      const centerJrPrefix = `${centerPlantCode}-%`;
 
       requestRows = await tx.$queryRaw<JrAssignRequestRow[]>`
         SELECT TOP (1)
@@ -335,8 +338,17 @@ export async function assignJrToTechnicians(
             ${JR_STATUS.APPROVED},
             ${JR_STATUS.TEC_REJECT}
           )
-          AND UPPER(LTRIM(RTRIM(ISNULL(jr_req_com_code, ''))))
-              = UPPER(LTRIM(RTRIM(${companyCode})))
+          AND jr_req_no LIKE ${centerJrPrefix}
+          AND (
+            ${centerUnitCode === "M" ? 1 : 0} = 1
+            OR EXISTS (
+              SELECT 1 FROM dbo.jr_center_transfer transfer
+              WHERE transfer.jr_ctr_req_id = jr_req_id
+                AND transfer.jr_ctr_status = ${"PENDING"}
+                AND transfer.jr_ctr_team_code = ${centerPlantCode}
+                AND transfer.jr_ctr_to_unit = ${centerUnitCode}
+            )
+          )
       `;
     }
 
@@ -344,7 +356,7 @@ export async function assignJrToTechnicians(
 
     if (!jr) {
       throw new Error(
-        "ไม่พบเอกสาร JR ในสถานะที่สามารถจ่ายงานได้ หรือ Company Code ไม่ตรงกัน",
+        "ไม่พบเอกสาร JR ในสถานะที่สามารถจ่ายงานได้ หรือ Plant ไม่ตรงกัน",
       );
     }
 
@@ -483,11 +495,12 @@ export async function updateAssignedJrDetail(input: {
 }) {
   const jrId = input.jrId.trim();
   const detail = input.detail.trim();
-  const isAdmin = await isAdminUser(input.user);
-  const canDispatch = await hasRoleUser(input.user, ["DISPATCHER"]);
+  const { isAdmin, roleCodes } = await getUserRoleAccess(input.user);
+  const canDispatch = isAdmin || hasDispatcherRoleCode(roleCodes);
+  const centerPlantCode = getCenterPlantCodeFromRoles(roleCodes, input.user.plantCode);
   const auditUserId = await getAuditUserId(input.user);
 
-  if (!isAdmin && !canDispatch) {
+  if (!canDispatch || (!isAdmin && !centerPlantCode)) {
     throw new Error("You do not have permission to edit JR detail.");
   }
 
@@ -504,6 +517,7 @@ export async function updateAssignedJrDetail(input: {
   }
 
   await prisma.$transaction(async (tx) => {
+    const centerJrPrefix = centerPlantCode ? `${centerPlantCode}-%` : "__NO_CENTER_QUEUE__";
     const rows = await tx.$queryRaw<EditableJrDetailRow[]>`
       SELECT TOP (1)
         CONVERT(varchar(30), jr_req_id) AS jr_req_id,
@@ -519,7 +533,7 @@ export async function updateAssignedJrDetail(input: {
         )
         AND (
           ${isAdmin ? 1 : 0} = 1
-          OR jr_req_com_code = ${input.user.companyCode}
+          OR jr_req_no LIKE ${centerJrPrefix}
         )
     `;
     const jr = rows[0];
@@ -832,6 +846,7 @@ export async function recallJrAssignment({
   requestOrigin,
 }: JrAssignmentRecallInput) {
   await ensureJrAssignTable();
+  await ensureJrCenterTransferTable();
   await ensureJrWhoCanReadColumn();
 
   const trimmedAssignmentId = assignmentId.trim();
@@ -857,6 +872,7 @@ export async function recallJrAssignment({
   }
 
   const allowedTeamCode = getCenterTeamCodeFromRoles(roleCodes, user.plantCode);
+  const centerPlantCode = getCenterPlantCodeFromRoles(roleCodes, user.plantCode);
 
   const recalledAssignment = await prisma.$transaction(async (tx) => {
     const rows = await tx.$queryRaw<AssignmentAccessRow[]>`
@@ -887,7 +903,13 @@ export async function recallJrAssignment({
 
     const assignmentTeamCode = normalizeTeamCode(assignment.jr_asg_team_code);
 
-    if (!isAdmin && (!allowedTeamCode || assignmentTeamCode !== allowedTeamCode)) {
+    if (
+      !isAdmin &&
+      (!allowedTeamCode ||
+        !centerPlantCode ||
+        assignmentTeamCode !== allowedTeamCode ||
+        !assignment.jr_req_no.startsWith(`${centerPlantCode}-`))
+    ) {
       throw new Error("คุณไม่มีสิทธิ์ดึงงานกลับข้าม Team");
     }
 
