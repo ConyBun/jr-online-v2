@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { getAssignmentToken } from "@/lib/jr-assignment-token";
 import { withAppBasePath } from "@/lib/app-paths";
 import FormSubmitButton from "@/components/form-submit-button";
+import FormSpeechTextarea from "@/components/form-speech-textarea";
 
 type EmailAssignmentPageProps = {
   searchParams?: Promise<Record<string, string | string[] | undefined>>;
@@ -58,11 +59,11 @@ export default async function EmailAssignmentPage({
               <label className="block text-sm font-bold text-[#111827]">
                 เหตุผลที่ไม่รับงาน
               </label>
-              <textarea
+              <FormSpeechTextarea
                 name="remark"
                 required
                 rows={5}
-                className="mt-2 w-full resize-none rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-sm outline-none focus:border-[#7f1d1d] focus:bg-white"
+                className="w-full resize-none rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-sm outline-none focus:border-[#7f1d1d] focus:bg-white"
                 placeholder="กรุณาระบุเหตุผล"
               />
             </div>

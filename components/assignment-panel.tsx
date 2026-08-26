@@ -13,6 +13,7 @@ import {
   useEmployeeLookupPreferences,
 } from "@/components/employee-lookup-preferences";
 import SpeechSearchButton from "@/components/speech-search-button";
+import FormSpeechTextarea from "@/components/form-speech-textarea";
 import SubmitConfirmButton from "@/components/submit-confirm-button";
 import { PLANT_OPTIONS } from "@/lib/plant-codes";
 
@@ -661,7 +662,7 @@ function RecallAssignmentModal({
           <span className="mb-1 block text-sm font-bold text-[#111827]">
             เหตุผลในการดึงงานกลับ <span className="text-red-600">*</span>
           </span>
-          <textarea
+          <FormSpeechTextarea
             name="reason"
             required
             minLength={3}

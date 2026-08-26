@@ -21,6 +21,7 @@ import {
   RotateCcw,
 } from "lucide-react";
 import { withAppBasePath } from "@/lib/app-paths";
+import FormSpeechTextarea from "@/components/form-speech-textarea";
 
 type PreviewJrPageProps = {
   searchParams?: Promise<Record<string, string | string[] | undefined>>;
@@ -291,7 +292,7 @@ export default async function PreviewJrPage({ searchParams }: PreviewJrPageProps
               value={data.costElement}
               note={data.costElementName}
             />
-            <PreviewLine label="ประเภทงาน" value={data.workType} />
+            <PreviewLine label="หน่วยงานผู้รับผิดชอบ" value={data.workType} />
             <AttachmentPreview
               attachmentNames={data.attachmentNames}
               attachments={data.attachments}
@@ -728,11 +729,11 @@ function ApprovalActions({
               (Approve ไม่บังคับ, Revise/Reject บังคับ)
             </span>
           </label>
-          <textarea
+          <FormSpeechTextarea
             name="remark"
             rows={3}
             required
-            className="mt-2 w-full resize-none rounded-md border border-slate-300 bg-slate-50 px-3 py-2 text-sm outline-none invalid:border-red-600 invalid:ring-4 invalid:ring-red-100 focus:border-[#7f1d1d] focus:bg-white"
+            className="w-full resize-none rounded-md border border-slate-300 bg-slate-50 px-3 py-2 text-sm outline-none invalid:border-red-600 invalid:ring-4 invalid:ring-red-100 focus:border-[#7f1d1d] focus:bg-white"
             placeholder="Approve ใส่หรือไม่ใส่ก็ได้, Revise/Reject กรุณาระบุเหตุผล"
           />
         </div>

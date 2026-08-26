@@ -239,6 +239,8 @@ export async function sendJrApprovalEmailFromRequest(
       costElement: request.jr_req_ac_code || "",
       costElementName: request.jr_req_ac_name || "",
       workType: request.jr_req_work_type || "",
+      targetUnit: "",
+      targetPlant: "",
       approvers: "",
       ranking: request.jr_req_rank || "",
       workDetail: request.jr_req_detail || "",
@@ -1030,7 +1032,7 @@ export async function sendJrReadyForAssignmentEmailFromRequest({
     };
   }
 
-  const centerRoles = getCenterNotificationRolesForJrNo(request.jr_req_no);
+  const centerRoles = getCenterNotificationRolesForJrNo(request.jr_req_no, request.jr_req_work_type);
   const roleRecipients = await getCenterRoleRecipients(centerRoles);
   const fallbackRecipients = roleRecipients.length > 0
     ? []
@@ -1174,6 +1176,117 @@ export async function sendJrReadyForAssignmentEmailFromRequest({
     recipientEmails,
   ).catch((error) => {
     console.error("[mail] center assignment notification log failed", error);
+  });
+
+  return result;
+}
+
+export async function sendJrCenterTransferEmail({
+  jrReqId,
+  toUnit,
+  targetPlantCode,
+  requestOrigin,
+}: {
+  jrReqId: string;
+  toUnit: "M" | "UT" | "ENG";
+  targetPlantCode: string;
+  requestOrigin?: string;
+}) {
+  const [request, approvers, attachments] = await Promise.all([
+    getJrRequest(jrReqId),
+    getAllApprovers(jrReqId),
+    getAttachments(jrReqId),
+  ]);
+
+  if (!request) {
+    return {
+      status: "skipped" as const,
+      reason: "JR request was not found",
+    };
+  }
+
+  const centerRoles = getCenterTransferNotificationRolesForJrNo(`${targetPlantCode}-`, toUnit);
+  const roleRecipients = await getCenterRoleRecipients(centerRoles);
+  const fallbackRecipients = roleRecipients.length > 0
+    ? []
+    : await getCenterRoleRecipientsFallback(centerRoles);
+  const directFallbackRecipients = roleRecipients.length > 0 || fallbackRecipients.length > 0
+    ? []
+    : await getCenterRoleRecipientsDirect(centerRoles);
+  const recipientEmails = Array.from(
+    new Set(
+      [...roleRecipients, ...fallbackRecipients, ...directFallbackRecipients]
+        .map((recipient) => recipient.jr_role_email?.trim())
+        .filter((email): email is string => Boolean(email)),
+    ),
+  );
+
+  if (recipientEmails.length === 0) {
+    console.warn("[mail] center transfer notification skipped", {
+      jrNo: request.jr_req_no,
+      toUnit,
+      roles: centerRoles,
+      reason: "Target Center recipients were not found",
+    });
+
+    return {
+      status: "skipped" as const,
+      reason: "Target Center recipients were not found",
+    };
+  }
+
+  const baseUrl = getAppBaseUrl(requestOrigin);
+  const viewUrl = `${baseUrl}/assigned-jr?jrId=${encodeURIComponent(jrReqId)}`;
+  const requestInput = buildRequestInputFromEmailRow(request);
+  const { attachmentSummary, mailAttachments } = await buildMailAttachmentInfo(
+    attachments,
+    requestInput,
+  );
+  const title = "ได้รับมอบหมายงานที่ Center ของMaintenance";
+  const unitLabel = toUnit === "M" ? "Maintenance" : toUnit === "UT" ? "Utility" : "Engineering";
+  const subject = `[JR Online] JR ${request.jr_req_no} ${title}`;
+  const text = [
+    `JR No.: ${request.jr_req_no}`,
+    `Status: ${title}`,
+    `Center ปลายทาง: ${unitLabel}`,
+    `Requester: ${formatPersonDisplay(request.jr_req_emp_name, request.jr_req_emp_no)}`,
+    `Machine: ${request.jr_req_mc_code || "-"}`,
+    `Detail: ${request.jr_req_detail || "-"}`,
+    "",
+    `เปิดหน้า Center: ${viewUrl}`,
+  ].join("\n");
+  const html = standardJrEmailHtml({
+    jrNo: request.jr_req_no,
+    title,
+    recipientName: "ผู้ใช้ Center",
+    request,
+    attachmentNames: attachmentSummary,
+    approvers,
+    extraLines: formLine("Center ปลายทาง", unitLabel),
+    actions: emailButton({
+      href: viewUrl,
+      label: "เปิดหน้า Center",
+      color: "#7f1d1d",
+      width: 120,
+    }),
+    footer: `อีเมลนี้ส่งถึงผู้ใช้ Center ${unitLabel} ของ Plant ที่เกี่ยวข้อง`,
+  });
+
+  const result = await sendMailWithJrCc(jrReqId, {
+    to: recipientEmails.join(","),
+    subject,
+    text,
+    html,
+    attachments: mailAttachments,
+  }, {
+    delivery: "none",
+  });
+
+  console.log("[mail] center transfer notification result", {
+    jrNo: request.jr_req_no,
+    toUnit,
+    roles: centerRoles,
+    result,
   });
 
   return result;
@@ -3682,6 +3795,8 @@ function buildRequestInputFromEmailRow(row: JrEmailRequestRow): JrRequestInput {
     costElement: row.jr_req_ac_code || "",
     costElementName: row.jr_req_ac_name || "",
     workType: row.jr_req_work_type || "",
+    targetUnit: "",
+    targetPlant: "",
     approvers: "",
     ranking: row.jr_req_rank || "",
     workDetail: row.jr_req_detail || "",
@@ -3920,7 +4035,13 @@ async function buildMailAttachments(attachments: JrEmailAttachmentRow[]) {
   return mailAttachments;
 }
 
-function getCenterNotificationRolesForJrNo(jrNo: string) {
+function getCenterNotificationRolesForJrNo(jrNo: string, workType?: string | null) {
+  const responsibleUnit = workType?.trim().toUpperCase();
+
+  if (responsibleUnit === "M" || responsibleUnit === "UT" || responsibleUnit === "ENG") {
+    return getCenterTransferNotificationRolesForJrNo(jrNo, responsibleUnit);
+  }
+
   const prefix = jrNo.split("-")[0]?.trim().toUpperCase() ?? "";
 
   if (!prefix) {
@@ -3931,6 +4052,25 @@ function getCenterNotificationRolesForJrNo(jrNo: string) {
     `C_${prefix}`,
     ...getKnownCenterRoleAliasesForPlant(prefix),
     "DISPATCHER",
+  ]);
+}
+
+function getCenterTransferNotificationRolesForJrNo(
+  jrNo: string,
+  toUnit: "M" | "UT" | "ENG",
+) {
+  const plantRoles = getPlantSpecificCenterRolesForJrNo(jrNo);
+  const targetRoles = plantRoles
+    .filter((role) => role.startsWith("C_"))
+    .flatMap((role) => {
+      if (toUnit === "M") return [role, `C_M_${role.slice(2)}`];
+
+      return `C_${toUnit}_${role.slice(2)}`;
+    });
+
+  return normalizeCenterRoleValues([
+    ...targetRoles,
+    toUnit === "M" ? "C_MTN_ADMIN" : `C_${toUnit}_ADMIN`,
   ]);
 }
 

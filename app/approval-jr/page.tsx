@@ -143,7 +143,10 @@ export default async function ApprovalJrPage({ searchParams }: ApprovalJrPagePro
             </div>
           </div>
 
-          <form action="/approval-jr" className="mb-5 grid gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3 md:grid-cols-[minmax(0,1fr)_auto]">
+          <form
+            action={withAppBasePath("/approval-jr")}
+            className="mb-5 grid gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3 md:grid-cols-[minmax(0,1fr)_auto]"
+          >
             <input type="hidden" name="month" value={month} />
             {showAllMonths ? <input type="hidden" name="all" value="1" /> : null}
             {activeView === "done" ? <input type="hidden" name="view" value="done" /> : null}

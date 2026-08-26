@@ -249,12 +249,14 @@ export default async function CreateJrPage({
               </div>
             </FieldGroup>
 
-            <FieldGroup id="jr-section-work-type" title="ประเภทงาน" className="flex-0.5">
+            <FieldGroup id="jr-section-work-type" title="หน่วยงานผู้รับผิดชอบ" className="flex-0.5">
               <div>
                 <WorkTypeApprovalRule
                   workTypes={workTypes}
                   initialApprover={initialApprover}
                   initialWorkType={draftData.workType}
+                  initialTargetUnit={draftData.targetUnit}
+                  initialTargetPlant={draftData.targetPlant}
                   initialApprovers={splitCsv(draftData.approvers)}
                   rankingSlot={
                     <RankingSelectGate

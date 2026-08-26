@@ -7,7 +7,6 @@ import {
 } from "@/lib/jr-approval";
 import { isAdminUser } from "@/lib/roles";
 import { verifySessionToken } from "@/lib/session";
-import { withAppBasePath } from "@/lib/app-paths";
 import { getRequestBaseUrl } from "@/lib/request-base-url";
 
 export const runtime = "nodejs";
@@ -17,7 +16,7 @@ export async function POST(request: Request) {
   const token = cookieStore.get("session")?.value;
 
   if (!token) {
-    redirect(withAppBasePath("/login"));
+    redirect("/login");
   }
 
   const user = await verifySessionToken(token);
@@ -29,14 +28,12 @@ export async function POST(request: Request) {
   const returnTo = normalizeReturnTo(getString(formData, "returnTo"));
 
   if (!jrId || !action) {
-    redirect(withAppBasePath("/my-jr"));
+    redirect("/my-jr");
   }
 
   if (action !== "APPROVED" && !remark) {
     redirect(
-      withAppBasePath(
-        `/preview-jr?jrId=${encodeURIComponent(jrId)}&intent=${encodeURIComponent(getApprovalIntentQuery(action))}&approvalError=remark`,
-      ),
+      `/preview-jr?jrId=${encodeURIComponent(jrId)}&intent=${encodeURIComponent(getApprovalIntentQuery(action))}&approvalError=remark`,
     );
   }
 
@@ -63,13 +60,11 @@ export async function POST(request: Request) {
 
   if (returnTo) {
     redirect(
-      withAppBasePath(
-        `/email-approval/result?status=${action.toLowerCase()}&returnTo=${encodeURIComponent(returnTo)}`,
-      ),
+      `/email-approval/result?status=${action.toLowerCase()}&returnTo=${encodeURIComponent(returnTo)}`,
     );
   }
 
-  redirect(withAppBasePath(`/preview-jr?jrId=${encodeURIComponent(jrId)}&approval=${action.toLowerCase()}`));
+  redirect(`/preview-jr?jrId=${encodeURIComponent(jrId)}&approval=${action.toLowerCase()}`);
 }
 
 function getString(formData: FormData, name: string) {

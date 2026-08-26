@@ -12,7 +12,11 @@ export const JR_ROLE_CODES = [
   "ADMIN",
   "DISPATCHER",
   "TECHNICIAN",
+  "DASHBOARD_VIEWER",
   "C_ADMIN",
+  "C_MTN_ADMIN",
+  "C_UT_ADMIN",
+  "C_ENG_ADMIN",
   "C_NE1",
   "C_HK1",
   "C_NK1",
@@ -74,6 +78,7 @@ export type JrRoleLogRow = {
   jr_role_log_from_role: string | null;
   jr_role_log_to_role: string | null;
   jr_role_log_by: string | null;
+  jr_role_log_by_username: string | null;
   jr_role_log_dt: string;
   jr_role_log_remark: string | null;
 };
@@ -229,6 +234,18 @@ export function hasDispatcherRoleCode(roles: readonly string[]) {
   });
 }
 
+export function hasCenterDashboardRoleCode(roles: readonly string[]) {
+  return roles.some((role) => {
+    const normalizedRole = normalizeRole(role);
+
+    return (
+      normalizedRole === "C_UT_ADMIN" ||
+      normalizedRole === "C_ENG_ADMIN" ||
+      normalizedRole === "DASHBOARD_VIEWER"
+    );
+  });
+}
+
 export function hasTechnicianRoleCode(roles: readonly string[]) {
   return roles.some((role) => {
     const normalizedRole = normalizeRole(role);
@@ -267,7 +284,7 @@ export function getCenterTeamCodeFromRoles(
 ) {
   const plantTeamCode = mapPlantCodeToTeamCode(plantCode);
 
-  if (roles.includes("C_ADMIN")) {
+  if (roles.includes("C_ADMIN") || roles.some((role) => /^C_(?:MTN|UT|ENG)_ADMIN$/.test(normalizeRole(role)))) {
     return plantTeamCode;
   }
 
@@ -287,9 +304,15 @@ export function getCenterUnitCodeFromRoles(roles: readonly string[]): CenterUnit
 
   if (normalizedRoles.some((role) => /^C_ENG_/.test(role))) return "ENG";
   if (normalizedRoles.some((role) => /^C_UT_/.test(role))) return "UT";
-  if (normalizedRoles.some((role) => /^C_M_/.test(role) || /^C_[A-Z0-9]+$/.test(role))) return "M";
+  if (normalizedRoles.some((role) => /^C_M_/.test(role) || role === "C_MTN_ADMIN" || /^C_[A-Z0-9]+$/.test(role))) return "M";
 
   return null;
+}
+
+export function hasGlobalCenterUnitRole(roles: readonly string[], unit: CenterUnitCode) {
+  const globalRole = unit === "M" ? "C_MTN_ADMIN" : `C_${unit}_ADMIN`;
+
+  return roles.some((role) => normalizeRole(role) === globalRole);
 }
 
 export function getCenterPlantCodeFromRoles(
@@ -389,10 +412,19 @@ export async function getRoleLogs(page = 1, pageSize = 10): Promise<JrRoleLogPag
       jr_role_log_from_role,
       jr_role_log_to_role,
       jr_role_log_by,
+      actor.emp_user_id AS jr_role_log_by_username,
       CONVERT(varchar(16), jr_role_log_dt, 120) AS jr_role_log_dt,
       jr_role_log_remark
-    FROM dbo.jr_role_log
-    ORDER BY jr_role_log_dt DESC, jr_role_log_id DESC
+    FROM dbo.jr_role_log role_log
+    OUTER APPLY (
+      SELECT TOP (1) employee.emp_user_id
+      FROM dbo.emp_mstr employee
+      WHERE employee.emp_person_num = role_log.jr_role_log_by
+        OR employee.emp_scg_emp_id = role_log.jr_role_log_by
+        OR employee.emp_user_id = role_log.jr_role_log_by
+        OR employee.emp_email_bus = role_log.jr_role_log_by
+    ) actor
+    ORDER BY role_log.jr_role_log_dt DESC, role_log.jr_role_log_id DESC
     OFFSET ${boundedOffset} ROWS
     FETCH NEXT ${safePageSize} ROWS ONLY
   `;

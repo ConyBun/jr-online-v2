@@ -1,8 +1,9 @@
 import { prisma } from "@/lib/db";
 import { getCenterPlantCodeFromRoles, getCenterUnitCodeFromRoles, getUserRoleAccess } from "@/lib/roles";
+import { mapPlantCodeToConfiguredTeamCode, normalizePlantCode } from "@/lib/plant-codes";
 import type { SessionUser } from "@/lib/session";
 
-export type CenterTransferUnit = "UT" | "ENG";
+export type CenterTransferUnit = "M" | "UT" | "ENG";
 
 export async function ensureJrCenterTransferTable() {
   await prisma.$executeRaw`
@@ -30,16 +31,19 @@ export async function ensureJrCenterTransferTable() {
 export async function transferJrToCenter(input: {
   jrId: string;
   toUnit: CenterTransferUnit;
+  toPlantCode: string;
   remark: string;
   user: SessionUser;
 }) {
   const { isAdmin, roleCodes } = await getUserRoleAccess(input.user);
   const plantCode = getCenterPlantCodeFromRoles(roleCodes, input.user.plantCode);
   const unit = getCenterUnitCodeFromRoles(roleCodes);
+  const targetPlantCode = normalizePlantCode(input.toPlantCode);
 
   if (!isAdmin && (!plantCode || unit !== "M")) {
     throw new Error("เฉพาะ Center Maintenance ของ Plant นี้เท่านั้นที่ส่งต่องานได้");
   }
+  if (!targetPlantCode) throw new Error("กรุณาเลือก Plant ปลายทาง");
 
   await ensureJrCenterTransferTable();
   const prefix = plantCode ? `${plantCode}-%` : "__NO_CENTER_QUEUE__";
@@ -64,9 +68,37 @@ export async function transferJrToCenter(input: {
         jr_ctr_req_id, jr_ctr_req_no, jr_ctr_to_unit, jr_ctr_team_code, jr_ctr_status,
         jr_ctr_remark, jr_ctr_cr_by, jr_ctr_cr_dt, jr_ctr_upd_by, jr_ctr_upd_dt
       ) VALUES (
-        ${input.jrId}, ${jr.jr_req_no}, ${input.toUnit}, ${plantCode || jr.jr_req_no.split("-")[0]}, ${"PENDING"},
+        ${input.jrId}, ${jr.jr_req_no}, ${input.toUnit}, ${mapPlantCodeToConfiguredTeamCode(targetPlantCode)}, ${"PENDING"},
         ${input.remark || null}, ${input.user.id}, SYSDATETIME(), ${input.user.id}, SYSDATETIME()
       )
     `;
   });
+}
+
+export async function returnJrToOriginCenter(input: {
+  jrId: string;
+  remark: string;
+  user: SessionUser;
+}) {
+  const { isAdmin, roleCodes } = await getUserRoleAccess(input.user);
+  const unit = getCenterUnitCodeFromRoles(roleCodes);
+  const plantCode = getCenterPlantCodeFromRoles(roleCodes, input.user.plantCode);
+
+  if (!isAdmin && (unit !== "UT" && unit !== "ENG")) {
+    throw new Error("เฉพาะ Center Utility หรือ Engineering เท่านั้นที่ส่งงานกลับได้");
+  }
+
+  await ensureJrCenterTransferTable();
+  const result = await prisma.$executeRaw`
+    UPDATE dbo.jr_center_transfer
+    SET jr_ctr_status = ${"RETURNED"},
+        jr_ctr_remark = ${input.remark || "ส่งกลับ Center ต้นทาง"},
+        jr_ctr_upd_by = ${input.user.id},
+        jr_ctr_upd_dt = SYSDATETIME()
+    WHERE jr_ctr_req_id = ${input.jrId}
+      AND jr_ctr_status = ${"PENDING"}
+      AND (${isAdmin ? 1 : 0} = 1 OR (jr_ctr_to_unit = ${unit || ""} AND jr_ctr_team_code = ${plantCode || ""}))
+  `;
+
+  if (result === 0) throw new Error("ไม่พบงานที่ส่งมอบให้ Center ของคุณ");
 }

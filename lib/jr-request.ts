@@ -21,6 +21,11 @@ import {
   syncJrWhoCanReadUsers,
 } from "@/lib/jr-who-can-read";
 import { ensureJrVisibilityColumn } from "@/lib/jr-visibility";
+import {
+  ensureJrRoutingColumns,
+  getJrNumberPlantCode,
+  getTargetPlantValidationError,
+} from "@/lib/jr-routing";
 
 export type JrRequestInput = {
   requesterId: string;
@@ -38,6 +43,8 @@ export type JrRequestInput = {
   costElement: string;
   costElementName: string;
   workType: string;
+  targetUnit: string;
+  targetPlant: string;
   approvers: string;
   ranking: string;
   workDetail: string;
@@ -82,6 +89,8 @@ type RevisableJrRow = {
   jr_req_people_cc: string | null;
   jr_req_cost_type: string | null;
   jr_req_work_type: string | null;
+  jr_req_target_unit: string | null;
+  jr_req_target_plant: string | null;
   jr_req_rank: string | null;
   jr_req_budget_no: string | null;
   jr_req_ac_code: string | null;
@@ -148,6 +157,7 @@ export async function ensureJrRequestColumns() {
       ADD jr_req_people_cc nvarchar(max) NULL;
     END
   `;
+  await ensureJrRoutingColumns();
 }
 
 export async function createJrRequest(input: JrRequestInput, user: SessionUser) {
@@ -161,7 +171,8 @@ export async function createJrRequest(input: JrRequestInput, user: SessionUser) 
   await validateRequestAttachments(tempAttachmentIds, user.id);
 
   const dateKey = getBangkokDateKey();
-  const jrNoPrefix = user.plantCode ? `${user.plantCode.trim().toUpperCase()}-` : "";
+  const jrNumberPlantCode = getJrNumberPlantCode(input, user);
+  const jrNoPrefix = jrNumberPlantCode ? `${jrNumberPlantCode.trim().toUpperCase()}-` : "";
   const waitApproveSeq = getDefaultStatusSeq(JR_STATUS.WAIT_APPROVE);
   const waitApproveSeqSup = getDefaultStatusSeqSup(JR_STATUS.WAIT_APPROVE);
   const auditUserId = await getAuditUserId(user);
@@ -176,7 +187,7 @@ export async function createJrRequest(input: JrRequestInput, user: SessionUser) 
       WHERE jr_req_no LIKE ${`${jrNoPrefix}${dateKey}-%`}
     `;
     const nextNo = nextRows[0]?.next_no ?? 1;
-    const jrNo = formatJrNo(dateKey, nextNo, user.plantCode);
+    const jrNo = formatJrNo(dateKey, nextNo, jrNumberPlantCode);
 
     const insertedRows = await tx.$queryRaw<InsertedJrRow[]>`
       DECLARE @inserted TABLE (
@@ -200,6 +211,8 @@ export async function createJrRequest(input: JrRequestInput, user: SessionUser) 
         jr_req_people_cc,
         jr_req_cost_type,
         jr_req_work_type,
+        jr_req_target_unit,
+        jr_req_target_plant,
         jr_req_rank,
         jr_req_budget_no,
         jr_req_ac_code,
@@ -232,6 +245,8 @@ export async function createJrRequest(input: JrRequestInput, user: SessionUser) 
         ${input.ccRecipients || null},
         ${input.accountingCostType || null},
         ${input.workType || null},
+        ${input.targetUnit || null},
+        ${input.targetPlant || null},
         ${input.ranking || null},
         ${input.budgetNo || null},
         ${input.costElement || null},
@@ -372,7 +387,8 @@ export async function submitDraftJrRequest(
   }
 
   const dateKey = getBangkokDateKey();
-  const jrNoPrefix = user.plantCode ? `${user.plantCode.trim().toUpperCase()}-` : "";
+  const jrNumberPlantCode = getJrNumberPlantCode(input, user);
+  const jrNoPrefix = jrNumberPlantCode ? `${jrNumberPlantCode.trim().toUpperCase()}-` : "";
   const waitApproveSeq = getDefaultStatusSeq(JR_STATUS.WAIT_APPROVE);
   const waitApproveSeqSup = getDefaultStatusSeqSup(JR_STATUS.WAIT_APPROVE);
   const auditUserId = await getAuditUserId(user);
@@ -420,7 +436,7 @@ export async function submitDraftJrRequest(
       WHERE jr_req_no LIKE ${`${jrNoPrefix}${dateKey}-%`}
     `;
     const nextNo = nextRows[0]?.next_no ?? 1;
-    const jrNo = formatJrNo(dateKey, nextNo, user.plantCode);
+    const jrNo = formatJrNo(dateKey, nextNo, jrNumberPlantCode);
 
     await tx.$executeRaw`
       UPDATE dbo.jr_req
@@ -437,6 +453,8 @@ export async function submitDraftJrRequest(
           jr_req_people_cc = ${input.ccRecipients || null},
           jr_req_cost_type = ${input.accountingCostType || null},
           jr_req_work_type = ${input.workType || null},
+          jr_req_target_unit = ${input.targetUnit || null},
+          jr_req_target_plant = ${input.targetPlant || null},
           jr_req_rank = ${input.ranking || null},
           jr_req_budget_no = ${input.budgetNo || null},
           jr_req_ac_code = ${input.costElement || null},
@@ -578,6 +596,8 @@ export async function getRevisableJrRequest(jrId: string, user: SessionUser) {
       jr_req_people_cc,
       jr_req_cost_type,
       jr_req_work_type,
+      jr_req_target_unit,
+      jr_req_target_plant,
       jr_req_rank,
       jr_req_budget_no,
       jr_req_ac_code,
@@ -641,6 +661,8 @@ export async function getRevisableJrRequest(jrId: string, user: SessionUser) {
       costElement: jr.jr_req_ac_code || "",
       costElementName: jr.jr_req_ac_name || "",
       workType: jr.jr_req_work_type || "",
+      targetUnit: jr.jr_req_target_unit || "",
+      targetPlant: jr.jr_req_target_plant || "",
       approvers: approvers
         .map((approver) =>
           `${approver.jr_appr_emp_no || ""} ${approver.jr_appr_name || ""}`.trim(),
@@ -731,6 +753,8 @@ export async function resubmitRevisedJrRequest(
           jr_req_people_cc = ${input.ccRecipients || null},
           jr_req_cost_type = ${input.accountingCostType || null},
           jr_req_work_type = ${input.workType || null},
+          jr_req_target_unit = ${input.targetUnit || null},
+          jr_req_target_plant = ${input.targetPlant || null},
           jr_req_rank = ${input.ranking || null},
           jr_req_budget_no = ${input.budgetNo || null},
           jr_req_ac_code = ${input.costElement || null},
@@ -893,6 +917,8 @@ export async function saveRevisedJrRequest(
         jr_req_people_cc = ${input.ccRecipients || null},
         jr_req_cost_type = ${input.accountingCostType || null},
         jr_req_work_type = ${input.workType || null},
+        jr_req_target_unit = ${input.targetUnit || null},
+        jr_req_target_plant = ${input.targetPlant || null},
         jr_req_rank = ${input.ranking || null},
         jr_req_budget_no = ${input.budgetNo || null},
         jr_req_ac_code = ${input.costElement || null},
@@ -1172,6 +1198,7 @@ export class JrRequestValidationError extends Error {
 
 export function validateJrRequestInput(input: JrRequestInput) {
   const isBreakdown = input.workType.includes("Breakdown");
+  const targetPlantError = getTargetPlantValidationError(input);
   const requiresCapexAttachment =
     input.accountingCostType.trim().toUpperCase() === "CAPEX" &&
     !hasAttachmentInput(input);
@@ -1186,6 +1213,9 @@ export function validateJrRequestInput(input: JrRequestInput) {
     ["requestDate", "วันที่ผู้ขอต้องการ"],
     ["accountingCostType", "ประเภทค่าใช้จ่ายทางบัญชี"],
     ["workType", "ประเภทงาน"],
+    ...(targetPlantError
+      ? ([["targetPlant", targetPlantError]] as Array<[keyof JrRequestInput, string]>)
+      : []),
     ["approvers", "ผู้อนุมัติ"],
     ...(isBreakdown ? [] : ([["ranking", "Ranking"]] as Array<[keyof JrRequestInput, string]>)),
     ["workDetail", "รายละเอียดงาน"],
@@ -1235,6 +1265,8 @@ export function getJrRequestInput(formData: FormData): JrRequestInput {
     costElement: getString(formData, "costElement"),
     costElementName: getString(formData, "costElementName"),
     workType: getString(formData, "workType"),
+    targetUnit: getString(formData, "targetUnit"),
+    targetPlant: getString(formData, "targetPlant"),
     approvers: getString(formData, "approvers"),
     ranking: getString(formData, "ranking"),
     workDetail: getString(formData, "workDetail"),

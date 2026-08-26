@@ -8,6 +8,7 @@ import {
   getRoleAliasValues,
   getUserRoleAccess,
   hasDispatcherRoleCode,
+  hasGlobalCenterUnitRole,
   isKnownTeamCode,
   isAdminUser,
   normalizeRole,
@@ -272,6 +273,9 @@ export async function assignJrToTechnicians(
   const allowedTeamCode = getCenterTeamCodeFromRoles(roleCodes, user.plantCode);
   const centerPlantCode = getCenterPlantCodeFromRoles(roleCodes, user.plantCode);
   const centerUnitCode = getCenterUnitCodeFromRoles(roleCodes);
+  const hasGlobalCenterUnit = centerUnitCode
+    ? hasGlobalCenterUnitRole(roleCodes, centerUnitCode)
+    : false;
 
   if (
     !isAdmin &&
@@ -279,7 +283,7 @@ export async function assignJrToTechnicians(
       !centerPlantCode ||
       !centerUnitCode ||
       assignments.some((assignment) => assignment.unit !== centerUnitCode) ||
-      assignments.some((assignment) => assignment.teamCode !== allowedTeamCode))
+      (!hasGlobalCenterUnit && assignments.some((assignment) => assignment.teamCode !== allowedTeamCode)))
   ) {
     throw new Error("คุณไม่มีสิทธิ์มอบหมายงานข้าม Team");
   }
@@ -338,16 +342,17 @@ export async function assignJrToTechnicians(
             ${JR_STATUS.APPROVED},
             ${JR_STATUS.TEC_REJECT}
           )
-          AND jr_req_no LIKE ${centerJrPrefix}
+          AND (${hasGlobalCenterUnit ? 1 : 0} = 1 OR jr_req_no LIKE ${centerJrPrefix})
           AND (
-            ${centerUnitCode === "M" ? 1 : 0} = 1
+            (${centerUnitCode === "M" ? 1 : 0} = 1 AND ISNULL(jr_req_work_type, '') NOT IN (${"UT"}, ${"ENG"}))
             OR EXISTS (
               SELECT 1 FROM dbo.jr_center_transfer transfer
               WHERE transfer.jr_ctr_req_id = jr_req_id
                 AND transfer.jr_ctr_status = ${"PENDING"}
-                AND transfer.jr_ctr_team_code = ${centerPlantCode}
+                AND (${hasGlobalCenterUnit ? 1 : 0} = 1 OR transfer.jr_ctr_team_code = ${centerPlantCode})
                 AND transfer.jr_ctr_to_unit = ${centerUnitCode}
             )
+            OR jr_req_work_type = ${centerUnitCode}
           )
       `;
     }

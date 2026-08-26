@@ -185,7 +185,7 @@ export default async function AdminUsersPage({ searchParams }: AdminUsersPagePro
                     {log.jr_role_log_to_role || "-"}
                   </div>
                   <div className="truncate text-xs font-bold text-slate-600">
-                    {log.jr_role_log_by || "-"}
+                    {log.jr_role_log_by_username || log.jr_role_log_by || "-"}
                   </div>
                 </article>
               ))

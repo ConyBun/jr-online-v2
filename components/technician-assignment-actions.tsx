@@ -3,6 +3,7 @@
 import { CheckCircle2, XCircle } from "lucide-react";
 import { useState } from "react";
 import SubmitConfirmButton from "@/components/submit-confirm-button";
+import FormSpeechTextarea from "@/components/form-speech-textarea";
 
 type TechnicianAssignmentActionsProps = {
   assignmentId: string;
@@ -71,12 +72,12 @@ export default function TechnicianAssignmentActions({
               <span className="mb-1 block text-sm font-semibold text-slate-700">
                 เหตุผล<span className="text-red-600">*</span>
               </span>
-              <textarea
+              <FormSpeechTextarea
                 name="remark"
                 required
                 maxLength={1000}
                 value={remark}
-                onChange={(event) => setRemark(event.target.value)}
+                onValueChange={setRemark}
                 className="h-32 w-full resize-none rounded-md border border-slate-300 p-3 text-sm text-slate-700 outline-none focus:border-[#7f1d1d]"
                 placeholder="ระบุเหตุผลที่ไม่รับงาน"
               />

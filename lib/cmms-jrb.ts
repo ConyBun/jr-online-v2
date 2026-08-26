@@ -2,6 +2,10 @@ import { prisma } from "@/lib/db";
 import { Prisma } from "@/generated/prisma/client";
 import { mapPlantCodeToCmmsPlantCode } from "@/lib/plant-codes";
 import type { SessionUser } from "@/lib/session";
+import {
+  ensureJrRoutingColumns,
+  shouldRouteJrToBreakdown,
+} from "@/lib/jr-routing";
 
 type CmmsJrbSourceRow = {
   jr_req_id: string;
@@ -15,6 +19,8 @@ type CmmsJrbSourceRow = {
   jr_req_mc_code: string | null;
   jr_req_com_code: string | null;
   jr_req_work_type: string | null;
+  jr_req_target_unit: string | null;
+  jr_req_target_plant: string | null;
   jr_req_pbm_code: string | null;
   jr_req_detail: string | null;
   jr_req_op_status: string | null;
@@ -31,7 +37,7 @@ type NextIdRow = {
   nbr: number | null;
 };
 
-const DEFAULT_CMMS_DATABASE_NAME = "CMMS_2025";
+const DEFAULT_CMMS_DATABASE_NAME = "Dev_CMMS2025";
 type CmmsTableName =
   "jrb_hist" |
   "jrp_hist" |
@@ -52,6 +58,8 @@ export async function syncAcceptedJrToCmmsHist({
   assignmentId: string;
   user: SessionUser;
 }) {
+  await ensureJrRoutingColumns();
+
   const sourceRows = await prisma.$queryRaw<CmmsJrbSourceRow[]>`
     SELECT TOP (1)
       CONVERT(varchar(30), r.jr_req_id) AS jr_req_id,
@@ -65,6 +73,8 @@ export async function syncAcceptedJrToCmmsHist({
       r.jr_req_mc_code,
       r.jr_req_com_code,
       r.jr_req_work_type,
+      r.jr_req_target_unit,
+      r.jr_req_target_plant,
       r.jr_req_pbm_code,
       r.jr_req_detail,
       r.jr_req_op_status,
@@ -112,6 +122,7 @@ export async function syncAcceptedJrToCmmsHist({
   }
 
   const rawPlant =
+    source.jr_req_target_plant ||
     getPlantFromJrNo(source.jr_req_no) ||
     source.jr_req_com_code ||
     user.plantCode ||
@@ -127,6 +138,15 @@ export async function syncAcceptedJrToCmmsHist({
     plant,
     breakdownPlant,
     workType: source.jr_req_work_type,
+    targetUnit: source.jr_req_target_unit,
+    targetPlant: source.jr_req_target_plant,
+    cmmsRoute: shouldRouteJrToBreakdown({
+      targetUnit: source.jr_req_target_unit,
+      ranking: source.jr_req_rank,
+      workType: source.jr_req_work_type,
+    })
+      ? "jrb_hist"
+      : "jrp_hist",
   });
 
   const memberRows = await prisma.$queryRaw<CmmsJrbMemberRow[]>`
@@ -187,7 +207,11 @@ export async function syncAcceptedJrToCmmsHist({
   const technicianResponseBy = source.jr_asg_emp_no || source.jr_asg_cmms_user_id;
   const actor = truncate((await resolveCmmsUserId(user.username || user.id))?.toUpperCase(), 30);
 
-  if (!isBreakdownWorkType(source.jr_req_work_type)) {
+  if (!shouldRouteJrToBreakdown({
+    targetUnit: source.jr_req_target_unit,
+    ranking: source.jr_req_rank,
+    workType: source.jr_req_work_type,
+  })) {
     const jrpId = await getNextJrpId(plant);
 
     await prisma.$executeRaw`
@@ -666,10 +690,6 @@ function getProblemCodeFromDetail(detail: string) {
   );
 
   return match?.[1] || "";
-}
-
-function isBreakdownWorkType(value: string | null) {
-  return value?.toLowerCase().includes("breakdown") ?? false;
 }
 
 function mapProjectJobType(value: string | null) {

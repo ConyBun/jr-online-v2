@@ -13,7 +13,17 @@ export const JR_REQUIRED_FIELDS: readonly JrRequiredField[] = [
   { name: "requesterCostCenter", label: "Cost Center" },
   { name: "requestDate", label: "วันที่ผู้ขอต้องการ" },
   { name: "accountingCostType", label: "ประเภทค่าใช้จ่ายทางบัญชี" },
-  { name: "workType", label: "ประเภทงาน" },
+  { name: "workType", label: "หน่วยงานผู้รับผิดชอบ" },
+  {
+    name: "targetPlant",
+    label: "Plant ปลายทางสำหรับ UT/ENG",
+    when: (formData) => {
+      const targetUnit = getJrFormValue(formData, "targetUnit").toUpperCase();
+      const workType = getJrFormValue(formData, "workType").toUpperCase();
+
+      return targetUnit === "UT" || targetUnit === "ENG" || workType === "UT" || workType === "ENG";
+    },
+  },
   { name: "approvers", label: "ผู้อนุมัติ" },
   {
     name: "ranking",

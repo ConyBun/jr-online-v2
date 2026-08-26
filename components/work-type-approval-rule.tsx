@@ -56,14 +56,28 @@ type WorkTypeApprovalRuleProps = {
   workTypes: string[];
   initialApprover?: Employee | null;
   initialWorkType?: string;
+  initialTargetUnit?: string;
+  initialTargetPlant?: string;
   initialApprovers?: string[];
   rankingSlot?: ReactNode;
 };
+
+type ResponsibleUnit = "M" | "UT" | "ENG";
+
+const RESPONSIBLE_UNITS: ReadonlyArray<{ value: ResponsibleUnit; label: string }> = [
+  { value: "M", label: "Maintenance" },
+  { value: "UT", label: "Utility" },
+  { value: "ENG", label: "Engineering" },
+];
+
+const TARGET_PLANTS = ["NK1", "NK2", "NKIE", "HK"] as const;
 
 export default function WorkTypeApprovalRule({
   workTypes,
   initialApprover,
   initialWorkType,
+  initialTargetUnit,
+  initialTargetPlant = "",
   initialApprovers = [],
   rankingSlot,
 }: WorkTypeApprovalRuleProps) {
@@ -83,7 +97,19 @@ export default function WorkTypeApprovalRule({
       },
     [initialApprover, initialRows],
   );
-  const [selectedWorkType, setSelectedWorkType] = useState(initialWorkType || workTypes[0] || "");
+  const initialResponsibleUnit: ResponsibleUnit = initialTargetUnit === "UT" || initialWorkType === "UT"
+    ? "UT"
+    : initialTargetUnit === "ENG" || initialWorkType === "ENG"
+      ? "ENG"
+      : "M";
+  const [responsibleUnit, setResponsibleUnit] = useState<ResponsibleUnit>(initialResponsibleUnit);
+  const [targetPlant, setTargetPlant] = useState(initialTargetPlant);
+  const [selectedWorkType, setSelectedWorkType] = useState(
+    initialResponsibleUnit === "M" ? initialWorkType || workTypes[0] || "" : initialResponsibleUnit,
+  );
+  const [lastMaintenanceWorkType, setLastMaintenanceWorkType] = useState(
+    initialResponsibleUnit === "M" ? initialWorkType || workTypes[0] || "" : workTypes[0] || "",
+  );
   const [approvers, setApprovers] = useState<ApproverRow[]>(initialRows);
   const [activeRowId, setActiveRowId] = useState<number | null>(null);
   const [query, setQuery] = useState("");
@@ -111,17 +137,34 @@ export default function WorkTypeApprovalRule({
   const managerResolveRequestId = useRef(0);
   const isBreakdown = selectedWorkType.includes("Breakdown");
   const isUrgent = selectedWorkType.includes("เร่งด่วน");
+  const showTargetPlant = responsibleUnit !== "M";
 
   const approverText = useMemo(
     () => approvers.map((approver) => approver.value.trim()).filter(Boolean).join(", "),
     [approvers]
   );
 
-  const selectWorkType = (workType: string) => {
-    setSelectedWorkType(workType);
+  const notifyWorkTypeChange = (workType: string) => {
     window.dispatchEvent(
       new CustomEvent(WORK_TYPE_CHANGED_EVENT, { detail: { workType } }),
     );
+  };
+
+  const selectResponsibleUnit = (unit: ResponsibleUnit) => {
+    setResponsibleUnit(unit);
+    const nextWorkType = unit === "M" ? lastMaintenanceWorkType : unit;
+    setSelectedWorkType(nextWorkType);
+    notifyWorkTypeChange(nextWorkType);
+
+    if (unit !== "M") {
+      setApprovers((current) => [current[0] ?? initialRow]);
+    }
+  };
+
+  const selectWorkType = (workType: string) => {
+    setSelectedWorkType(workType);
+    setLastMaintenanceWorkType(workType);
+    notifyWorkTypeChange(workType);
 
     if (workType.includes("Breakdown")) {
       setApprovers((current) => [current[0] ?? initialRow]);
@@ -328,35 +371,87 @@ export default function WorkTypeApprovalRule({
     <div className="space-y-4">
       <fieldset className="rounded-md" data-jr-field="workType">
         <legend className="text-[13px] font-medium leading-5 text-[#374151]">
-          ประเภทงาน<span className="text-red-600">*</span>
+          หน่วยงานผู้รับผิดชอบ<span className="text-red-600">*</span>
         </legend>
         <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
-          {workTypes.map((type, index) => (
+          {RESPONSIBLE_UNITS.map((unit, index) => (
             <WorkTypeOption
-              key={type}
+              key={unit.value}
               index={index}
-              label={type}
-              checked={selectedWorkType === type}
-              onChange={() => selectWorkType(type)}
-              featured={index === 0}
+              label={unit.label}
+              checked={responsibleUnit === unit.value}
+              onChange={() => selectResponsibleUnit(unit.value)}
+              featured={unit.value === "M"}
             />
           ))}
         </div>
+      </fieldset>
 
-        {isBreakdown ? (
+      {responsibleUnit === "M" ? (
+        <fieldset className="rounded-md">
+          <legend className="text-[13px] font-medium leading-5 text-[#374151]">
+            ประเภทงาน Maintenance<span className="text-red-600">*</span>
+          </legend>
+          <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+            {workTypes.map((type, index) => (
+              <WorkTypeOption
+                key={type}
+                index={index}
+                label={type}
+                checked={selectedWorkType === type}
+                onChange={() => selectWorkType(type)}
+                featured={index === 0}
+              />
+            ))}
+          </div>
+
+          {isBreakdown ? (
           <div className="mt-2 flex items-center gap-2 rounded-md bg-slate-100 px-3 py-2 text-xs font-medium text-slate-700">
             <CircleCheck size={15} className="shrink-0 text-[#7f1d1d]" />
             งาน Breakdown กำหนด Ranking เป็น ภายในวันที่รับ
           </div>
         ) : null}
 
-        {isUrgent ? (
+          {isUrgent ? (
           <div className="mt-2 flex items-center gap-2 rounded-md bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900">
             <TriangleAlert size={15} className="shrink-0" />
             กรุณาแนบไฟล์ใบแจ้งงานเร่งด่วน
           </div>
-        ) : null}
-      </fieldset>
+          ) : null}
+        </fieldset>
+      ) : (
+        <fieldset className="rounded-md" data-jr-field="targetPlant">
+          <legend className="text-[13px] font-medium leading-5 text-[#374151]">
+            Plant ปลายทาง<span className="text-red-600">*</span>
+          </legend>
+          <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {TARGET_PLANTS.map((plant) => (
+              <label
+                key={plant}
+                className={`flex min-h-10 cursor-pointer items-center justify-center rounded-md border px-3 py-2 text-[13px] font-bold transition-colors duration-150 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-[#7f1d1d] has-[:focus-visible]:ring-offset-2 motion-reduce:transition-none ${
+                  targetPlant === plant
+                    ? "border-[#7f1d1d] bg-red-50 text-[#7f1d1d]"
+                    : "border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50"
+                }`}
+              >
+                <input
+                  type="radio"
+                  name="targetPlantChoice"
+                  value={plant}
+                  checked={targetPlant === plant}
+                  onChange={() => setTargetPlant(plant)}
+                  className="sr-only"
+                  required={showTargetPlant}
+                />
+                {plant}
+              </label>
+            ))}
+          </div>
+          <div className="mt-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900">
+            ถ้าเลือก Ranking B1 ระบบจะส่งเข้า CMMS เป็น JR BD, Ranking อื่นจะส่งเป็น JR Plan
+          </div>
+        </fieldset>
+      )}
 
       <div className="rounded-md" data-jr-field="ranking">
         {rankingSlot}
@@ -425,6 +520,8 @@ export default function WorkTypeApprovalRule({
       </section>
 
       <input type="hidden" name="workType" value={selectedWorkType} />
+      <input type="hidden" name="targetUnit" value={responsibleUnit} />
+      <input type="hidden" name="targetPlant" value={showTargetPlant ? targetPlant : ""} />
       <input type="hidden" name="approvers" value={approverText} />
       <input type="hidden" name="approverCount" value={approvers.length} />
 

@@ -20,6 +20,7 @@ import {
 import { canAlwaysViewApprovalQueue, hasPendingApprovalForViewer } from "@/lib/jr-approval";
 import {
   getUserRoleAccess,
+  hasCenterDashboardRoleCode,
   hasDispatcherRoleCode,
   hasTechnicianRoleCode,
   type JrRoleAccess,
@@ -87,8 +88,9 @@ export default async function AppSidebar({ active }: AppSidebarProps) {
   );
   const canViewAssigned = isAdmin || hasDispatcherRoleCode(roleCodes);
   const canViewTechnician = isAdmin || hasTechnicianRoleCode(roleCodes);
+  const canViewDashboard = isAdmin || hasCenterDashboardRoleCode(roleCodes);
   const visibleMenuItems = menuItems.filter((item) => {
-    if (item.key === "dashboard") return isAdmin;
+    if (item.key === "dashboard") return canViewDashboard;
     if (item.key === "admin") return isAdmin;
     if (item.key === "approval") return canViewApproval;
     if (item.key === "assigned") return canViewAssigned;

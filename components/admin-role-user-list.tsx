@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { Pencil, Search, UserCheck, UserX } from "lucide-react";
+import { ArrowDown, ArrowUp, Pencil, Search, UserCheck, UserX } from "lucide-react";
 import LookupPagination from "@/components/lookup-pagination";
 import SpeechSearchButton from "@/components/speech-search-button";
 import SubmitConfirmButton from "@/components/submit-confirm-button";
@@ -10,6 +10,8 @@ import type { JrRoleUserRow } from "@/lib/roles";
 import { withAppBasePath } from "@/lib/app-paths";
 
 type RoleGroupKey = "ALL" | "CENTER" | "MTN" | "UT" | "ENG" | "LEGACY";
+type SortKey = "empNo" | "user" | "role" | "status";
+type SortDirection = "asc" | "desc";
 
 type RoleGroup = {
   key: RoleGroupKey;
@@ -58,11 +60,14 @@ const roleGroups: RoleGroup[] = [
 ];
 
 const PAGE_SIZE = 10;
+const textCollator = new Intl.Collator("th", { numeric: true, sensitivity: "base" });
 
 export default function AdminRoleUserList({ roleUsers }: { roleUsers: JrRoleUserRow[] }) {
   const [activeGroup, setActiveGroup] = useState<RoleGroupKey>("ALL");
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(1);
+  const [sortKey, setSortKey] = useState<SortKey>("empNo");
+  const [sortDirection, setSortDirection] = useState<SortDirection>("asc");
 
   const groupCounts = useMemo(() => {
     return roleGroups.reduce<Record<RoleGroupKey, number>>(
@@ -103,18 +108,36 @@ export default function AdminRoleUserList({ roleUsers }: { roleUsers: JrRoleUser
       return searchable.includes(normalizedQuery);
     });
   }, [currentGroup, normalizedQuery, roleUsers]);
+  const sortedRoleUsers = useMemo(() => {
+    return [...filteredRoleUsers].sort((left, right) => {
+      const comparison = textCollator.compare(
+        getRoleUserSortValue(left, sortKey),
+        getRoleUserSortValue(right, sortKey),
+      );
+
+      return sortDirection === "asc" ? comparison : -comparison;
+    });
+  }, [filteredRoleUsers, sortDirection, sortKey]);
   const pageInfo = useMemo(() => {
-    const totalPages = Math.max(1, Math.ceil(filteredRoleUsers.length / PAGE_SIZE));
+    const totalPages = Math.max(1, Math.ceil(sortedRoleUsers.length / PAGE_SIZE));
     const safePage = Math.min(Math.max(page, 1), totalPages);
     const start = (safePage - 1) * PAGE_SIZE;
 
     return {
       page: safePage,
       totalPages,
-      total: filteredRoleUsers.length,
-      items: filteredRoleUsers.slice(start, start + PAGE_SIZE),
+      total: sortedRoleUsers.length,
+      items: sortedRoleUsers.slice(start, start + PAGE_SIZE),
     };
-  }, [filteredRoleUsers, page]);
+  }, [page, sortedRoleUsers]);
+
+  function changeSort(nextSortKey: SortKey) {
+    setSortDirection((currentDirection) =>
+      sortKey === nextSortKey && currentDirection === "asc" ? "desc" : "asc",
+    );
+    setSortKey(nextSortKey);
+    setPage(1);
+  }
 
   return (
     <div className="space-y-4">
@@ -199,10 +222,10 @@ export default function AdminRoleUserList({ roleUsers }: { roleUsers: JrRoleUser
 
       <div className="overflow-x-auto rounded-xl border border-slate-200">
         <div className="grid min-w-[850px] grid-cols-[130px_1fr_150px_100px_220px] bg-[#181b22] px-4 py-3 text-xs font-bold text-white">
-          <div>Emp No.</div>
-          <div>User</div>
-          <div>Role</div>
-          <div>Status</div>
+          <SortHeader label="Emp No." sortKey="empNo" activeSortKey={sortKey} direction={sortDirection} onSort={changeSort} />
+          <SortHeader label="User" sortKey="user" activeSortKey={sortKey} direction={sortDirection} onSort={changeSort} />
+          <SortHeader label="Role" sortKey="role" activeSortKey={sortKey} direction={sortDirection} onSort={changeSort} />
+          <SortHeader label="Status" sortKey="status" activeSortKey={sortKey} direction={sortDirection} onSort={changeSort} />
           <div className="text-center">Action</div>
         </div>
         {pageInfo.items.length > 0 ? (
@@ -289,5 +312,47 @@ export default function AdminRoleUserList({ roleUsers }: { roleUsers: JrRoleUser
         onGoPage={setPage}
       />
     </div>
+  );
+}
+
+function getRoleUserSortValue(roleUser: JrRoleUserRow, sortKey: SortKey) {
+  switch (sortKey) {
+    case "empNo":
+      return roleUser.jr_role_emp_no || "";
+    case "user":
+      return roleUser.jr_role_name || roleUser.jr_role_username || "";
+    case "role":
+      return roleUser.jr_role_role || "";
+    case "status":
+      return roleUser.jr_role_status || "";
+  }
+}
+
+function SortHeader({
+  label,
+  sortKey,
+  activeSortKey,
+  direction,
+  onSort,
+}: {
+  label: string;
+  sortKey: SortKey;
+  activeSortKey: SortKey;
+  direction: SortDirection;
+  onSort: (sortKey: SortKey) => void;
+}) {
+  const isActive = activeSortKey === sortKey;
+  const Icon = direction === "asc" ? ArrowUp : ArrowDown;
+
+  return (
+    <button
+      type="button"
+      onClick={() => onSort(sortKey)}
+      className="flex items-center gap-1 text-left text-white transition hover:text-red-200 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-red-300"
+      aria-label={`เรียง ${label} ${isActive && direction === "asc" ? "จากมากไปน้อย" : "จากน้อยไปมาก"}`}
+    >
+      <span>{label}</span>
+      {isActive ? <Icon size={14} aria-hidden="true" /> : null}
+    </button>
   );
 }

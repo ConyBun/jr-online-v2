@@ -48,6 +48,9 @@ const roleOptionGroups: readonly RoleOptionGroup[] = [
     description: "ทีมรับเรื่องและมอบหมายงาน แยกตามโรงงาน",
     options: [
       { value: "C_ADMIN", label: "C_ADMIN · Center Admin (ทุกทีม)" },
+      { value: "C_MTN_ADMIN", label: "C_MTN_ADMIN · Center Maintenance (ทุกโรงงาน)" },
+      { value: "C_UT_ADMIN", label: "C_UT_ADMIN · Center Utility (ทุกโรงงาน)" },
+      { value: "C_ENG_ADMIN", label: "C_ENG_ADMIN · Center Engineering (ทุกโรงงาน)" },
       ...PLANT_OPTIONS.map((plant) => ({
         value: `C_${plant.teamCode}`,
         label: `C_${plant.teamCode} · Center Maintenance ${plant.label}`,
@@ -70,6 +73,13 @@ const roleOptionGroups: readonly RoleOptionGroup[] = [
           label: `${rolePrefix}_${plant.teamCode} · ${formatRolePrefixLabel(rolePrefix)} · ${plant.label}`,
         })),
       ),
+    ],
+  },
+  {
+    label: "DASHBOARD · ดูรายงาน",
+    description: "ดู Dashboard ได้เท่านั้น ไม่สามารถจัดการงานหรือผู้ใช้งาน",
+    options: [
+      { value: "DASHBOARD_VIEWER", label: "DASHBOARD_VIEWER · Dashboard view only" },
     ],
   },
   {

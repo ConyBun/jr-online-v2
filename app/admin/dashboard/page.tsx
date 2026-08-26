@@ -20,7 +20,7 @@ import DashboardStatusDrilldown, {
 import RouteMonthPicker from "@/components/route-month-picker";
 import UserIdentityBlock from "@/components/user-identity-block";
 import { prisma } from "@/lib/db";
-import { getUserRoleAccess } from "@/lib/roles";
+import { getUserRoleAccess, hasCenterDashboardRoleCode } from "@/lib/roles";
 import { verifySessionToken } from "@/lib/session";
 
 type AdminDashboardPageProps = {
@@ -117,7 +117,7 @@ export default async function AdminDashboardPage({
   const user = await verifySessionToken(token);
   const access = await getUserRoleAccess(user);
 
-  if (!access.isAdmin) redirect("/main");
+  if (!access.isAdmin && !hasCenterDashboardRoleCode(access.roleCodes)) redirect("/main");
 
   const params = (await searchParams) ?? {};
   const viewMode = getValue(params.view) === "year" ? "year" : "month";

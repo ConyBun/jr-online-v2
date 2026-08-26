@@ -4,6 +4,7 @@ import { getApprovalAction } from "@/lib/jr-approval";
 import { getApprovalToken, getApprovalTokenState } from "@/lib/jr-approval-token";
 import { withAppBasePath } from "@/lib/app-paths";
 import FormSubmitButton from "@/components/form-submit-button";
+import FormSpeechTextarea from "@/components/form-speech-textarea";
 
 type EmailApprovalPageProps = {
   searchParams?: Promise<Record<string, string | string[] | undefined>>;
@@ -89,11 +90,11 @@ export default async function EmailApprovalPage({
                 </span>
               ) : null}
             </label>
-            <textarea
+            <FormSpeechTextarea
               name="remark"
               required={remarkRequired}
               rows={5}
-              className="mt-2 w-full resize-none rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-sm outline-none focus:border-[#7f1d1d] focus:bg-white"
+              className="w-full resize-none rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-sm outline-none focus:border-[#7f1d1d] focus:bg-white"
               placeholder={
                 remarkRequired
                   ? "กรุณาระบุเหตุผล"

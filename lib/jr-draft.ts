@@ -38,6 +38,8 @@ type JrReqDraftRow = {
   jr_req_people_cc: string | null;
   jr_req_cost_type: string | null;
   jr_req_work_type: string | null;
+  jr_req_target_unit: string | null;
+  jr_req_target_plant: string | null;
   jr_req_rank: string | null;
   jr_req_budget_no: string | null;
   jr_req_ac_code: string | null;
@@ -66,6 +68,8 @@ const MAX_FIELD_LENGTHS: Partial<Record<keyof JrDraftData, number>> = {
   costElement: 50,
   costElementName: 255,
   workType: 120,
+  targetUnit: 20,
+  targetPlant: 20,
   approvers: 2_000,
   ranking: 20,
   workDetail: 4_000,
@@ -112,6 +116,8 @@ export async function saveJrDraft(formData: FormData, user: SessionUser) {
             jr_req_people_cc = ${data.ccRecipients || null},
             jr_req_cost_type = ${data.accountingCostType || null},
             jr_req_work_type = ${data.workType || null},
+            jr_req_target_unit = ${data.targetUnit || null},
+            jr_req_target_plant = ${data.targetPlant || null},
             jr_req_rank = ${data.ranking || null},
             jr_req_budget_no = ${data.budgetNo || null},
             jr_req_ac_code = ${data.costElement || null},
@@ -179,6 +185,8 @@ export async function saveJrDraft(formData: FormData, user: SessionUser) {
         jr_req_people_cc,
         jr_req_cost_type,
         jr_req_work_type,
+        jr_req_target_unit,
+        jr_req_target_plant,
         jr_req_rank,
         jr_req_budget_no,
         jr_req_ac_code,
@@ -211,6 +219,8 @@ export async function saveJrDraft(formData: FormData, user: SessionUser) {
         ${data.ccRecipients || null},
         ${data.accountingCostType || null},
         ${data.workType || null},
+        ${data.targetUnit || null},
+        ${data.targetPlant || null},
         ${data.ranking || null},
         ${data.budgetNo || null},
         ${data.costElement || null},
@@ -262,6 +272,8 @@ export async function getJrDraft(draftId: string, user: SessionUser) {
       jr_req_people_cc,
       jr_req_cost_type,
       jr_req_work_type,
+      jr_req_target_unit,
+      jr_req_target_plant,
       jr_req_rank,
       jr_req_budget_no,
       jr_req_ac_code,
@@ -501,6 +513,8 @@ export function emptyJrDraftData(): JrDraftData {
     costElement: "",
     costElementName: "",
     workType: "",
+    targetUnit: "",
+    targetPlant: "",
     approvers: "",
     ranking: "",
     workDetail: "",
@@ -571,6 +585,8 @@ function parseJrReqDraftData(row: JrReqDraftRow): JrDraftData {
     costElement: row.jr_req_ac_code || "",
     costElementName: row.jr_req_ac_name || "",
     workType: row.jr_req_work_type || "",
+    targetUnit: row.jr_req_target_unit || "",
+    targetPlant: row.jr_req_target_plant || "",
     ranking: row.jr_req_rank || "",
     problemCode: row.jr_req_pbm_code || parsedWorkDetail.problemCode,
     problemDetail: row.jr_req_pbm_detail || parsedWorkDetail.problemDetail,
@@ -587,6 +603,8 @@ function mergeDraftJsonWithJrReqData(jsonData: JrDraftData, dbData: JrDraftData)
     approvers: jsonData.approvers,
     machineName: jsonData.machineName,
     ccRecipients: dbData.ccRecipients || jsonData.ccRecipients,
+    targetUnit: dbData.targetUnit || jsonData.targetUnit,
+    targetPlant: dbData.targetPlant || jsonData.targetPlant,
     attachmentTempIds: jsonData.attachmentTempIds,
     attachmentNames: jsonData.attachmentNames,
     attachmentCount: jsonData.attachmentCount,

@@ -6,6 +6,7 @@ import {
   getCenterPlantCodeFromRoles,
   getCenterUnitCodeFromRoles,
   getUserRoleAccess,
+  hasGlobalCenterUnitRole,
 } from "@/lib/roles";
 import { verifySessionToken, type SessionUser } from "@/lib/session";
 import { resolveUploadPath } from "@/lib/upload-paths";
@@ -217,8 +218,11 @@ async function canAccessCenterAttachment(
   const centerPlantCode = getCenterPlantCodeFromRoles(roleCodes, user.plantCode);
   const centerUnitCode = getCenterUnitCodeFromRoles(roleCodes);
   const jrPlantCode = attachment.jr_req_no?.split("-", 1)[0] ?? "";
+  const hasGlobalCenterUnit = centerUnitCode
+    ? hasGlobalCenterUnitRole(roleCodes, centerUnitCode)
+    : false;
 
-  if (!centerPlantCode || centerPlantCode !== jrPlantCode || !centerUnitCode) {
+  if (!centerUnitCode || (!hasGlobalCenterUnit && (!centerPlantCode || centerPlantCode !== jrPlantCode))) {
     return false;
   }
 
@@ -231,7 +235,7 @@ async function canAccessCenterAttachment(
     FROM dbo.jr_center_transfer
     WHERE jr_ctr_req_id = ${attachment.jr_req_id}
       AND jr_ctr_status = ${"PENDING"}
-      AND jr_ctr_team_code = ${centerPlantCode}
+      AND (${hasGlobalCenterUnit ? 1 : 0} = 1 OR jr_ctr_team_code = ${centerPlantCode || "__NO_CENTER_QUEUE__"})
       AND jr_ctr_to_unit = ${centerUnitCode}
   `;
 
