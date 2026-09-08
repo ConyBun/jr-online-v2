@@ -1,7 +1,8 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { type FormEvent, useMemo, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { ArrowDown, ArrowUp, Pencil, Search, UserCheck, UserX } from "lucide-react";
 import LookupPagination from "@/components/lookup-pagination";
 import SpeechSearchButton from "@/components/speech-search-button";
@@ -63,11 +64,45 @@ const PAGE_SIZE = 10;
 const textCollator = new Intl.Collator("th", { numeric: true, sensitivity: "base" });
 
 export default function AdminRoleUserList({ roleUsers }: { roleUsers: JrRoleUserRow[] }) {
+  const router = useRouter();
   const [activeGroup, setActiveGroup] = useState<RoleGroupKey>("ALL");
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(1);
   const [sortKey, setSortKey] = useState<SortKey>("empNo");
   const [sortDirection, setSortDirection] = useState<SortDirection>("asc");
+  const [submitError, setSubmitError] = useState("");
+
+  async function submitRoleStatus(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setSubmitError("");
+    const form = event.currentTarget;
+    const formAction = form.getAttribute("action");
+
+    if (!formAction) {
+      setSubmitError("ไม่พบปลายทางสำหรับบันทึกสถานะสิทธิ์");
+      return;
+    }
+
+    try {
+      const response = await fetch(formAction, {
+        method: "POST",
+        body: new FormData(form),
+        headers: { Accept: "application/json", "x-jr-client-request": "1" },
+      });
+      const responseText = await response.text();
+      const result = response.headers.get("content-type")?.includes("application/json") && responseText
+        ? (JSON.parse(responseText) as { success?: boolean; error?: string })
+        : null;
+
+      if (!response.ok || !result?.success) {
+        throw new Error(result?.error || "ระบบตอบกลับไม่ถูกต้อง กรุณาลองทำรายการอีกครั้ง");
+      }
+
+      router.refresh();
+    } catch (error) {
+      setSubmitError(error instanceof Error ? error.message : "ไม่สามารถบันทึกสถานะสิทธิ์ได้");
+    }
+  }
 
   const groupCounts = useMemo(() => {
     return roleGroups.reduce<Record<RoleGroupKey, number>>(
@@ -141,6 +176,11 @@ export default function AdminRoleUserList({ roleUsers }: { roleUsers: JrRoleUser
 
   return (
     <div className="space-y-4">
+      {submitError ? (
+        <div role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm font-semibold text-red-800">
+          {submitError}
+        </div>
+      ) : null}
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-6">
         {roleGroups.map((group) => {
           const isActive = activeGroup === group.key;
@@ -271,7 +311,7 @@ export default function AdminRoleUserList({ roleUsers }: { roleUsers: JrRoleUser
                   Edit
                 </Link>
                 {roleUser.jr_role_status === "ACTIVE" ? (
-                  <form action={withAppBasePath("/api/admin/role-users")} method="post">
+                  <form action={withAppBasePath("/api/admin/role-users")} method="post" onSubmit={submitRoleStatus}>
                     <input type="hidden" name="action" value="deactivate" />
                     <input type="hidden" name="roleId" value={roleUser.jr_role_id} />
                     <SubmitConfirmButton
@@ -286,7 +326,7 @@ export default function AdminRoleUserList({ roleUsers }: { roleUsers: JrRoleUser
                     </SubmitConfirmButton>
                   </form>
                 ) : (
-                  <form action={withAppBasePath("/api/admin/role-users")} method="post">
+                  <form action={withAppBasePath("/api/admin/role-users")} method="post" onSubmit={submitRoleStatus}>
                     <input type="hidden" name="action" value="activate" />
                     <input type="hidden" name="roleId" value={roleUser.jr_role_id} />
                     <button className="flex h-9 items-center gap-1 rounded-md bg-green-600 px-3 text-xs font-bold text-white hover:bg-green-700">

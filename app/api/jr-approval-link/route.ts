@@ -72,6 +72,7 @@ async function getCurrentApprovalForToken(jrId: string) {
         ON ap.jr_appr_req_id = r.jr_req_id
       WHERE r.jr_req_id = ${jrId}
         AND r.jr_req_status = ${"WAIT_APPROVE"}
+        AND ISNULL(r.jr_req_is_active, 1) = 1
         AND ap.jr_appr_status = ${"WAIT"}
       ORDER BY ap.jr_appr_seq ASC
     `,

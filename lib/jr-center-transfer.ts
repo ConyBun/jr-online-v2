@@ -40,8 +40,11 @@ export async function transferJrToCenter(input: {
   const unit = getCenterUnitCodeFromRoles(roleCodes);
   const targetPlantCode = normalizePlantCode(input.toPlantCode);
 
-  if (!isAdmin && (!plantCode || unit !== "M")) {
-    throw new Error("เฉพาะ Center Maintenance ของ Plant นี้เท่านั้นที่ส่งต่องานได้");
+  if (!isAdmin && (!plantCode || !unit)) {
+    throw new Error("คุณไม่มีสิทธิ์ส่งต่องานของ Center นี้");
+  }
+  if (!isAdmin && unit === input.toUnit) {
+    throw new Error("กรุณาเลือกทีมปลายทางอื่น");
   }
   if (!targetPlantCode) throw new Error("กรุณาเลือก Plant ปลายทาง");
 
@@ -53,7 +56,23 @@ export async function transferJrToCenter(input: {
       FROM dbo.jr_req WITH (UPDLOCK, HOLDLOCK)
       WHERE jr_req_id = ${input.jrId}
         AND jr_req_status IN (${"WAIT_ASSIGN"}, ${"APPROVED"}, ${"TEC_REJECT"})
-        AND (${isAdmin ? 1 : 0} = 1 OR jr_req_no LIKE ${prefix})
+        AND (
+          ${isAdmin ? 1 : 0} = 1
+          OR (
+            jr_req_no LIKE ${prefix}
+            AND (
+              COALESCE(NULLIF(jr_req_target_unit, ''), CASE WHEN ISNULL(jr_req_work_type, '') IN (${"UT"}, ${"ENG"}) THEN jr_req_work_type ELSE ${"M"} END) = ${unit || ""}
+              OR EXISTS (
+                SELECT 1
+                FROM dbo.jr_center_transfer pending_transfer
+                WHERE pending_transfer.jr_ctr_req_id = jr_req_id
+                  AND pending_transfer.jr_ctr_status = ${"PENDING"}
+                  AND pending_transfer.jr_ctr_to_unit = ${unit || ""}
+                  AND pending_transfer.jr_ctr_team_code = ${plantCode || ""}
+              )
+            )
+          )
+        )
     `;
     const jr = rows[0];
     if (!jr) throw new Error("ไม่พบ JR ที่สามารถส่งต่อได้ หรือ Plant ไม่ตรงกัน");
@@ -62,6 +81,13 @@ export async function transferJrToCenter(input: {
       UPDATE dbo.jr_center_transfer
       SET jr_ctr_status = ${"CANCELLED"}, jr_ctr_upd_by = ${input.user.id}, jr_ctr_upd_dt = SYSDATETIME()
       WHERE jr_ctr_req_id = ${input.jrId} AND jr_ctr_status = ${"PENDING"}
+    `;
+    await tx.$executeRaw`
+      UPDATE dbo.jr_req
+      SET jr_req_target_unit = ${input.toUnit},
+          jr_req_upd_by = ${input.user.id},
+          jr_req_upd_dt = SYSDATETIME()
+      WHERE jr_req_id = ${input.jrId}
     `;
     await tx.$executeRaw`
       INSERT INTO dbo.jr_center_transfer (
@@ -73,32 +99,4 @@ export async function transferJrToCenter(input: {
       )
     `;
   });
-}
-
-export async function returnJrToOriginCenter(input: {
-  jrId: string;
-  remark: string;
-  user: SessionUser;
-}) {
-  const { isAdmin, roleCodes } = await getUserRoleAccess(input.user);
-  const unit = getCenterUnitCodeFromRoles(roleCodes);
-  const plantCode = getCenterPlantCodeFromRoles(roleCodes, input.user.plantCode);
-
-  if (!isAdmin && (unit !== "UT" && unit !== "ENG")) {
-    throw new Error("เฉพาะ Center Utility หรือ Engineering เท่านั้นที่ส่งงานกลับได้");
-  }
-
-  await ensureJrCenterTransferTable();
-  const result = await prisma.$executeRaw`
-    UPDATE dbo.jr_center_transfer
-    SET jr_ctr_status = ${"RETURNED"},
-        jr_ctr_remark = ${input.remark || "ส่งกลับ Center ต้นทาง"},
-        jr_ctr_upd_by = ${input.user.id},
-        jr_ctr_upd_dt = SYSDATETIME()
-    WHERE jr_ctr_req_id = ${input.jrId}
-      AND jr_ctr_status = ${"PENDING"}
-      AND (${isAdmin ? 1 : 0} = 1 OR (jr_ctr_to_unit = ${unit || ""} AND jr_ctr_team_code = ${plantCode || ""}))
-  `;
-
-  if (result === 0) throw new Error("ไม่พบงานที่ส่งมอบให้ Center ของคุณ");
 }

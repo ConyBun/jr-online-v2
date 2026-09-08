@@ -16,7 +16,7 @@ import {
   type PendingApprovalRow,
 } from "@/lib/jr-approval";
 import { verifySessionToken } from "@/lib/session";
-import { CheckCircle2, Eye, RotateCcw, Stamp, XCircle } from "lucide-react";
+import { ArrowDown, ArrowUp, CheckCircle2, Eye, RotateCcw, Stamp, XCircle } from "lucide-react";
 import { withAppBasePath } from "@/lib/app-paths";
 
 type ApprovalJrPageProps = {
@@ -24,6 +24,8 @@ type ApprovalJrPageProps = {
 };
 
 type ApprovalView = "pending" | "done";
+type ApprovalSortKey = "jrNo" | "date" | "requester" | "workType" | "step";
+type SortDirection = "asc" | "desc";
 
 const PAGE_SIZE = 10;
 
@@ -43,6 +45,8 @@ export default async function ApprovalJrPage({ searchParams }: ApprovalJrPagePro
   const month = normalizeMonth(getValue(params.month));
   const requestedShowAllMonths = getValue(params.all) !== "0";
   const query = getValue(params.q).trim();
+  const sortKey = normalizeSortKey(getValue(params.sort));
+  const sortDirection = getValue(params.dir) === "asc" ? "asc" : "desc";
   const monthRange = requestedShowAllMonths ? undefined : getMonthRange(month);
   const [approvals, completedApprovals] = await Promise.all([
     getPendingApprovalsForViewer(user, monthRange),
@@ -52,15 +56,17 @@ export default async function ApprovalJrPage({ searchParams }: ApprovalJrPagePro
 
   const filteredApprovals = filterApprovalRows(approvals, query);
   const filteredCompletedApprovals = filterApprovalRows(completedApprovals, query);
+  const sortedApprovals = sortApprovalRows(filteredApprovals, sortKey, sortDirection);
+  const sortedCompletedApprovals = sortApprovalRows(filteredCompletedApprovals, sortKey, sortDirection);
   const visibleCount =
     activeView === "pending" ? filteredApprovals.length : filteredCompletedApprovals.length;
   const pendingPageInfo = paginate(
-    filteredApprovals,
+    sortedApprovals,
     activeView === "pending" ? page : 1,
     PAGE_SIZE,
   );
   const donePageInfo = paginate(
-    filteredCompletedApprovals,
+    sortedCompletedApprovals,
     activeView === "done" ? page : 1,
     PAGE_SIZE,
   );
@@ -113,10 +119,12 @@ export default async function ApprovalJrPage({ searchParams }: ApprovalJrPagePro
                   view: activeView === "done" ? "done" : undefined,
                   q: query || undefined,
                   all: "0",
+                  sort: sortKey,
+                  dir: sortDirection,
                 }}
               />
               <Link
-                href={getApprovalPageHref(activeView, 1, month, query, !showAllMonths)}
+                href={getApprovalPageHref(activeView, 1, month, query, !showAllMonths, sortKey, sortDirection)}
                 className={[
                   "flex h-11 items-center rounded-full border px-4 text-xs font-bold transition",
                   showAllMonths
@@ -128,13 +136,13 @@ export default async function ApprovalJrPage({ searchParams }: ApprovalJrPagePro
               </Link>
               <div className="flex rounded-full border border-slate-200 bg-slate-50 p-1">
                 <ApprovalTab
-                  href={getApprovalPageHref("pending", 1, month, query, showAllMonths)}
+                  href={getApprovalPageHref("pending", 1, month, query, showAllMonths, sortKey, sortDirection)}
                   active={activeView === "pending"}
                   label="รออนุมัติ"
                   count={filteredApprovals.length}
                 />
                 <ApprovalTab
-                  href={getApprovalPageHref("done", 1, month, query, showAllMonths)}
+                  href={getApprovalPageHref("done", 1, month, query, showAllMonths, sortKey, sortDirection)}
                   active={activeView === "done"}
                   label="ดำเนินการแล้ว"
                   count={filteredCompletedApprovals.length}
@@ -150,6 +158,8 @@ export default async function ApprovalJrPage({ searchParams }: ApprovalJrPagePro
             <input type="hidden" name="month" value={month} />
             {showAllMonths ? <input type="hidden" name="all" value="1" /> : null}
             {activeView === "done" ? <input type="hidden" name="view" value="done" /> : null}
+            <input type="hidden" name="sort" value={sortKey} />
+            <input type="hidden" name="dir" value={sortDirection} />
             <label className="block">
               <span className="mb-1 block text-xs font-bold text-slate-500">ค้นหาเอกสาร</span>
               <FormSpeechSearchField
@@ -160,7 +170,7 @@ export default async function ApprovalJrPage({ searchParams }: ApprovalJrPagePro
             </label>
             {query ? (
               <Link
-                href={getApprovalPageHref(activeView, 1, month, "", showAllMonths)}
+                href={getApprovalPageHref(activeView, 1, month, "", showAllMonths, sortKey, sortDirection)}
                 className="flex h-10 items-center justify-center self-end rounded-md border border-slate-300 bg-white px-4 text-sm font-bold text-slate-700 hover:bg-slate-100"
               >
                 ล้างคำค้น
@@ -170,11 +180,11 @@ export default async function ApprovalJrPage({ searchParams }: ApprovalJrPagePro
 
           <div className="overflow-x-auto rounded-xl border border-slate-200">
             <div className="grid min-w-[885px] grid-cols-[150px_145px_1fr_130px_90px_270px] bg-[#181b22] px-4 py-3 text-xs font-bold text-white">
-              <div>JR No.</div>
-              <div>วันที่สร้าง</div>
-              <div>ผู้แจ้งงาน</div>
-              <div>ประเภทงาน</div>
-              <div>Step</div>
+              <ApprovalSortHeader label="JR No." sortKey="jrNo" activeSortKey={sortKey} direction={sortDirection} activeView={activeView} month={month} query={query} showAllMonths={showAllMonths} />
+              <ApprovalSortHeader label="วันที่สร้าง" sortKey="date" activeSortKey={sortKey} direction={sortDirection} activeView={activeView} month={month} query={query} showAllMonths={showAllMonths} />
+              <ApprovalSortHeader label="ผู้แจ้งงาน" sortKey="requester" activeSortKey={sortKey} direction={sortDirection} activeView={activeView} month={month} query={query} showAllMonths={showAllMonths} />
+              <ApprovalSortHeader label="ประเภทงาน" sortKey="workType" activeSortKey={sortKey} direction={sortDirection} activeView={activeView} month={month} query={query} showAllMonths={showAllMonths} />
+              <ApprovalSortHeader label="Step" sortKey="step" activeSortKey={sortKey} direction={sortDirection} activeView={activeView} month={month} query={query} showAllMonths={showAllMonths} />
               <div className="text-center">Action</div>
             </div>
 
@@ -302,6 +312,8 @@ export default async function ApprovalJrPage({ searchParams }: ApprovalJrPagePro
               activeView === "pending" ? pendingPageInfo.totalPages : donePageInfo.totalPages
             }
             total={visibleCount}
+            sortKey={sortKey}
+            sortDirection={sortDirection}
           />
         </section>
       </section>
@@ -349,6 +361,8 @@ function ApprovalPager({
   page,
   totalPages,
   total,
+  sortKey,
+  sortDirection,
 }: {
   activeView: ApprovalView;
   month: string;
@@ -357,6 +371,8 @@ function ApprovalPager({
   page: number;
   totalPages: number;
   total: number;
+  sortKey: ApprovalSortKey;
+  sortDirection: SortDirection;
 }) {
   const safeTotalPages = Math.max(1, totalPages);
   const pages = getVisiblePages(page, safeTotalPages);
@@ -370,13 +386,13 @@ function ApprovalPager({
       </span>
       <div className="flex shrink-0 flex-nowrap items-center gap-1 whitespace-nowrap">
         <ApprovalPageLink
-          href={getApprovalPageHref(activeView, 1, month, query, showAllMonths)}
+          href={getApprovalPageHref(activeView, 1, month, query, showAllMonths, sortKey, sortDirection)}
           disabled={page <= 1}
         >
           {"<<"}
         </ApprovalPageLink>
         <ApprovalPageLink
-          href={getApprovalPageHref(activeView, page - 1, month, query, showAllMonths)}
+          href={getApprovalPageHref(activeView, page - 1, month, query, showAllMonths, sortKey, sortDirection)}
           disabled={page <= 1}
         >
           {"<"}
@@ -389,7 +405,7 @@ function ApprovalPager({
           ) : (
             <ApprovalPageLink
               key={item}
-              href={getApprovalPageHref(activeView, item, month, query, showAllMonths)}
+              href={getApprovalPageHref(activeView, item, month, query, showAllMonths, sortKey, sortDirection)}
               active={item === page}
             >
               {item}
@@ -397,13 +413,13 @@ function ApprovalPager({
           ),
         )}
         <ApprovalPageLink
-          href={getApprovalPageHref(activeView, page + 1, month, query, showAllMonths)}
+          href={getApprovalPageHref(activeView, page + 1, month, query, showAllMonths, sortKey, sortDirection)}
           disabled={page >= safeTotalPages}
         >
           {">"}
         </ApprovalPageLink>
         <ApprovalPageLink
-          href={getApprovalPageHref(activeView, safeTotalPages, month, query, showAllMonths)}
+          href={getApprovalPageHref(activeView, safeTotalPages, month, query, showAllMonths, sortKey, sortDirection)}
           disabled={page >= safeTotalPages}
         >
           {">>"}
@@ -581,6 +597,8 @@ function getApprovalPageHref(
   month: string,
   query = "",
   showAllMonths = false,
+  sortKey: ApprovalSortKey = "date",
+  sortDirection: SortDirection = "desc",
 ) {
   const params = new URLSearchParams();
 
@@ -594,8 +612,80 @@ function getApprovalPageHref(
   if (query.trim()) {
     params.set("q", query.trim());
   }
+  params.set("sort", sortKey);
+  params.set("dir", sortDirection);
 
   return `/approval-jr?${params.toString()}`;
+}
+
+function ApprovalSortHeader({
+  label,
+  sortKey,
+  activeSortKey,
+  direction,
+  activeView,
+  month,
+  query,
+  showAllMonths,
+}: {
+  label: string;
+  sortKey: ApprovalSortKey;
+  activeSortKey: ApprovalSortKey;
+  direction: SortDirection;
+  activeView: ApprovalView;
+  month: string;
+  query: string;
+  showAllMonths: boolean;
+}) {
+  const isActive = activeSortKey === sortKey;
+  const nextDirection: SortDirection = isActive && direction === "asc" ? "desc" : "asc";
+  const Icon = direction === "asc" ? ArrowUp : ArrowDown;
+
+  return (
+    <Link
+      href={getApprovalPageHref(activeView, 1, month, query, showAllMonths, sortKey, nextDirection)}
+      className="flex items-center gap-1 text-left text-white transition hover:text-red-200 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-red-300"
+      aria-label={`เรียง ${label} ${nextDirection === "asc" ? "จากน้อยไปมาก" : "จากมากไปน้อย"}`}
+    >
+      <span>{label}</span>
+      {isActive ? <Icon size={14} aria-hidden="true" /> : null}
+    </Link>
+  );
+}
+
+function normalizeSortKey(value: string): ApprovalSortKey {
+  return ["jrNo", "date", "requester", "workType", "step"].includes(value)
+    ? value as ApprovalSortKey
+    : "date";
+}
+
+function sortApprovalRows<T extends PendingApprovalRow | CompletedApprovalRow>(
+  rows: T[],
+  sortKey: ApprovalSortKey,
+  direction: SortDirection,
+) {
+  const collator = new Intl.Collator("th", { numeric: true, sensitivity: "base" });
+
+  return [...rows].sort((left, right) => {
+    const comparison = collator.compare(
+      getApprovalSortValue(left, sortKey),
+      getApprovalSortValue(right, sortKey),
+    );
+    return direction === "asc" ? comparison : -comparison;
+  });
+}
+
+function getApprovalSortValue(
+  row: PendingApprovalRow | CompletedApprovalRow,
+  sortKey: ApprovalSortKey,
+) {
+  switch (sortKey) {
+    case "jrNo": return row.jr_req_no || "";
+    case "date": return "jr_appr_dt" in row ? row.jr_appr_dt || row.jr_req_date || "" : row.jr_req_date || "";
+    case "requester": return row.jr_req_emp_name || row.jr_req_emp_no || "";
+    case "workType": return row.jr_req_work_type || "";
+    case "step": return String(row.jr_appr_seq ?? "").padStart(8, "0");
+  }
 }
 
 function filterApprovalRows<T extends PendingApprovalRow | CompletedApprovalRow>(
@@ -628,6 +718,7 @@ function filterApprovalRows<T extends PendingApprovalRow | CompletedApprovalRow>
 function normalizeSearch(value: string) {
   return value.trim().toLocaleLowerCase("th-TH");
 }
+
 
 // Retained for targeted production diagnostics when approval identity mapping is investigated.
 // eslint-disable-next-line @typescript-eslint/no-unused-vars

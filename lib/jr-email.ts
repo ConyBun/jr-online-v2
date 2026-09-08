@@ -51,6 +51,7 @@ type JrEmailRequestRow = {
   jr_req_mc_name?: string | null;
   jr_req_cost_type: string | null;
   jr_req_work_type: string | null;
+  jr_req_target_unit?: string | null;
   jr_req_rank: string | null;
   jr_req_budget_no: string | null;
   jr_req_ac_code: string | null;
@@ -96,6 +97,7 @@ type JrAssignmentRejectEmailRow = JrEmailRequestRow & {
   jr_asg_remark: string | null;
   requester_email: string | null;
   creator_email: string | null;
+  assigned_by_email: string | null;
 };
 
 type JrAssignmentRecallEmailInput = {
@@ -859,6 +861,7 @@ export async function sendJrAssignmentAcceptedEmailFromAssignment({
       [
         assignment.creator_email?.trim(),
         assignment.requester_email?.trim(),
+        assignment.assigned_by_email?.trim(),
         assignment.jr_asg_email?.trim(),
         ...adminRecipients.map((recipient) => recipient.jr_role_email?.trim()),
         ...roleRecipients.map((recipient) => recipient.jr_role_email?.trim()),
@@ -1032,7 +1035,10 @@ export async function sendJrReadyForAssignmentEmailFromRequest({
     };
   }
 
-  const centerRoles = getCenterNotificationRolesForJrNo(request.jr_req_no, request.jr_req_work_type);
+  const centerRoles = getCenterNotificationRolesForJrNo(
+    request.jr_req_no,
+    request.jr_req_target_unit || request.jr_req_work_type,
+  );
   const roleRecipients = await getCenterRoleRecipients(centerRoles);
   const fallbackRecipients = roleRecipients.length > 0
     ? []
@@ -1465,7 +1471,10 @@ export async function sendOverdueCenterPlantNotifications({
   const details: Array<Record<string, unknown>> = [];
 
   for (const request of requests) {
-    const centerRoles = getCenterNotificationRolesForJrNo(request.jr_req_no);
+    const centerRoles = getCenterNotificationRolesForJrNo(
+      request.jr_req_no,
+      request.jr_req_target_unit || request.jr_req_work_type,
+    );
     const roleRecipients = await getCenterRoleRecipients(centerRoles);
     const fallbackRecipients = roleRecipients.length > 0
       ? []
@@ -2224,6 +2233,8 @@ async function getRequesterEmailRequest(jrReqId: string) {
 }
 
 async function getAssignmentRejectEmailRequest(assignmentId: string) {
+  await ensureJrRoleTable();
+
   const rows = await prisma.$queryRaw<JrAssignmentRejectEmailRow[]>`
     SELECT TOP (1)
       CONVERT(varchar(30), r.jr_req_id) AS jr_req_id,
@@ -2254,7 +2265,8 @@ async function getAssignmentRejectEmailRequest(assignmentId: string) {
       a.jr_asg_email,
       a.jr_asg_remark,
       requester.emp_email_bus AS requester_email,
-      creator.emp_email_bus AS creator_email
+      creator.emp_email_bus AS creator_email,
+      COALESCE(dispatcher_role.jr_role_email, dispatcher.emp_email_bus) AS assigned_by_email
     FROM dbo.jr_assign a
     JOIN dbo.jr_req r
       ON r.jr_req_id = a.jr_asg_req_id
@@ -2296,6 +2308,46 @@ async function getAssignmentRejectEmailRequest(assignmentId: string) {
         CASE WHEN emp.emp_user_id = r.jr_req_cr_by THEN 0 ELSE 1 END,
         emp.emp_person_num ASC
     ) creator
+    OUTER APPLY (
+      SELECT TOP (1) l.jr_log_by
+      FROM dbo.jr_log l
+      WHERE l.jr_log_req_id = a.jr_asg_req_id
+        AND l.jr_log_action = ${"ASSIGN"}
+        AND l.jr_log_remark LIKE CONCAT(
+          ${"%"},
+          a.jr_asg_unit,
+          ${":"},
+          a.jr_asg_emp_no,
+          ${"%"},
+        )
+      ORDER BY l.jr_log_dt DESC, l.jr_log_id DESC
+    ) dispatcher_log
+    OUTER APPLY (
+      SELECT TOP (1)
+        NULLIF(LTRIM(RTRIM(role_user.jr_role_email)), '') AS jr_role_email
+      FROM dbo.jr_role_user role_user
+      WHERE UPPER(LTRIM(RTRIM(role_user.jr_role_status))) = ${"ACTIVE"}
+        AND (
+          role_user.jr_role_emp_no = COALESCE(dispatcher_log.jr_log_by, a.jr_asg_cr_by)
+          OR role_user.jr_role_username = COALESCE(dispatcher_log.jr_log_by, a.jr_asg_cr_by)
+          OR role_user.jr_role_email = COALESCE(dispatcher_log.jr_log_by, a.jr_asg_cr_by)
+        )
+      ORDER BY
+        CASE WHEN role_user.jr_role_username = COALESCE(dispatcher_log.jr_log_by, a.jr_asg_cr_by) THEN 0 ELSE 1 END,
+        role_user.jr_role_id ASC
+    ) dispatcher_role
+    OUTER APPLY (
+      SELECT TOP (1)
+        NULLIF(LTRIM(RTRIM(emp.emp_email_bus)), '') AS emp_email_bus
+      FROM dbo.emp_mstr emp
+      WHERE emp.emp_person_num = COALESCE(dispatcher_log.jr_log_by, a.jr_asg_cr_by)
+        OR emp.emp_scg_emp_id = COALESCE(dispatcher_log.jr_log_by, a.jr_asg_cr_by)
+        OR emp.emp_user_id = COALESCE(dispatcher_log.jr_log_by, a.jr_asg_cr_by)
+        OR emp.emp_email_bus = COALESCE(dispatcher_log.jr_log_by, a.jr_asg_cr_by)
+      ORDER BY
+        CASE WHEN emp.emp_user_id = COALESCE(dispatcher_log.jr_log_by, a.jr_asg_cr_by) THEN 0 ELSE 1 END,
+        emp.emp_person_num ASC
+    ) dispatcher
     WHERE a.jr_asg_id = ${assignmentId}
   `;
 
@@ -2546,6 +2598,7 @@ async function getOverdueCenterRequestsForPlantNotification() {
       mc.tmm_mc_name AS jr_req_mc_name,
       r.jr_req_cost_type,
       r.jr_req_work_type,
+      r.jr_req_target_unit,
       r.jr_req_rank,
       r.jr_req_budget_no,
       r.jr_req_ac_code,
@@ -2619,6 +2672,7 @@ async function getOverdueApprovalRequestsForReminder() {
       mc.tmm_mc_name AS jr_req_mc_name,
       r.jr_req_cost_type,
       r.jr_req_work_type,
+      r.jr_req_target_unit,
       r.jr_req_rank,
       r.jr_req_budget_no,
       r.jr_req_ac_code,
@@ -3041,6 +3095,7 @@ async function getJrRequest(jrReqId: string) {
       mc.tmm_mc_name AS jr_req_mc_name,
       r.jr_req_cost_type,
       r.jr_req_work_type,
+      r.jr_req_target_unit,
       r.jr_req_rank,
       r.jr_req_budget_no,
       r.jr_req_ac_code,

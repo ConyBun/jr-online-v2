@@ -15,10 +15,16 @@ import { withAppBasePath } from "@/lib/app-paths";
 export const runtime = "nodejs";
 
 export async function POST(request: Request) {
+  const expectsJson =
+    request.headers.get("x-jr-client-request") === "1" ||
+    (request.headers.get("accept")?.includes("application/json") ?? false);
   const cookieStore = await cookies();
   const token = cookieStore.get("session")?.value;
 
   if (!token) {
+    if (expectsJson) {
+      return Response.json({ success: false, error: "UNAUTHORIZED" }, { status: 401 });
+    }
     redirect(withAppBasePath("/login"));
   }
 
@@ -27,6 +33,9 @@ export async function POST(request: Request) {
 
   if (!isAdmin) {
     console.log("[admin-role-users] forbidden", await getRoleDebugInfo(user));
+    if (expectsJson) {
+      return Response.json({ success: false, error: "FORBIDDEN" }, { status: 403 });
+    }
     return new Response("Forbidden", { status: 403 });
   }
 
@@ -61,7 +70,14 @@ export async function POST(request: Request) {
     }
   } catch (error) {
     const message = error instanceof Error ? error.message : "Save failed";
+    if (expectsJson) {
+      return Response.json({ success: false, error: message }, { status: 400 });
+    }
     redirectTo = `/admin/users?error=${encodeURIComponent(message)}`;
+  }
+
+  if (expectsJson) {
+    return Response.json({ success: true });
   }
 
   redirect(withAppBasePath(redirectTo));

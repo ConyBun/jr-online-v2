@@ -20,6 +20,7 @@ import {
   Eye,
   FileText,
   ShieldAlert,
+  Users,
 } from "lucide-react";
 import { withAppBasePath } from "@/lib/app-paths";
 
@@ -274,11 +275,10 @@ export default async function MainPage({ searchParams }: MainPageProps) {
                 const isToday = cell.dateKey === currentDate;
 
                 return cell.dateKey ? (
-                  <Link
+                  <div
                     key={cell.key}
-                    href={`/main?month=${calendarMonth}&selectedDate=${cell.dateKey}&agendaPage=1`}
                     className={[
-                      "group min-h-[148px] rounded-2xl border p-3 text-left transition",
+                      "group relative min-h-[148px] rounded-2xl border p-3 text-left transition",
                       "border-slate-200 bg-[#fbfbfc] hover:-translate-y-0.5 hover:border-[#7f1d1d]/40 hover:bg-white hover:shadow-md",
                       isSelected
                         ? "border-[#7f1d1d] bg-white shadow-lg shadow-red-950/10"
@@ -286,7 +286,12 @@ export default async function MainPage({ searchParams }: MainPageProps) {
                       isToday ? "bg-red-50/60" : "",
                     ].join(" ")}
                   >
-                    <div className="mb-3 flex items-center justify-between gap-2">
+                    <Link
+                      href={`/main?month=${calendarMonth}&selectedDate=${cell.dateKey}&agendaPage=1`}
+                      className="absolute inset-0 rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7f1d1d] focus-visible:ring-offset-2"
+                      aria-label={`ดูรายการ JR วันที่ ${cell.dateKey}`}
+                    />
+                    <div className="relative z-10 mb-3 flex items-center justify-between gap-2">
                       <span
                         className={[
                           "flex h-7 w-7 items-center justify-center rounded-full text-sm font-bold",
@@ -303,12 +308,13 @@ export default async function MainPage({ searchParams }: MainPageProps) {
                         </span>
                       ) : null}
                     </div>
-                    <div className="space-y-1.5">
+                    <div className="relative z-10 space-y-1.5">
                       {dayItems.slice(0, 3).map((item) => (
-                        <div
+                        <Link
                           key={item.jr_req_id}
+                          href={getCalendarItemHref(item)}
                           className={[
-                            "rounded-lg border px-2.5 py-1.5 shadow-sm",
+                            "block rounded-lg border px-2.5 py-1.5 shadow-sm transition hover:ring-2 hover:ring-[#7f1d1d]/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7f1d1d]",
                             getEventClass(item.jr_status_color),
                           ].join(" ")}
                         >
@@ -321,7 +327,7 @@ export default async function MainPage({ searchParams }: MainPageProps) {
                               {item.jr_req_work_type || item.jr_status_name}
                             </span>
                           </div>
-                        </div>
+                        </Link>
                       ))}
                       {dayItems.length > 3 ? (
                         <div className="rounded-lg bg-white/80 px-2 py-1 text-[11px] font-semibold text-[#7f1d1d] ring-1 ring-slate-100">
@@ -329,7 +335,7 @@ export default async function MainPage({ searchParams }: MainPageProps) {
                         </div>
                       ) : null}
                     </div>
-                  </Link>
+                  </div>
                 ) : (
                   <div
                     key={cell.key}
@@ -416,32 +422,45 @@ export default async function MainPage({ searchParams }: MainPageProps) {
                     </dl>
 
                     <div className="mt-4">
-                      <Link
-                        href={getTaskHref(item, selectedDate)}
-                        className={[
-                          "flex h-9 items-center justify-center gap-2 rounded-md text-xs font-bold shadow-sm",
-                          item.kind === "draft"
-                            ? "bg-white text-[#111827] hover:bg-slate-100"
-                            : "bg-[#7f1d1d] text-white hover:bg-[#991b1b]",
-                        ].join(" ")}
-                      >
-                        {item.kind === "draft" ? (
-                          <>
-                            <ClipboardList size={14} />
-                            ไป My JR
-                          </>
-                        ) : item.jr_req_status === "REVISE" ? (
-                          <>
-                            <Edit3 size={14} />
-                            Edit JR
-                          </>
-                        ) : (
-                          <>
+                      {item.kind === "jr" && isAssignmentNavigationStatus(item.jr_req_status) ? (
+                        <div className="grid grid-cols-2 gap-2">
+                          <Link
+                            href={getAssignmentHref(item)}
+                            className="flex h-9 items-center justify-center gap-1.5 rounded-md bg-[#7f1d1d] text-xs font-bold text-white shadow-sm hover:bg-[#991b1b]"
+                          >
+                            <Users size={14} />
+                            จ่ายงาน
+                          </Link>
+                          <Link
+                            href={getPreviewJrHref(
+                              item,
+                              getCalendarReturnHref(calendarMonth, selectedDate, agendaPageInfo.page),
+                            )}
+                            className="flex h-9 items-center justify-center gap-1.5 rounded-md bg-white text-xs font-bold text-[#111827] shadow-sm hover:bg-slate-100"
+                          >
                             <Eye size={14} />
-                            Preview JR
-                          </>
-                        )}
-                      </Link>
+                            View JR
+                          </Link>
+                        </div>
+                      ) : (
+                        <Link
+                          href={getTaskHref(item, calendarMonth, selectedDate, agendaPageInfo.page)}
+                          className={[
+                            "flex h-9 items-center justify-center gap-2 rounded-md text-xs font-bold shadow-sm",
+                            item.kind === "draft"
+                              ? "bg-white text-[#111827] hover:bg-slate-100"
+                              : "bg-[#7f1d1d] text-white hover:bg-[#991b1b]",
+                          ].join(" ")}
+                        >
+                          {item.kind === "draft" ? (
+                            <><ClipboardList size={14} />ไป My JR</>
+                          ) : item.jr_req_status === "REVISE" ? (
+                            <><Edit3 size={14} />Edit JR</>
+                          ) : (
+                            <><Eye size={14} />Preview JR</>
+                          )}
+                        </Link>
+                      )}
                     </div>
                   </article>
                 ))}
@@ -471,7 +490,12 @@ export default async function MainPage({ searchParams }: MainPageProps) {
   );
 }
 
-function getTaskHref(item: DailyTaskItem, selectedDate: string) {
+function getTaskHref(
+  item: DailyTaskItem,
+  month: string,
+  selectedDate: string,
+  agendaPage: number,
+) {
   if (item.kind === "draft") {
     return `/my-jr?month=${selectedDate.slice(0, 7)}&scope=mine`;
   }
@@ -480,7 +504,40 @@ function getTaskHref(item: DailyTaskItem, selectedDate: string) {
     return `/create-jr?jrId=${encodeURIComponent(item.jr_req_id)}`;
   }
 
-  return `/preview-jr?jrId=${encodeURIComponent(item.jr_req_id)}`;
+  return getPreviewJrHref(item, getCalendarReturnHref(month, selectedDate, agendaPage));
+}
+
+function getCalendarItemHref(item: JrCalendarItem) {
+  if (isAssignmentNavigationStatus(item.jr_req_status)) {
+    return getAssignmentHref(item);
+  }
+
+  if (item.jr_req_status === "REVISE") {
+    return `/create-jr?jrId=${encodeURIComponent(item.jr_req_id)}`;
+  }
+
+  return getPreviewJrHref(
+    item,
+    getCalendarReturnHref(item.jr_req_date.slice(0, 7), item.jr_req_date, 1),
+  );
+}
+
+function getAssignmentHref(item: JrCalendarItem) {
+  return `/assigned-jr?queue=open&all=1&jrId=${encodeURIComponent(item.jr_req_id)}`;
+}
+
+function getPreviewJrHref(item: JrCalendarItem, returnTo = "") {
+  const returnToQuery = returnTo ? `&returnTo=${encodeURIComponent(returnTo)}` : "";
+
+  return `/preview-jr?jrId=${encodeURIComponent(item.jr_req_id)}&from=main${returnToQuery}`;
+}
+
+function getCalendarReturnHref(month: string, selectedDate: string, agendaPage: number) {
+  return `/main?month=${encodeURIComponent(month)}&selectedDate=${encodeURIComponent(selectedDate)}&agendaPage=${agendaPage}`;
+}
+
+function isAssignmentNavigationStatus(status: string) {
+  return status === "WAIT_ASSIGN" || status === "TEC_REJECT";
 }
 
 function DailyAgendaPager({

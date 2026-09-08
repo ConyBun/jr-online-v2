@@ -146,6 +146,7 @@ export async function getAssignmentToken(token: string) {
       AND t.jr_atok_status = ${"ACTIVE"}
       AND t.jr_atok_used_dt IS NULL
       AND (t.jr_atok_exp_dt IS NULL OR t.jr_atok_exp_dt > SYSDATETIME())
+      AND ISNULL(r.jr_req_is_active, 1) = 1
   `;
   const tokenRow = rows[0] ?? null;
 

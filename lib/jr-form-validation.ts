@@ -15,20 +15,28 @@ export const JR_REQUIRED_FIELDS: readonly JrRequiredField[] = [
   { name: "accountingCostType", label: "ประเภทค่าใช้จ่ายทางบัญชี" },
   { name: "workType", label: "หน่วยงานผู้รับผิดชอบ" },
   {
-    name: "targetPlant",
-    label: "Plant ปลายทางสำหรับ UT/ENG",
-    when: (formData) => {
-      const targetUnit = getJrFormValue(formData, "targetUnit").toUpperCase();
-      const workType = getJrFormValue(formData, "workType").toUpperCase();
-
-      return targetUnit === "UT" || targetUnit === "ENG" || workType === "UT" || workType === "ENG";
-    },
+    name: "ccRecipients",
+    label: "งาน BD ต้องเพิ่มผู้บังคับบัญชาใน CC",
+    when: (formData) => isBreakdownWorkType(
+      getJrFormValue(formData, "workType"),
+      getJrFormValue(formData, "targetUnit"),
+    ),
   },
-  { name: "approvers", label: "ผู้อนุมัติ" },
+  {
+    name: "approvers",
+    label: "ผู้อนุมัติ",
+    when: (formData) => !isBreakdownWorkType(
+      getJrFormValue(formData, "workType"),
+      getJrFormValue(formData, "targetUnit"),
+    ),
+  },
   {
     name: "ranking",
     label: "Ranking",
-    when: (formData) => !getJrFormValue(formData, "workType").includes("Breakdown"),
+    when: (formData) => !isBreakdownWorkType(
+      getJrFormValue(formData, "workType"),
+      getJrFormValue(formData, "targetUnit"),
+    ),
   },
   { name: "workDetail", label: "รายละเอียดงาน" },
   { name: "operationStatus", label: "Operation status" },
@@ -70,4 +78,10 @@ export function getMissingJrFields(formData: FormData) {
 export function getJrFormValue(formData: FormData, name: string) {
   const value = formData.get(name);
   return typeof value === "string" ? value.trim() : "";
+}
+
+function isBreakdownWorkType(workType: string, targetUnit: string) {
+  return workType.includes("Breakdown") ||
+    workType.includes("(JRB)") ||
+    (["UT", "ENG"].includes(targetUnit.toUpperCase()) && workType === "งานเร่งด่วน");
 }

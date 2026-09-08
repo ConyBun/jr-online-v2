@@ -3,46 +3,40 @@
 import { useState } from "react";
 import SpeechSearchButton from "@/components/speech-search-button";
 import SubmitConfirmButton from "@/components/submit-confirm-button";
-import { PLANT_OPTIONS } from "@/lib/plant-codes";
 
 type CenterTransferFormProps = {
   action: string;
   jrId: string;
   sourcePlantCode: string;
-  mode: "transfer" | "return";
+  currentUnit?: "M" | "UT" | "ENG" | null;
 };
 
-export default function CenterTransferForm({ action, jrId, sourcePlantCode, mode }: CenterTransferFormProps) {
+const CENTER_UNITS = [
+  { value: "M", label: "MTN" },
+  { value: "UT", label: "UT" },
+  { value: "ENG", label: "ENG" },
+] as const;
+
+export default function CenterTransferForm({ action, jrId, sourcePlantCode, currentUnit }: CenterTransferFormProps) {
   const [remark, setRemark] = useState("");
-  const isReturn = mode === "return";
+  const transferOptions = CENTER_UNITS.filter((unit) => unit.value !== currentUnit);
 
   return (
-    <form action={action} method="post" className={`mb-5 rounded-xl border p-4 shadow-sm ${isReturn ? "border-slate-300 bg-slate-50" : "border-amber-200 bg-amber-50"}`}>
+    <form action={action} method="post" className="mb-5 rounded-xl border border-amber-200 bg-amber-50 p-4 shadow-sm">
       <input type="hidden" name="jrId" value={jrId} />
-      {isReturn ? <input type="hidden" name="action" value="return" /> : null}
+      <input type="hidden" name="toPlantCode" value={sourcePlantCode} />
       <div className="flex flex-wrap items-end gap-3">
-        {isReturn ? (
-          <span className="text-sm font-bold text-slate-800">งานนี้ส่งมอบมาจาก Center ต้นทาง</span>
-        ) : (
-          <>
-            <label className="text-sm font-bold text-amber-950">หน่วยงาน
-              <select name="toUnit" defaultValue="M" className="ml-2 h-10 rounded-md border border-amber-300 bg-white px-2 text-sm">
-                <option value="M">Maintenance</option><option value="UT">Utility</option><option value="ENG">Engineering</option>
-              </select>
-            </label>
-            <label className="text-sm font-bold text-amber-950">Plant
-              <select name="toPlantCode" defaultValue={sourcePlantCode} className="ml-2 h-10 rounded-md border border-amber-300 bg-white px-2 text-sm">
-                {PLANT_OPTIONS.map((plant) => <option key={plant.plantCode} value={plant.plantCode}>{plant.label}</option>)}
-              </select>
-            </label>
-          </>
-        )}
+        <label className="text-sm font-bold text-amber-950">ส่งต่อทีม
+          <select name="toUnit" defaultValue={transferOptions[0]?.value} className="ml-2 h-10 rounded-md border border-amber-300 bg-white px-2 text-sm">
+            {transferOptions.map((unit) => <option key={unit.value} value={unit.value}>{unit.label}</option>)}
+          </select>
+        </label>
         <div className="flex min-w-48 flex-1">
-          <input name="remark" value={remark} onChange={(event) => setRemark(event.target.value)} maxLength={1000} placeholder={isReturn ? "เหตุผลที่ส่งกลับ (ถ้ามี)" : "เหตุผล (ถ้ามี)"} className="h-10 min-w-0 flex-1 rounded-l-md border border-r-0 border-slate-300 bg-white px-3 text-sm" />
+          <input name="remark" value={remark} onChange={(event) => setRemark(event.target.value)} maxLength={1000} placeholder="เหตุผลในการส่งต่อ (ถ้ามี)" className="h-10 min-w-0 flex-1 rounded-l-md border border-r-0 border-slate-300 bg-white px-3 text-sm" />
           <SpeechSearchButton onText={setRemark} title="พูดเพื่อกรอกเหตุผล" label="พูด" className="h-10 rounded-r-md" />
         </div>
-        <SubmitConfirmButton title={isReturn ? "ยืนยันการส่งกลับงาน" : "ยืนยันการมอบงาน"} message={isReturn ? "ต้องการส่งงานกลับไปยัง Center ต้นทางใช่หรือไม่" : "ยืนยันมอบงานให้ Center ปลายทางใช่หรือไม่"} confirmLabel={isReturn ? "ส่งกลับงาน" : "มอบงาน"} className={`flex h-10 items-center justify-center gap-2 whitespace-nowrap rounded-md px-4 text-sm font-bold text-white ${isReturn ? "bg-[#111827] hover:bg-black" : "bg-amber-600 hover:bg-amber-700"}`}>
-          {isReturn ? "ส่งกลับ Center ต้นทาง" : "มอบงาน"}
+        <SubmitConfirmButton title="ยืนยันการส่งต่องาน" message="ต้องการส่งต่องานให้ทีมที่เลือกใช่หรือไม่" confirmLabel="ส่งต่องาน" className="flex h-10 items-center justify-center gap-2 whitespace-nowrap rounded-md bg-amber-600 px-4 text-sm font-bold text-white hover:bg-amber-700">
+          ส่งต่องาน
         </SubmitConfirmButton>
       </div>
     </form>

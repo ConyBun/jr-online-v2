@@ -5,6 +5,7 @@ import { Clock3, Mail, Search, Star, UserRoundPlus, UsersRound, X } from "lucide
 import LookupPagination from "@/components/lookup-pagination";
 import { EMPLOYEE_LOOKUP_PREFERENCES_CHANGED_EVENT } from "@/components/employee-lookup-preferences";
 import SpeechSearchButton from "@/components/speech-search-button";
+import { WORK_TYPE_CHANGED_EVENT } from "@/components/ranking-select-gate";
 import { withAppBasePath } from "@/lib/app-paths";
 
 export type CcRecipient = {
@@ -61,6 +62,7 @@ export default function CcRecipientLookup({
   const [activeTab, setActiveTab] = useState<LookupTab>("all");
   const [isLoadingSuggestions, setIsLoadingSuggestions] = useState(true);
   const [savingFavoriteKey, setSavingFavoriteKey] = useState("");
+  const [isBreakdown, setIsBreakdown] = useState(false);
   const searchRequestId = useRef(0);
   const searchAbortController = useRef<AbortController | null>(null);
 
@@ -156,6 +158,30 @@ export default function CcRecipientLookup({
   );
 
   useEffect(() => () => searchAbortController.current?.abort(), []);
+
+  useEffect(() => {
+    const updateRequirement = (event: Event) => {
+      const detail = (event as CustomEvent<{ workType?: string; targetUnit?: string }>).detail;
+      const targetUnit = detail?.targetUnit?.toUpperCase() ?? "";
+      const workType = detail?.workType ?? "";
+      setIsBreakdown(
+        workType.includes("Breakdown") ||
+          workType.includes("(JRB)") ||
+          (["UT", "ENG"].includes(targetUnit) && workType === "งานเร่งด่วน"),
+      );
+    };
+
+    window.addEventListener(WORK_TYPE_CHANGED_EVENT, updateRequirement);
+    updateRequirement(
+      new CustomEvent(WORK_TYPE_CHANGED_EVENT, {
+        detail: {
+          workType: document.querySelector<HTMLInputElement>('input[name="workType"]')?.value,
+          targetUnit: document.querySelector<HTMLInputElement>('input[name="targetUnit"]')?.value,
+        },
+      }),
+    );
+    return () => window.removeEventListener(WORK_TYPE_CHANGED_EVENT, updateRequirement);
+  }, []);
 
   useEffect(() => {
     const syncPreferences = (event: Event) => {
@@ -285,11 +311,17 @@ export default function CcRecipientLookup({
 
       <div className="flex items-start justify-between gap-3">
         <div>
-          <label className="block text-[13px] font-semibold leading-5 text-[#374151]">
-            CC / ผู้เกี่ยวข้อง
+          <label className={`block text-[13px] font-semibold leading-5 ${
+            isBreakdown ? "text-red-700" : "text-[#374151]"
+          }`}>
+            CC / ผู้เกี่ยวข้อง{isBreakdown ? <span className="ml-1 text-red-600">*</span> : null}
           </label>
-          <p className="text-[11px] leading-4 text-slate-500">
-            รับอีเมลติดตามสถานะและเปิดดู JR ได้ โดยไม่มีสิทธิ์แก้ไข
+          <p className={`text-[11px] leading-4 ${
+            isBreakdown ? "font-extrabold text-red-700" : "text-slate-500"
+          }`}>
+            {isBreakdown
+              ? "จำเป็นต้องเพิ่มผู้บังคับบัญชาอย่างน้อย 1 คนใน CC ก่อน Submit"
+              : "รับอีเมลติดตามสถานะและเปิดดู JR ได้ โดยไม่มีสิทธิ์แก้ไข"}
           </p>
         </div>
         <span
@@ -304,7 +336,16 @@ export default function CcRecipientLookup({
         </span>
       </div>
 
-      <div className="mt-2 rounded-lg border border-slate-300 bg-slate-50/70 p-2.5">
+      <div className={`mt-2 rounded-lg border p-2.5 ${
+        isBreakdown && recipients.length === 0
+          ? "border-red-300 bg-red-50/70"
+          : "border-slate-300 bg-slate-50/70"
+      }`}>
+        {isBreakdown && recipients.length === 0 ? (
+          <div className="mb-2 rounded-md bg-red-600 px-3 py-2 text-xs font-extrabold text-white">
+            กรุณาเพิ่มผู้บังคับบัญชาใน CC ก่อนกด Submit
+          </div>
+        ) : null}
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex min-w-0 items-center gap-2 text-xs text-slate-600">
             <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-white text-[#7f1d1d] ring-1 ring-slate-200">

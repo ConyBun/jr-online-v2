@@ -35,6 +35,12 @@ export default function DashboardStatusDrilldown({
   const visibleItems = useMemo(() => items, [items]);
   const defaultStatus = visibleItems[0]?.status ?? "";
   const [activeStatus, setActiveStatus] = useState(defaultStatus);
+  const workflowItems = visibleItems.filter((item) =>
+    ["WAIT_APPROVE", "WAIT_ASSIGN", "WAIT_ACCEPT", "ACCEPTED", "CLOSED"].includes(item.status),
+  );
+  const exceptionItems = visibleItems.filter((item) =>
+    ["REVISE", "REJECTED"].includes(item.status),
+  );
   const maxTotal = Math.max(1, ...visibleItems.map((item) => item.total));
   const activeItem = visibleItems.find((item) => item.status === activeStatus) ?? visibleItems[0];
   const activeRows = drilldownItems
@@ -45,9 +51,9 @@ export default function DashboardStatusDrilldown({
     <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
       <div className="mb-5 flex flex-col gap-2 border-b border-slate-100 pb-4 lg:flex-row lg:items-end lg:justify-between">
         <div>
-          <h2 className="text-lg font-bold text-[#111827]">Status Drilldown</h2>
+          <h2 className="text-lg font-bold text-[#111827]">ภาพรวมสถานะและรายการที่ต้องติดตาม</h2>
           <p className="mt-0.5 text-sm text-slate-500">
-            กดแท่งกราฟเพื่อดูว่า JR แต่ละใบกำลังรอใคร และใครเป็นคนเปิดรายการ
+            เลือกสถานะเพื่อดู JR ที่เกี่ยวข้อง ผู้รับผิดชอบ และผู้เปิดรายการ
           </p>
         </div>
         {activeItem ? (
@@ -58,8 +64,57 @@ export default function DashboardStatusDrilldown({
       </div>
 
       {visibleItems.length > 0 ? (
-        <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,0.95fr)_minmax(360px,1.05fr)]">
-          <div className="min-h-[260px] rounded-xl border border-slate-200 bg-slate-50 p-4">
+        <>
+          <section className="mb-5 rounded-xl border border-slate-200 bg-slate-50 p-4">
+            <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+              <div>
+                <h3 className="text-sm font-bold text-[#111827]">ลำดับการดำเนินงาน</h3>
+                <p className="mt-0.5 text-xs font-semibold text-slate-500">
+                  สีคงที่ตามความหมายของแต่ละขั้นตอน
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2 text-[11px] font-bold">
+                <span className="rounded-full bg-amber-100 px-2.5 py-1 text-amber-900">ต้องดำเนินการ</span>
+                <span className="rounded-full bg-green-100 px-2.5 py-1 text-green-900">เสร็จสิ้น</span>
+                <span className="rounded-full bg-red-100 px-2.5 py-1 text-red-900">ข้อยกเว้น</span>
+              </div>
+            </div>
+
+            <div className="mt-4 grid gap-2 sm:grid-cols-2 xl:grid-cols-5">
+              {workflowItems.map((item) => (
+                <StatusFlowButton
+                  key={item.status}
+                  item={item}
+                  active={item.status === activeItem?.status}
+                  onClick={() => setActiveStatus(item.status)}
+                />
+              ))}
+            </div>
+
+            {exceptionItems.length > 0 ? (
+              <div className="mt-3 border-t border-slate-200 pt-3">
+                <div className="mb-2 text-xs font-bold text-slate-500">รายการที่ต้องตรวจสอบเป็นพิเศษ</div>
+                <div className="flex flex-wrap gap-2">
+                  {exceptionItems.map((item) => (
+                    <StatusFlowButton
+                      key={item.status}
+                      item={item}
+                      active={item.status === activeItem?.status}
+                      onClick={() => setActiveStatus(item.status)}
+                      compact
+                    />
+                  ))}
+                </div>
+              </div>
+            ) : null}
+          </section>
+
+          <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,0.95fr)_minmax(360px,1.05fr)]">
+            <div className="min-h-[260px] rounded-xl border border-slate-200 bg-slate-50 p-4">
+              <div className="mb-3 flex items-center justify-between gap-3">
+                <h3 className="text-sm font-bold text-[#111827]">ปริมาณ JR ตามสถานะ</h3>
+                <span className="text-xs font-semibold text-slate-500">กดแท่งกราฟเพื่อดูรายการ</span>
+              </div>
             <div className="grid grid-cols-[44px_minmax(0,1fr)] gap-3">
               <ChartScale maxTotal={maxTotal} />
               <div className="relative min-w-0">
@@ -104,7 +159,11 @@ export default function DashboardStatusDrilldown({
             </div>
           </div>
 
-          <div className="max-h-[560px] space-y-2 overflow-y-auto pr-1">
+            <div className="max-h-[560px] space-y-2 overflow-y-auto pr-1">
+              <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5">
+                <div className="text-xs font-semibold text-slate-500">กำลังแสดงรายการ</div>
+                <div className="mt-0.5 text-sm font-bold text-[#111827]">{activeItem?.label || "-"}</div>
+              </div>
             {activeRows.length > 0 ? (
               activeRows.map((item) => (
                 <Link
@@ -138,14 +197,51 @@ export default function DashboardStatusDrilldown({
                 ไม่มีรายการในสถานะนี้
               </div>
             )}
+            </div>
           </div>
-        </div>
+        </>
       ) : (
         <div className="rounded-lg border border-dashed border-slate-300 bg-slate-50 px-4 py-10 text-center text-sm font-semibold text-slate-500">
           ยังไม่มีข้อมูลสถานะในเดือนนี้
         </div>
       )}
     </section>
+  );
+}
+
+function StatusFlowButton({
+  item,
+  active,
+  onClick,
+  compact = false,
+}: {
+  item: DashboardStatusChartItem;
+  active: boolean;
+  onClick: () => void;
+  compact?: boolean;
+}) {
+  const tone = getStatusTone(item.color);
+
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={[
+        "rounded-lg border text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7f1d1d] focus-visible:ring-offset-2",
+        compact ? "min-w-44 px-3 py-2" : "px-3 py-3",
+        active ? tone.activeClass : "border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50",
+      ].join(" ")}
+    >
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <div className="truncate text-sm font-bold text-[#111827]">{item.label}</div>
+          <div className="mt-0.5 truncate text-[11px] font-bold text-slate-500">{item.status}</div>
+        </div>
+        <span className={`rounded-full px-2 py-0.5 text-sm font-bold tabular-nums ${tone.countClass}`}>
+          {item.total}
+        </span>
+      </div>
+    </button>
   );
 }
 
@@ -186,20 +282,44 @@ function PersonLine({ label, value }: { label: string; value: string }) {
 function getBarClass(color: string | null, active: boolean) {
   const ring = active ? "ring-2 ring-[#111827] ring-offset-2 ring-offset-slate-50" : "";
 
+  return `${getStatusTone(color).barClass} ${ring}`;
+}
+
+function getStatusTone(color: string | null) {
   switch (color) {
     case "green":
     case "emerald":
-      return `bg-green-600 ${ring}`;
+      return {
+        barClass: "bg-green-600",
+        activeClass: "border-green-300 bg-green-50",
+        countClass: "bg-green-600 text-white",
+      };
     case "red":
     case "rose":
-      return `bg-red-600 ${ring}`;
+      return {
+        barClass: "bg-red-600",
+        activeClass: "border-red-300 bg-red-50",
+        countClass: "bg-red-600 text-white",
+      };
     case "amber":
     case "orange":
     case "yellow":
-      return `bg-amber-500 ${ring}`;
+      return {
+        barClass: "bg-amber-500",
+        activeClass: "border-amber-300 bg-amber-50",
+        countClass: "bg-amber-500 text-white",
+      };
     case "blue":
-      return `bg-blue-600 ${ring}`;
+      return {
+        barClass: "bg-blue-600",
+        activeClass: "border-blue-300 bg-blue-50",
+        countClass: "bg-blue-600 text-white",
+      };
     default:
-      return `bg-slate-600 ${ring}`;
+      return {
+        barClass: "bg-slate-600",
+        activeClass: "border-slate-300 bg-slate-100",
+        countClass: "bg-slate-600 text-white",
+      };
   }
 }

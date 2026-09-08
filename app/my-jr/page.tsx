@@ -70,6 +70,8 @@ export default async function MyJrPage({ searchParams }: MyJrPageProps) {
   const month = normalizeMonth(getValue(params.month));
   const showAllMonths = getValue(params.all) === "1";
   const activeView = getValue(params.view) === "action" ? "action" : "all";
+  const draftPage = getPositiveInt(getValue(params.draftPage), 1);
+  const submittedPage = getPositiveInt(getValue(params.submittedPage), 1);
   const monthRange = showAllMonths ? null : getMonthRange(month);
   const identityValues = await getUserIdentityValues(user);
   const [draftRows, jrRows] = await Promise.all([
@@ -179,6 +181,8 @@ export default async function MyJrPage({ searchParams }: MyJrPageProps) {
           month={month}
           showAllMonths={showAllMonths}
           activeView={activeView}
+          initialDraftPage={draftPage}
+          initialSubmittedPage={submittedPage}
         />
       </section>
     </main>
@@ -521,6 +525,11 @@ function getValue(value: string | string[] | undefined) {
   }
 
   return value ?? "";
+}
+
+function getPositiveInt(value: string, fallback: number) {
+  const parsed = Number(value);
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback;
 }
 
 function normalizeMonth(value: string) {

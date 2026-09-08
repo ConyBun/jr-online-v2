@@ -11,6 +11,7 @@ type RankingSelectGateProps = {
   options: RankingOption[];
   defaultValue?: string;
   initialWorkType?: string;
+  initialTargetUnit?: string;
 };
 
 const WORK_TYPE_CHANGED_EVENT = "jr-work-type-changed";
@@ -19,20 +20,23 @@ export default function RankingSelectGate({
   options,
   defaultValue = "",
   initialWorkType = "",
+  initialTargetUnit = "",
 }: RankingSelectGateProps) {
   const [workType, setWorkType] = useState(initialWorkType);
+  const [targetUnit, setTargetUnit] = useState(initialTargetUnit);
   const [ranking, setRanking] = useState(defaultValue);
 
-  const isBreakdown = workType.includes("Breakdown");
+  const isBreakdown = workType.includes("Breakdown") ||
+    workType.includes("(JRB)") ||
+    ((targetUnit === "UT" || targetUnit === "ENG") && workType === "งานเร่งด่วน");
   const visibleRanking = ranking === "B1" ? "" : ranking;
 
   useEffect(() => {
     const updateWorkType = (event: Event) => {
-      const selectedWorkType = (
-        event as CustomEvent<{ workType?: string }>
-      ).detail?.workType;
+      const detail = (event as CustomEvent<{ workType?: string; targetUnit?: string }>).detail;
 
-      setWorkType(selectedWorkType ?? "");
+      setWorkType(detail?.workType ?? "");
+      setTargetUnit(detail?.targetUnit ?? "");
     };
 
     window.addEventListener(WORK_TYPE_CHANGED_EVENT, updateWorkType);

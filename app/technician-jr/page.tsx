@@ -45,8 +45,12 @@ const QUEUE_PAGE_SIZE = 5;
 type TechnicianTaskRow = {
   jr_asg_id: string;
   jr_asg_unit: string;
+  jr_asg_emp_no: string | null;
+  jr_asg_emp_name: string | null;
   jr_asg_status: string | null;
   jr_asg_accept_dt: string | null;
+  assigned_by_id: string | null;
+  assigned_by_name: string | null;
   jr_req_id: string;
   jr_req_no: string;
   jr_req_status: string | null;
@@ -257,6 +261,7 @@ export default async function TechnicianJrPage({
                       (member) => member.jr_team_asg_id === activeTask.jr_asg_id,
                     )}
                     cmmsUrl={cmmsUrl}
+                    returnHref={`${getQueuePageHref("/technician-jr", queueMode, month, queuePageInfo.page, showAllQueue, searchText)}&assignmentId=${encodeURIComponent(activeTask.jr_asg_id)}`}
                   />
                 </div>
               ) : (
@@ -367,6 +372,7 @@ function TechnicianTaskQueue({
         {rows.map((row) => {
           const isActive = row.jr_asg_id === activeAssignmentId;
           const isAssigned = row.jr_asg_status === "ASSIGNED";
+          const isSelectedDark = isActive;
 
           return (
             <Link
@@ -375,39 +381,44 @@ function TechnicianTaskQueue({
               className={[
                 "block rounded-lg border p-3 text-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7f1d1d] focus-visible:ring-offset-2",
                 isActive
-                  ? "border-[#7f1d1d] bg-red-50"
-                  : "border-slate-200 bg-slate-50 hover:border-[#7f1d1d]/50 hover:bg-white",
+                  ? isAssigned
+                    ? "border-amber-800 bg-amber-800 text-white"
+                    : "border-green-800 bg-green-800 text-white"
+                  : isAssigned
+                    ? "border-amber-200 bg-amber-50 hover:border-amber-400 hover:bg-amber-100"
+                    : "border-green-200 bg-green-50 hover:border-green-400 hover:bg-green-100",
               ].join(" ")}
             >
               <div className="flex items-center justify-between gap-2">
-                <div className="truncate font-bold text-[#111827]">
+                <div className={`truncate font-bold ${isSelectedDark ? "text-white" : "text-[#111827]"}`}>
                   {row.jr_req_no}
                 </div>
                 <span className="rounded-full bg-[#111827] px-2 py-0.5 text-[11px] font-bold text-white">
                   {row.jr_asg_unit}
                 </span>
               </div>
-              <div className="mt-1 truncate text-xs text-slate-500">
+              <div className={`mt-1 truncate text-xs ${isSelectedDark ? "text-white/80" : "text-slate-500"}`}>
                 {row.jr_req_work_type || "-"}
               </div>
               <div className="mt-2 flex items-center justify-between gap-2">
-                <span className="truncate text-xs text-slate-500">
+                <span
+                  title={row.jr_req_emp_name || "-"}
+                  className={`min-w-0 flex-1 truncate whitespace-nowrap text-xs ${isSelectedDark ? "text-white/85" : "text-slate-500"}`}
+                >
                   {row.jr_req_emp_name || "-"}
                 </span>
                 <span
+                  title={formatPersonDisplay(row.jr_asg_emp_name, row.jr_asg_emp_no)}
                   className={[
-                    "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold",
+                    "inline-flex max-w-[54%] items-center rounded-full px-2 py-0.5 text-[11px] font-bold",
                     isAssigned
                       ? "bg-amber-100 text-amber-800"
                       : "bg-green-100 text-green-800",
                   ].join(" ")}
                 >
-                  {isAssigned ? (
-                    <Clock3 size={12} />
-                  ) : (
-                    <CheckCircle2 size={12} />
-                  )}
-                  {formatAssignmentStatus(row.jr_asg_status)}
+                  <span className="truncate whitespace-nowrap">
+                    {formatPersonDisplay(row.jr_asg_emp_name, row.jr_asg_emp_no)}
+                  </span>
                 </span>
               </div>
             </Link>
@@ -433,11 +444,13 @@ function TaskCard({
   technicianTeamCode,
   teamMembers,
   cmmsUrl,
+  returnHref,
 }: {
   task: TechnicianTaskRow;
   technicianTeamCode: string;
   teamMembers: JrAssignmentTeamMember[];
   cmmsUrl: string;
+  returnHref: string;
 }) {
   const isClosedByRequest =
     task.jr_req_status === "CLOSED" || task.jr_req_status === "IN_PROGRESS";
@@ -516,7 +529,7 @@ function TaskCard({
 
       <div id="technician-section-open-jr" className="mt-4 flex scroll-mt-28 flex-wrap justify-end gap-3">
         <Link
-          href={`/preview-jr?jrId=${encodeURIComponent(task.jr_req_id)}&from=technician`}
+          href={`/preview-jr?jrId=${encodeURIComponent(task.jr_req_id)}&from=technician&returnTo=${encodeURIComponent(returnHref)}`}
           className="flex h-10 items-center gap-2 rounded-md border border-slate-300 bg-white px-4 text-sm font-bold text-[#111827] hover:bg-slate-100"
         >
           <Eye size={16} />
@@ -558,6 +571,33 @@ function TaskCard({
           </div>
         )}
       </div>
+      </div>
+
+      <div className="mt-4 flex flex-wrap justify-end gap-2">
+        <div
+          className={[
+            "rounded-md px-3 py-2 text-right text-xs font-bold",
+            isAccepted
+              ? "border border-green-800/50 bg-green-950 text-green-100"
+              : "border border-amber-300 bg-amber-50 text-amber-950",
+          ].join(" ")}
+        >
+          <div className="text-[11px] font-semibold opacity-75">ช่างผู้รับผิดชอบ</div>
+          <div>{formatPersonDisplay(task.jr_asg_emp_name, task.jr_asg_emp_no)}</div>
+        </div>
+        <div
+          className={[
+            "max-w-full rounded-md px-3 py-2 text-right text-xs font-bold",
+            isAccepted
+              ? "border border-green-800/50 bg-green-950 text-green-100"
+              : "border border-amber-300 bg-amber-50 text-amber-950",
+          ].join(" ")}
+        >
+          <div className="text-[11px] font-semibold opacity-75">จ่ายงานโดย</div>
+          <div className="max-w-52 truncate" title={formatPersonDisplay(task.assigned_by_name, task.assigned_by_id)}>
+            {formatPersonDisplay(task.assigned_by_name, task.assigned_by_id)}
+          </div>
+        </div>
       </div>
 
       <div id="technician-section-team" className="scroll-mt-28">
@@ -776,8 +816,8 @@ function QueueTabs({
   compact?: boolean;
 }) {
   const tabs: Array<{ value: QueueMode; label: string; hint: string }> = [
-    { value: "open", label: "ยังไม่เสร็จ", hint: "รอช่างกดรับงาน" },
-    { value: "done", label: "เสร็จแล้ว", hint: "รับงานแล้ว / ปิดงานแล้ว" },
+    { value: "open", label: "รอรับงาน", hint: "งานที่ต้องกดรับ" },
+    { value: "done", label: "รับงานแล้ว", hint: "ดำเนินงานแล้ว / ปิดงานแล้ว" },
   ];
 
   return (
@@ -797,12 +837,26 @@ function QueueTabs({
             className={[
               "min-h-14 rounded-lg px-3 py-2 text-center transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7f1d1d] focus-visible:ring-offset-2",
               isActive
-                ? "bg-[#111827] text-white shadow-sm"
-                : "bg-white text-slate-600 hover:bg-slate-100",
+                ? tab.value === "open"
+                  ? "bg-blue-900 text-white shadow-sm"
+                  : "bg-green-800 text-white shadow-sm"
+                : tab.value === "open"
+                  ? "bg-blue-100 text-blue-900 hover:bg-blue-200"
+                  : "bg-green-100 text-green-900 hover:bg-green-200",
             ].join(" ")}
           >
             <div className="text-sm font-bold">{tab.label}</div>
-            <div className={isActive ? "text-[11px] text-slate-300" : "text-[11px] text-slate-400"}>
+            <div
+              className={
+                isActive
+                  ? tab.value === "open"
+                    ? "text-[11px] text-blue-100"
+                    : "text-[11px] text-green-100"
+                  : tab.value === "open"
+                    ? "text-[11px] text-blue-700"
+                    : "text-[11px] text-green-700"
+              }
+            >
               {tab.hint}
             </div>
           </Link>
@@ -1012,8 +1066,12 @@ async function getTechnicianTasks(
     SELECT TOP (100)
       CONVERT(varchar(30), a.jr_asg_id) AS jr_asg_id,
       a.jr_asg_unit,
+      a.jr_asg_emp_no,
+      a.jr_asg_emp_name,
       a.jr_asg_status,
       CONVERT(varchar(16), a.jr_asg_accept_dt, 120) AS jr_asg_accept_dt,
+      assignment_log.assigned_by_id,
+      assignment_log.assigned_by_name,
       CONVERT(varchar(30), r.jr_req_id) AS jr_req_id,
       r.jr_req_no,
       r.jr_req_status,
@@ -1045,6 +1103,25 @@ async function getTechnicianTasks(
       ON r.jr_req_id = a.jr_asg_req_id
     LEFT JOIN dbo.jr_status s
       ON s.jr_status_code = r.jr_req_status
+    OUTER APPLY (
+      SELECT TOP (1)
+        COALESCE(l.jr_log_by, a.jr_asg_cr_by) AS assigned_by_id,
+        NULLIF(LTRIM(RTRIM(CONCAT(
+          COALESCE(dispatcher.emp_th_firstname, dispatcher.emp_en_firstname, ''),
+          ' ',
+          COALESCE(dispatcher.emp_th_lastname, dispatcher.emp_en_lastname, '')
+        ))), '') AS assigned_by_name
+      FROM dbo.jr_log l
+      LEFT JOIN dbo.emp_mstr dispatcher
+        ON dispatcher.emp_person_num = l.jr_log_by
+        OR dispatcher.emp_scg_emp_id = l.jr_log_by
+        OR dispatcher.emp_user_id = l.jr_log_by
+        OR dispatcher.emp_email_bus = l.jr_log_by
+      WHERE l.jr_log_req_id = a.jr_asg_req_id
+        AND l.jr_log_action = ${"ASSIGN"}
+        AND l.jr_log_remark LIKE CONCAT(${"%"}, a.jr_asg_unit, ${":"}, a.jr_asg_emp_no, ${"%"})
+      ORDER BY l.jr_log_dt DESC, l.jr_log_id DESC
+    ) assignment_log
     WHERE (
       ${isAdmin ? 1 : 0} = 1
       OR a.jr_asg_emp_no IN (${Prisma.join(safeIdentityValues)})

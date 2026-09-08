@@ -8,8 +8,9 @@ import SubmitConfirmButton from "@/components/submit-confirm-button";
 import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/db";
 import { getJrDraft } from "@/lib/jr-draft";
+import { getJrAssignments } from "@/lib/jr-assignment";
 import { getTodayJrNoPreview } from "@/lib/jr-number";
-import { getUserRoleAccess, isAdminUser, normalizeRole } from "@/lib/roles";
+import { getUserRoleAccess, hasDispatcherRoleCode, hasTechnicianRoleCode, normalizeRole } from "@/lib/roles";
 import { verifySessionToken, type SessionUser } from "@/lib/session";
 import {
   ArrowLeftCircle,
@@ -19,6 +20,8 @@ import {
   Mail,
   Paperclip,
   RotateCcw,
+  Send,
+  Wrench,
 } from "lucide-react";
 import { withAppBasePath } from "@/lib/app-paths";
 import FormSpeechTextarea from "@/components/form-speech-textarea";
@@ -117,11 +120,15 @@ export default async function PreviewJrPage({ searchParams }: PreviewJrPageProps
   if (!token) redirect(`/login?next=${encodeURIComponent(getPreviewNextPath(params))}`);
 
   const user = await verifySessionToken(token);
-  const isAdmin = await isAdminUser(user);
+  const roleAccess = await getUserRoleAccess(user);
+  const isAdmin = roleAccess.isAdmin;
   const draftId = getValue(params.draftId);
   const jrId = getValue(params.jrId);
   const intent = getApprovalIntent(getValue(params.intent));
-  const returnTarget = getPreviewReturnTarget(getValue(params.from));
+  const returnTarget = getPreviewReturnTarget(
+    getValue(params.from),
+    getValue(params.returnTo),
+  );
   const reminded = getValue(params.reminded) === "1";
   const approvalError = getValue(params.approvalError);
   const draft = draftId ? await getJrDraft(draftId, user) : null;
@@ -197,6 +204,18 @@ export default async function PreviewJrPage({ searchParams }: PreviewJrPageProps
       submitted.data.creatorId,
       submitted.data.updaterId,
     ) || isAdmin);
+  const roleNavigation =
+    submitted && ["my-jr", "main"].includes(getValue(params.from))
+      ? await getMyJrRoleNavigation({
+          jrId,
+          status: submitted.data.status,
+          user,
+          isAdmin,
+          canDispatch: isAdmin || hasDispatcherRoleCode(roleAccess.roleCodes),
+          canTechnician: hasTechnicianRoleCode(roleAccess.roleCodes),
+          showAllAssignments: getValue(params.from) === "main",
+        })
+      : null;
 
   return (
     <main className="min-h-screen bg-[#0f1115] px-10 py-8 text-[#111827] print:bg-white print:px-0 print:py-0">
@@ -240,6 +259,8 @@ export default async function PreviewJrPage({ searchParams }: PreviewJrPageProps
           canRequesterManageApproval={canRequesterManageApproval}
           returnHref={returnTarget.href}
           returnLabel={returnTarget.label}
+          assignmentHref={roleNavigation?.assignmentHref}
+          technicianHref={roleNavigation?.technicianHref}
         />
 
       <section className="jr-print-page relative isolate mx-auto max-w-5xl overflow-hidden rounded-xl border border-slate-300 bg-white px-8 py-7 shadow-2xl print:max-w-none print:rounded-none print:border-0 print:px-0 print:py-0 print:shadow-none">
@@ -789,11 +810,15 @@ function JrSideActions({
   canRequesterManageApproval,
   returnHref,
   returnLabel,
+  assignmentHref,
+  technicianHref,
 }: {
   jrId: string;
   canRequesterManageApproval: boolean;
   returnHref: string;
   returnLabel: string;
+  assignmentHref?: string;
+  technicianHref?: string;
 }) {
   return (
     <div className="no-print h-fit rounded-2xl border border-white/10 bg-[#171a22] p-4 text-white shadow-2xl lg:sticky lg:top-8">
@@ -834,6 +859,26 @@ function JrSideActions({
               </SubmitConfirmButton>
             </form>
           </>
+        ) : null}
+
+        {assignmentHref ? (
+          <Link
+            href={assignmentHref}
+            className="flex h-10 w-full items-center justify-center gap-2 rounded-md bg-[#7f1d1d] px-3 text-xs font-bold text-white shadow-md hover:bg-[#991b1b]"
+          >
+            <Send size={16} />
+            ไปหน้าจ่ายงาน
+          </Link>
+        ) : null}
+
+        {technicianHref ? (
+          <Link
+            href={technicianHref}
+            className="flex h-10 w-full items-center justify-center gap-2 rounded-md bg-slate-700 px-3 text-xs font-bold text-white shadow-md hover:bg-slate-800"
+          >
+            <Wrench size={16} />
+            ไปหน้างานช่าง
+          </Link>
         ) : null}
 
         <Link
@@ -1407,11 +1452,32 @@ function getValue(value: string | string[] | undefined) {
   return value ?? "";
 }
 
-function getPreviewReturnTarget(value: string) {
+function getPreviewReturnTarget(value: string, returnTo = "") {
   if (value === "technician") {
     return {
-      href: "/technician-jr",
+      href: isTechnicianReturnHref(returnTo) ? returnTo : "/technician-jr",
       label: "กลับหน้างานช่าง",
+    } as const;
+  }
+
+  if (value === "center") {
+    return {
+      href: "/assigned-jr",
+      label: "กลับหน้ามอบหมายงาน",
+    } as const;
+  }
+
+  if (value === "my-jr") {
+    return {
+      href: isMyJrReturnHref(returnTo) ? returnTo : "/my-jr",
+      label: "กลับ My JR",
+    } as const;
+  }
+
+  if (value === "main") {
+    return {
+      href: isMainReturnHref(returnTo) ? returnTo : "/main",
+      label: "กลับหน้า Calendar",
     } as const;
   }
 
@@ -1419,6 +1485,18 @@ function getPreviewReturnTarget(value: string) {
     href: "/my-jr",
     label: "กลับ My JR",
   } as const;
+}
+
+function isMyJrReturnHref(value: string) {
+  return value === "/my-jr" || value.startsWith("/my-jr?");
+}
+
+function isTechnicianReturnHref(value: string) {
+  return value === "/technician-jr" || value.startsWith("/technician-jr?");
+}
+
+function isMainReturnHref(value: string) {
+  return value === "/main" || value.startsWith("/main?");
 }
 
 function canCurrentUserManageSubmittedJr(
@@ -1435,6 +1513,56 @@ function canCurrentUserManageSubmittedJr(
     .filter((value): value is string => Boolean(value));
 
   return userValues.some((value) => allowedValues.includes(value));
+}
+
+async function getMyJrRoleNavigation({
+  jrId,
+  status,
+  user,
+  isAdmin,
+  canDispatch,
+  canTechnician,
+  showAllAssignments,
+}: {
+  jrId: string;
+  status: string;
+  user: SessionUser;
+  isAdmin: boolean;
+  canDispatch: boolean;
+  canTechnician: boolean;
+  showAllAssignments: boolean;
+}) {
+  const assignmentHref = canDispatch
+    ? `/assigned-jr?queue=${getAssignmentQueueMode(status)}${showAllAssignments ? "&all=1" : ""}&jrId=${encodeURIComponent(jrId)}`
+    : undefined;
+
+  if (!canTechnician || isAdmin) {
+    return { assignmentHref };
+  }
+
+  const identityValues = await getPreviewIdentityValues(user);
+  const normalizedIdentityValues = new Set(
+    identityValues.map((value) => value.trim().replace(/-/g, "").toLowerCase()),
+  );
+  const assignments = await getJrAssignments(jrId);
+  const assignment = assignments.find((item) => {
+    if (!["ASSIGNED", "ACCEPTED"].includes(item.jr_asg_status || "")) return false;
+
+    return [item.jr_asg_emp_no, item.jr_asg_email]
+      .filter(isNonEmptyString)
+      .some((value) => normalizedIdentityValues.has(value.trim().replace(/-/g, "").toLowerCase()));
+  });
+
+  return {
+    assignmentHref,
+    technicianHref: assignment
+      ? `/technician-jr?queue=${assignment.jr_asg_status === "ASSIGNED" ? "open" : "done"}&assignmentId=${encodeURIComponent(assignment.jr_asg_id)}`
+      : undefined,
+  };
+}
+
+function getAssignmentQueueMode(status: string) {
+  return ["WAIT_ASSIGN", "APPROVED", "TEC_REJECT"].includes(status) ? "open" : "done";
 }
 
 async function getPreviewIdentityValues(user: SessionUser) {

@@ -40,6 +40,7 @@ export async function POST(request: Request) {
     FROM dbo.jr_req
     WHERE jr_req_id = ${jrId}
       AND jr_req_status = ${"WAIT_APPROVE"}
+      AND ISNULL(jr_req_is_active, 1) = 1
       AND (
         jr_req_emp_no = ${user.id}
         OR ${isAdmin ? 1 : 0} = 1

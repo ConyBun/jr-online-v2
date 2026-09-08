@@ -24,7 +24,6 @@ import { ensureJrVisibilityColumn } from "@/lib/jr-visibility";
 import {
   ensureJrRoutingColumns,
   getJrNumberPlantCode,
-  getTargetPlantValidationError,
 } from "@/lib/jr-routing";
 
 export type JrRequestInput = {
@@ -173,8 +172,10 @@ export async function createJrRequest(input: JrRequestInput, user: SessionUser) 
   const dateKey = getBangkokDateKey();
   const jrNumberPlantCode = getJrNumberPlantCode(input, user);
   const jrNoPrefix = jrNumberPlantCode ? `${jrNumberPlantCode.trim().toUpperCase()}-` : "";
-  const waitApproveSeq = getDefaultStatusSeq(JR_STATUS.WAIT_APPROVE);
-  const waitApproveSeqSup = getDefaultStatusSeqSup(JR_STATUS.WAIT_APPROVE);
+  const bypassApproval = isBreakdownRequest(input);
+  const submittedStatus = bypassApproval ? JR_STATUS.WAIT_ASSIGN : JR_STATUS.WAIT_APPROVE;
+  const submittedStatusSeq = getDefaultStatusSeq(submittedStatus);
+  const submittedStatusSeqSup = getDefaultStatusSeqSup(submittedStatus);
   const auditUserId = await getAuditUserId(user);
 
   await ensureJrRequestColumns();
@@ -253,9 +254,9 @@ export async function createJrRequest(input: JrRequestInput, user: SessionUser) 
         ${input.costElementName || null},
         ${input.workDetail || null},
         ${input.operationStatus || null},
-        ${JR_STATUS.WAIT_APPROVE},
-        ${waitApproveSeq},
-        ${waitApproveSeqSup},
+        ${submittedStatus},
+        ${submittedStatusSeq},
+        ${submittedStatusSeqSup},
         ${null},
         ${auditUserId},
         SYSDATETIME(),
@@ -273,7 +274,7 @@ export async function createJrRequest(input: JrRequestInput, user: SessionUser) 
         ...whoCanReadCandidates,
       ]);
 
-      const approvers = parseApprovers(input.approvers);
+      const approvers = bypassApproval ? [] : parseApprovers(input.approvers);
 
       for (const approver of approvers) {
         const approverEmail = await resolveApproverEmail(tx, approver, input);
@@ -359,10 +360,10 @@ export async function createJrRequest(input: JrRequestInput, user: SessionUser) 
           ${jrNo},
           ${"SUBMIT"},
           ${JR_STATUS.DRAFT},
-          ${JR_STATUS.WAIT_APPROVE},
+          ${submittedStatus},
           ${user.id},
           SYSDATETIME(),
-          ${`Create JR ${jrNo} and submit for approval`}
+          ${bypassApproval ? `Create JR ${jrNo} and send directly to Center` : `Create JR ${jrNo} and submit for approval`}
         )
       `;
     }
@@ -370,6 +371,7 @@ export async function createJrRequest(input: JrRequestInput, user: SessionUser) 
     return {
       id: insertedRows[0]?.jr_req_id.toString() ?? "",
       jrNo: insertedRows[0]?.jr_req_no ?? jrNo,
+      submittedDirectly: bypassApproval,
     };
   });
 }
@@ -389,8 +391,10 @@ export async function submitDraftJrRequest(
   const dateKey = getBangkokDateKey();
   const jrNumberPlantCode = getJrNumberPlantCode(input, user);
   const jrNoPrefix = jrNumberPlantCode ? `${jrNumberPlantCode.trim().toUpperCase()}-` : "";
-  const waitApproveSeq = getDefaultStatusSeq(JR_STATUS.WAIT_APPROVE);
-  const waitApproveSeqSup = getDefaultStatusSeqSup(JR_STATUS.WAIT_APPROVE);
+  const bypassApproval = isBreakdownRequest(input);
+  const submittedStatus = bypassApproval ? JR_STATUS.WAIT_ASSIGN : JR_STATUS.WAIT_APPROVE;
+  const submittedStatusSeq = getDefaultStatusSeq(submittedStatus);
+  const submittedStatusSeqSup = getDefaultStatusSeqSup(submittedStatus);
   const auditUserId = await getAuditUserId(user);
 
   if (!/^\d+$/.test(draftId)) {
@@ -461,9 +465,9 @@ export async function submitDraftJrRequest(
           jr_req_ac_name = ${input.costElementName || null},
           jr_req_detail = ${input.workDetail || null},
           jr_req_op_status = ${input.operationStatus || null},
-          jr_req_status = ${JR_STATUS.WAIT_APPROVE},
-          jr_req_status_seq = ${waitApproveSeq},
-          jr_req_status_seq_sup = ${waitApproveSeqSup},
+          jr_req_status = ${submittedStatus},
+          jr_req_status_seq = ${submittedStatusSeq},
+          jr_req_status_seq_sup = ${submittedStatusSeqSup},
           jr_req_draft_data = NULL,
           jr_req_upd_by = ${auditUserId},
           jr_req_upd_dt = SYSDATETIME()
@@ -473,7 +477,7 @@ export async function submitDraftJrRequest(
     const whoCanReadCandidates = await getWhoCanReadCandidates(tx, input, user);
     await syncJrWhoCanReadUsers(tx, draft.jr_req_id, [...whoCanReadCandidates]);
 
-    const approvers = parseApprovers(input.approvers);
+    const approvers = bypassApproval ? [] : parseApprovers(input.approvers);
 
     for (const approver of approvers) {
       const approverEmail = await resolveApproverEmail(tx, approver, input);
@@ -563,16 +567,17 @@ export async function submitDraftJrRequest(
         ${jrNo},
         ${"SUBMIT"},
         ${JR_STATUS.DRAFT},
-        ${JR_STATUS.WAIT_APPROVE},
+        ${submittedStatus},
         ${user.id},
         SYSDATETIME(),
-        ${`Submit draft JR ${jrNo} for approval`}
+        ${bypassApproval ? `Submit draft JR ${jrNo} directly to Center` : `Submit draft JR ${jrNo} for approval`}
       )
     `;
 
     return {
       id: draft.jr_req_id.toString(),
       jrNo,
+      submittedDirectly: bypassApproval,
     };
   });
 }
@@ -701,8 +706,10 @@ export async function resubmitRevisedJrRequest(
 ) {
   const isAdmin = await isAdminUser(user);
   const missingFields = validateJrRequestInput(input);
-  const waitApproveSeq = getDefaultStatusSeq(JR_STATUS.WAIT_APPROVE);
-  const waitApproveSeqSup = getDefaultStatusSeqSup(JR_STATUS.WAIT_APPROVE);
+  const bypassApproval = isBreakdownRequest(input);
+  const submittedStatus = bypassApproval ? JR_STATUS.WAIT_ASSIGN : JR_STATUS.WAIT_APPROVE;
+  const submittedStatusSeq = getDefaultStatusSeq(submittedStatus);
+  const submittedStatusSeqSup = getDefaultStatusSeqSup(submittedStatus);
   const auditUserId = await getAuditUserId(user);
   await ensureJrRequestColumns();
 
@@ -761,9 +768,9 @@ export async function resubmitRevisedJrRequest(
           jr_req_ac_name = ${input.costElementName || null},
           jr_req_detail = ${input.workDetail || null},
           jr_req_op_status = ${input.operationStatus || null},
-          jr_req_status = ${JR_STATUS.WAIT_APPROVE},
-          jr_req_status_seq = ${waitApproveSeq},
-          jr_req_status_seq_sup = ${waitApproveSeqSup},
+          jr_req_status = ${submittedStatus},
+          jr_req_status_seq = ${submittedStatusSeq},
+          jr_req_status_seq_sup = ${submittedStatusSeqSup},
           jr_req_upd_by = ${auditUserId},
           jr_req_upd_dt = SYSDATETIME()
       WHERE jr_req_id = ${jrId}
@@ -784,7 +791,7 @@ export async function resubmitRevisedJrRequest(
       WHERE jr_appr_req_id = ${jrId}
     `;
 
-    const approvers = parseApprovers(input.approvers);
+    const approvers = bypassApproval ? [] : parseApprovers(input.approvers);
 
     for (const approver of approvers) {
       const approverEmail = await resolveApproverEmail(tx, approver, input);
@@ -874,16 +881,17 @@ export async function resubmitRevisedJrRequest(
         ${existing.jr_req_no},
         ${"RESUBMIT"},
         ${"REVISE"},
-        ${"WAIT_APPROVE"},
+        ${submittedStatus},
         ${user.id},
         SYSDATETIME(),
-        ${`Revise JR ${existing.jr_req_no} and resubmit for approval`}
+        ${bypassApproval ? `Revise JR ${existing.jr_req_no} and send directly to Center` : `Revise JR ${existing.jr_req_no} and resubmit for approval`}
       )
     `;
 
     return {
       id: existing.jr_req_id.toString(),
       jrNo: existing.jr_req_no,
+      submittedDirectly: bypassApproval,
     };
   });
 }
@@ -1197,8 +1205,7 @@ export class JrRequestValidationError extends Error {
 }
 
 export function validateJrRequestInput(input: JrRequestInput) {
-  const isBreakdown = input.workType.includes("Breakdown");
-  const targetPlantError = getTargetPlantValidationError(input);
+  const isBreakdown = isBreakdownRequest(input);
   const requiresCapexAttachment =
     input.accountingCostType.trim().toUpperCase() === "CAPEX" &&
     !hasAttachmentInput(input);
@@ -1213,10 +1220,8 @@ export function validateJrRequestInput(input: JrRequestInput) {
     ["requestDate", "วันที่ผู้ขอต้องการ"],
     ["accountingCostType", "ประเภทค่าใช้จ่ายทางบัญชี"],
     ["workType", "ประเภทงาน"],
-    ...(targetPlantError
-      ? ([["targetPlant", targetPlantError]] as Array<[keyof JrRequestInput, string]>)
-      : []),
-    ["approvers", "ผู้อนุมัติ"],
+    ...(isBreakdown ? [] : ([["approvers", "ผู้อนุมัติ"]] as Array<[keyof JrRequestInput, string]>)),
+    ...(isBreakdown ? ([["ccRecipients", "งาน BD ต้องเพิ่มผู้บังคับบัญชาใน CC"]] as Array<[keyof JrRequestInput, string]>) : []),
     ...(isBreakdown ? [] : ([["ranking", "Ranking"]] as Array<[keyof JrRequestInput, string]>)),
     ["workDetail", "รายละเอียดงาน"],
     ["operationStatus", "Operation status"],
@@ -1275,6 +1280,13 @@ export function getJrRequestInput(formData: FormData): JrRequestInput {
     attachmentMeta: getString(formData, "attachmentMeta"),
     attachmentExistingTouched: getString(formData, "attachmentExistingTouched"),
   };
+}
+
+function isBreakdownRequest(input: Pick<JrRequestInput, "targetUnit" | "workType">) {
+  const targetUnit = input.targetUnit.trim().toUpperCase();
+  return input.workType.includes("Breakdown") ||
+    input.workType.includes("(JRB)") ||
+    (["UT", "ENG"].includes(targetUnit) && input.workType === "งานเร่งด่วน");
 }
 
 export function parseCcRecipients(value?: string | null): JrCcRecipient[] {

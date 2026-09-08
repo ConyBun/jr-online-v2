@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { withAppBasePath } from "@/lib/app-paths";
 
 const CMMS_URL =
   process.env.CMMS_BASE_URL?.trim() ||
@@ -90,7 +89,7 @@ export default async function EmailAssignmentResultPage({
           ) : null}
 
           <Link
-            href={withAppBasePath("/main")}
+            href="/main"
             className="inline-flex h-11 items-center rounded-md bg-green-600 px-8 text-sm font-bold text-white hover:bg-green-700"
           >
             กลับหน้าเมน

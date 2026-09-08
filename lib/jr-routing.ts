@@ -5,12 +5,6 @@ export type JrTargetUnit = "M" | "UT" | "ENG";
 
 export const JR_TARGET_UNITS: readonly JrTargetUnit[] = ["M", "UT", "ENG"] as const;
 
-const RANKS_THAT_ROUTE_TO_BREAKDOWN: Record<JrTargetUnit, readonly string[]> = {
-  M: [],
-  UT: ["B1"],
-  ENG: ["B1"],
-};
-
 export function normalizeJrTargetUnit(
   value?: string | null,
   legacyWorkType?: string | null,
@@ -47,29 +41,10 @@ export function shouldRouteJrToBreakdown(input: {
   workType?: string | null;
 }) {
   const targetUnit = normalizeJrTargetUnit(input.targetUnit, input.workType);
-  const ranking = normalizeCode(input.ranking);
-
-  if (RANKS_THAT_ROUTE_TO_BREAKDOWN[targetUnit].includes(ranking)) {
-    return true;
-  }
-
-  return input.workType?.toLowerCase().includes("breakdown") ?? false;
-}
-
-export function getTargetPlantValidationError(input: {
-  targetUnit?: string | null;
-  targetPlant?: string | null;
-  workType?: string | null;
-}) {
-  const targetUnit = normalizeJrTargetUnit(input.targetUnit, input.workType);
-
-  if (targetUnit === "M") {
-    return null;
-  }
-
-  return normalizeJrTargetPlant(input.targetPlant)
-    ? null
-    : "เลือก Plant ปลายทางสำหรับ UT/ENG";
+  const workType = input.workType?.toLowerCase() ?? "";
+  return workType.includes("breakdown") ||
+    workType.includes("(jrb)") ||
+    ((targetUnit === "UT" || targetUnit === "ENG") && workType === "งานเร่งด่วน");
 }
 
 export async function ensureJrRoutingColumns() {

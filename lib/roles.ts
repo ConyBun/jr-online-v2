@@ -289,8 +289,12 @@ export function getCenterTeamCodeFromRoles(
   }
 
   const normalizedRoles = roles.map((role) => normalizeRole(role));
-  const centerRole = normalizedRoles.find((role) => /^C_(?:(?:M|UT|ENG)_)?[A-Z0-9]+$/.test(role));
-  const roleTeamCode = normalizeTeamCode(centerRole?.split("_").at(-1) ?? "");
+  const centerTeamCodes = normalizedRoles
+    .filter((role) => /^C_(?:(?:M|UT|ENG)_)?[A-Z0-9]+$/.test(role))
+    .map((role) => normalizeTeamCode(role.split("_").at(-1) ?? ""));
+  const roleTeamCode = plantTeamCode
+    ? centerTeamCodes.find((teamCode) => teamCode === plantTeamCode) || centerTeamCodes[0] || ""
+    : centerTeamCodes[0] || "";
 
   if (plantTeamCode && roleTeamCode && plantTeamCode !== roleTeamCode) {
     return "";

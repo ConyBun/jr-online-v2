@@ -8,6 +8,8 @@ import {
   ChevronDown,
   ChevronUp,
   Clock3,
+  ArrowDown,
+  ArrowUp,
   Edit3,
   Eye,
   FileText,
@@ -58,7 +60,12 @@ type MyJrListsProps = {
   month: string;
   showAllMonths: boolean;
   activeView: "action" | "all";
+  initialDraftPage: number;
+  initialSubmittedPage: number;
 };
+
+type SubmittedSortKey = "jrNo" | "workType" | "createdAt" | "requesterName" | "status";
+type SortDirection = "asc" | "desc";
 
 const PAGE_SIZE = 8;
 
@@ -69,13 +76,17 @@ export default function MyJrLists({
   month,
   showAllMonths,
   activeView,
+  initialDraftPage,
+  initialSubmittedPage,
 }: MyJrListsProps) {
   const router = useRouter();
   const [keyword, setKeyword] = useState("");
   const [draftOpen, setDraftOpen] = useState(drafts.length > 0);
   const [submittedOpen, setSubmittedOpen] = useState(submitted.length > 0);
-  const [draftPage, setDraftPage] = useState(1);
-  const [submittedPage, setSubmittedPage] = useState(1);
+  const [draftPage, setDraftPage] = useState(initialDraftPage);
+  const [submittedPage, setSubmittedPage] = useState(initialSubmittedPage);
+  const [submittedSortKey, setSubmittedSortKey] = useState<SubmittedSortKey>("createdAt");
+  const [submittedSortDirection, setSubmittedSortDirection] = useState<SortDirection>("desc");
   const normalizedKeyword = normalizeSearch(keyword);
 
   const filteredDrafts = useMemo(
@@ -101,8 +112,8 @@ export default function MyJrLists({
   );
   const filteredSubmitted = useMemo(
     () =>
-      submitted.filter((jr) =>
-        includesKeyword(
+      submitted.filter((jr) => {
+        return includesKeyword(
           [
             jr.jrNo,
             jr.createdAt,
@@ -114,12 +125,26 @@ export default function MyJrLists({
             ...jr.relationLabels,
           ],
           normalizedKeyword,
-        ),
-      ),
+        );
+      }),
     [submitted, normalizedKeyword],
   );
+  const sortedSubmitted = useMemo(
+    () =>
+      [...filteredSubmitted].sort((left, right) => {
+        const comparison = new Intl.Collator("th", { numeric: true, sensitivity: "base" }).compare(
+          getSubmittedSortValue(left, submittedSortKey),
+          getSubmittedSortValue(right, submittedSortKey),
+        );
+
+        return submittedSortDirection === "asc" ? comparison : -comparison;
+      }),
+    [filteredSubmitted, submittedSortDirection, submittedSortKey],
+  );
   const draftPageInfo = paginate(filteredDrafts, draftPage);
-  const submittedPageInfo = paginate(filteredSubmitted, submittedPage);
+  const submittedPageInfo = paginate(sortedSubmitted, submittedPage);
+  const draftReturnHref = getMyJrReturnHref(activeView, month, showAllMonths, "draftPage", draftPageInfo.page);
+  const submittedReturnHref = getMyJrReturnHref(activeView, month, showAllMonths, "submittedPage", submittedPageInfo.page);
   const visibleResultCount =
     filteredDrafts.length + (activeView === "all" ? filteredSubmitted.length : 0);
 
@@ -143,6 +168,14 @@ export default function MyJrLists({
     }
 
     router.push(`/my-jr?${params.toString()}`);
+  };
+
+  const changeSubmittedSort = (nextSortKey: SubmittedSortKey) => {
+    setSubmittedSortDirection((currentDirection) =>
+      submittedSortKey === nextSortKey && currentDirection === "asc" ? "desc" : "asc",
+    );
+    setSubmittedSortKey(nextSortKey);
+    setSubmittedPage(1);
   };
 
   const updateView = (view: "action" | "all") => {
@@ -266,6 +299,7 @@ export default function MyJrLists({
             />
           </div>
         </div>
+
       </div>
 
       {drafts.length > 0 ? (
@@ -282,6 +316,7 @@ export default function MyJrLists({
             <DraftTable
               drafts={draftPageInfo.items}
               fallbackUserName={fallbackUserName}
+              returnHref={draftReturnHref}
             />
             <LookupPagination
               page={draftPageInfo.page}
@@ -311,7 +346,13 @@ export default function MyJrLists({
       >
         {filteredSubmitted.length > 0 ? (
           <>
-            <SubmittedTable submitted={submittedPageInfo.items} />
+            <SubmittedTable
+              submitted={submittedPageInfo.items}
+              returnHref={submittedReturnHref}
+              sortKey={submittedSortKey}
+              sortDirection={submittedSortDirection}
+              onSort={changeSubmittedSort}
+            />
             <LookupPagination
               page={submittedPageInfo.page}
               totalPages={submittedPageInfo.totalPages}
@@ -438,9 +479,11 @@ function CollapsibleSection({
 function DraftTable({
   drafts,
   fallbackUserName,
+  returnHref,
 }: {
   drafts: MyJrDraftItem[];
   fallbackUserName: string;
+  returnHref: string;
 }) {
   return (
     <>
@@ -494,7 +537,7 @@ function DraftTable({
                 </div>
               ) : null}
 
-              <DraftActions draft={draft} canSubmit={canSubmit} className="mt-4 grid grid-cols-2 gap-2" />
+              <DraftActions draft={draft} canSubmit={canSubmit} returnHref={returnHref} className="mt-4 grid grid-cols-2 gap-2" />
             </article>
           );
         })}
@@ -542,7 +585,7 @@ function DraftTable({
                 <div className="truncate text-xs text-slate-500">{draft.requesterDepartment || "-"}</div>
               </div>
               <div className="text-xs text-slate-500">{draft.updatedAt}</div>
-              <DraftActions draft={draft} canSubmit={canSubmit} className="flex justify-end gap-2" />
+              <DraftActions draft={draft} canSubmit={canSubmit} returnHref={returnHref} className="flex justify-end gap-2" />
             </article>
           );
         })}
@@ -551,7 +594,19 @@ function DraftTable({
   );
 }
 
-function SubmittedTable({ submitted }: { submitted: MyJrSubmittedItem[] }) {
+function SubmittedTable({
+  submitted,
+  sortKey,
+  sortDirection,
+  onSort,
+  returnHref,
+}: {
+  submitted: MyJrSubmittedItem[];
+  sortKey: SubmittedSortKey;
+  sortDirection: SortDirection;
+  onSort: (sortKey: SubmittedSortKey) => void;
+  returnHref: string;
+}) {
   return (
     <>
       <div className="divide-y divide-slate-200 border-y border-slate-200 md:hidden">
@@ -592,19 +647,19 @@ function SubmittedTable({ submitted }: { submitted: MyJrSubmittedItem[] }) {
               </div>
             ) : null}
 
-            <SubmittedActions jr={jr} className="mt-4 flex gap-2" />
+            <SubmittedActions jr={jr} returnHref={returnHref} className="mt-4 flex gap-2" />
           </article>
         ))}
       </div>
 
       <div className="hidden overflow-x-auto rounded-xl border border-slate-200 md:block">
         <div className="grid min-w-[1120px] grid-cols-[170px_1fr_150px_150px_170px_130px_120px] bg-[#181b22] px-4 py-3 text-xs font-bold text-white">
-          <div>JR No.</div>
-          <div>รายการ</div>
-          <div>อัปเดตล่าสุด</div>
-          <div>ผู้แจ้ง</div>
+          <SortableSubmittedHeader label="JR No." sortKey="jrNo" activeSortKey={sortKey} direction={sortDirection} onSort={onSort} />
+          <SortableSubmittedHeader label="รายการ" sortKey="workType" activeSortKey={sortKey} direction={sortDirection} onSort={onSort} />
+          <SortableSubmittedHeader label="อัปเดตล่าสุด" sortKey="createdAt" activeSortKey={sortKey} direction={sortDirection} onSort={onSort} />
+          <SortableSubmittedHeader label="ผู้แจ้ง" sortKey="requesterName" activeSortKey={sortKey} direction={sortDirection} onSort={onSort} />
           <div>เกี่ยวข้องในฐานะ</div>
-          <div className="text-center">สถานะ</div>
+          <SortableSubmittedHeader label="สถานะ" sortKey="status" activeSortKey={sortKey} direction={sortDirection} onSort={onSort} className="justify-center" />
           <div className="text-center">จัดการ</div>
         </div>
         {submitted.map((jr) => (
@@ -633,7 +688,7 @@ function SubmittedTable({ submitted }: { submitted: MyJrSubmittedItem[] }) {
             <div className="text-center">
               <StatusBadge status={jr.status} statusName={jr.statusName} statusColor={jr.statusColor} />
             </div>
-            <SubmittedActions jr={jr} className="flex justify-center gap-2" />
+            <SubmittedActions jr={jr} returnHref={returnHref} className="flex justify-center gap-2" />
           </article>
         ))}
       </div>
@@ -644,17 +699,19 @@ function SubmittedTable({ submitted }: { submitted: MyJrSubmittedItem[] }) {
 function DraftActions({
   draft,
   canSubmit,
+  returnHref,
   className,
 }: {
   draft: MyJrDraftItem;
   canSubmit: boolean;
+  returnHref: string;
   className: string;
 }) {
   const isRevise = draft.status === "REVISE";
   const submitTitle = canSubmit ? "ส่ง JR เพื่ออนุมัติ" : `กรอกข้อมูลไม่ครบ: ${draft.missingFields.join(", ")}`;
   const previewHref = isRevise
-    ? `/preview-jr?jrId=${encodeURIComponent(draft.id)}`
-    : `/preview-jr?draftId=${encodeURIComponent(draft.id)}`;
+    ? `/preview-jr?jrId=${encodeURIComponent(draft.id)}&from=my-jr&returnTo=${encodeURIComponent(returnHref)}`
+    : `/preview-jr?draftId=${encodeURIComponent(draft.id)}&from=my-jr&returnTo=${encodeURIComponent(returnHref)}`;
   const editHref = isRevise
     ? `/create-jr?jrId=${encodeURIComponent(draft.id)}`
     : `/create-jr?draftId=${encodeURIComponent(draft.id)}`;
@@ -707,10 +764,18 @@ function DraftActions({
   );
 }
 
-function SubmittedActions({ jr, className }: { jr: MyJrSubmittedItem; className: string }) {
+function SubmittedActions({
+  jr,
+  returnHref,
+  className,
+}: {
+  jr: MyJrSubmittedItem;
+  returnHref: string;
+  className: string;
+}) {
   return (
     <div className={className}>
-      <Link href={`/preview-jr?jrId=${encodeURIComponent(jr.id)}`} className={secondaryActionClass}>
+      <Link href={`/preview-jr?jrId=${encodeURIComponent(jr.id)}&from=my-jr&returnTo=${encodeURIComponent(returnHref)}`} className={secondaryActionClass}>
         <Eye size={15} aria-hidden="true" />
         ดูเอกสาร
       </Link>
@@ -823,6 +888,78 @@ function includesKeyword(values: Array<string | null | undefined>, keyword: stri
       (variant) => normalizedValue.includes(variant) || variant.includes(normalizedValue),
     );
   });
+}
+
+function SortableSubmittedHeader({
+  label,
+  sortKey,
+  activeSortKey,
+  direction,
+  onSort,
+  className = "",
+}: {
+  label: string;
+  sortKey: SubmittedSortKey;
+  activeSortKey: SubmittedSortKey;
+  direction: SortDirection;
+  onSort: (sortKey: SubmittedSortKey) => void;
+  className?: string;
+}) {
+  const isActive = activeSortKey === sortKey;
+  const Icon = direction === "asc" ? ArrowUp : ArrowDown;
+
+  return (
+    <button
+      type="button"
+      onClick={() => onSort(sortKey)}
+      className={`flex items-center gap-1 text-left text-white transition hover:text-red-200 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-red-300 ${className}`}
+      aria-label={`เรียง ${label} ${isActive && direction === "asc" ? "จากมากไปน้อย" : "จากน้อยไปมาก"}`}
+    >
+      <span>{label}</span>
+      {isActive ? <Icon size={14} aria-hidden="true" /> : null}
+    </button>
+  );
+}
+
+function getSubmittedSortValue(item: MyJrSubmittedItem, sortKey: SubmittedSortKey) {
+  switch (sortKey) {
+    case "jrNo":
+      return item.jrNo;
+    case "workType":
+      return item.workType || "";
+    case "createdAt":
+      return item.createdAt;
+    case "requesterName":
+      return item.requesterName || "";
+    case "status":
+      return item.statusName || item.status;
+  }
+}
+
+function getMyJrReturnHref(
+  activeView: MyJrListsProps["activeView"],
+  month: string,
+  showAllMonths: boolean,
+  pageKey?: "draftPage" | "submittedPage",
+  page?: number,
+) {
+  const params = new URLSearchParams();
+
+  if (activeView === "action") {
+    params.set("view", "action");
+  }
+
+  if (showAllMonths) {
+    params.set("all", "1");
+  } else {
+    params.set("month", month);
+  }
+
+  if (pageKey && page && page > 1) {
+    params.set(pageKey, page.toString());
+  }
+
+  return `/my-jr?${params.toString()}`;
 }
 
 function normalizeSearch(value: string) {

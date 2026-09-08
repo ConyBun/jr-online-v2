@@ -41,10 +41,10 @@ import { withAppBasePath } from "@/lib/app-paths";
 export const dynamic = "force-dynamic";
 
 const workTypes = [
+  "Repair งานแจ้งซ่อมทั่วไป",
   "งาน Breakdown",
   "CAPEX งานงบประมาณ",
   "งานเร่งด่วน",
-  "Repair งานแจ้งซ่อมทั่วไป",
   "งานความปลอดภัย",
   "อื่นๆ",
 ];
@@ -239,10 +239,9 @@ export default async function CreateJrPage({
                   initialCode={draftData.machineCode}
                   initialName={draftData.machineName}
                 />
-                <ProblemLookup
-                  initialCode={draftData.problemCode}
-                  initialDetail={draftData.problemDetail}
-                />
+                <div className="jr-form-full-row sm:col-span-2">
+                  <ProblemLookup initialCode={draftData.problemCode} />
+                </div>
                 <CcRecipientLookup
                   initialRecipients={parseCcRecipients(draftData.ccRecipients)}
                 />
@@ -256,13 +255,13 @@ export default async function CreateJrPage({
                   initialApprover={initialApprover}
                   initialWorkType={draftData.workType}
                   initialTargetUnit={draftData.targetUnit}
-                  initialTargetPlant={draftData.targetPlant}
                   initialApprovers={splitCsv(draftData.approvers)}
                   rankingSlot={
                     <RankingSelectGate
                       options={rankingOptions}
                       defaultValue={draftData.ranking}
                       initialWorkType={draftData.workType || workTypes[0]}
+                      initialTargetUnit={draftData.targetUnit}
                     />
                   }
                 />

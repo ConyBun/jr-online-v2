@@ -112,7 +112,7 @@ export default async function EmailApprovalPage({
               </Link>
             ) : null}
             <Link
-              href={withAppBasePath(`/preview-jr?jrId=${encodeURIComponent(tokenRow.jr_tok_req_id)}`)}
+              href={`/preview-jr?jrId=${encodeURIComponent(tokenRow.jr_tok_req_id)}`}
               className="flex h-11 items-center rounded-md border border-slate-300 bg-white px-5 text-sm font-bold text-[#111827] hover:bg-slate-100"
             >
               เปิดดูเอกสาร

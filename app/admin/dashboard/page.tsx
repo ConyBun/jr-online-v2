@@ -19,6 +19,7 @@ import DashboardStatusDrilldown, {
 } from "@/components/dashboard-status-drilldown";
 import RouteMonthPicker from "@/components/route-month-picker";
 import UserIdentityBlock from "@/components/user-identity-block";
+import { withAppBasePath } from "@/lib/app-paths";
 import { prisma } from "@/lib/db";
 import { getUserRoleAccess, hasCenterDashboardRoleCode } from "@/lib/roles";
 import { verifySessionToken } from "@/lib/session";
@@ -105,6 +106,12 @@ const openStatuses = new Set([
   "REVISE",
 ]);
 
+const DASHBOARD_UNITS = [
+  { value: "M", label: "MTN" },
+  { value: "ENG", label: "ENG" },
+  { value: "UT", label: "UT" },
+] as const;
+
 export default async function AdminDashboardPage({
   searchParams,
 }: AdminDashboardPageProps) {
@@ -123,6 +130,10 @@ export default async function AdminDashboardPage({
   const viewMode = getValue(params.view) === "year" ? "year" : "month";
   const month = normalizeMonth(getValue(params.month));
   const year = normalizeYear(getValue(params.year) || month.slice(0, 4));
+  const requestedUnit = getValue(params.unit);
+  const targetUnit = DASHBOARD_UNITS.some((unit) => unit.value === requestedUnit)
+    ? requestedUnit
+    : "";
   const dateRange = viewMode === "year" ? getYearRange(year) : getMonthRange(month);
   const today = getBangkokDateKey();
   const [
@@ -134,13 +145,13 @@ export default async function AdminDashboardPage({
     drilldownRows,
     monthlyTrendRows,
   ] = await Promise.all([
-    getStatusCounts(dateRange),
-    getOverdueRows(today),
-    getApprovalBottlenecks(),
-    getAssignmentWorkload(dateRange),
-    getRecentRows(dateRange),
-    getDrilldownRows(dateRange),
-    viewMode === "year" ? getMonthlyTrendRows(year) : Promise.resolve([]),
+    getStatusCounts(dateRange, targetUnit),
+    getOverdueRows(today, targetUnit),
+    getApprovalBottlenecks(targetUnit),
+    getAssignmentWorkload(dateRange, targetUnit),
+    getRecentRows(dateRange, targetUnit),
+    getDrilldownRows(dateRange, targetUnit),
+    viewMode === "year" ? getMonthlyTrendRows(year, targetUnit) : Promise.resolve([]),
   ]);
   const statusCounts = statusRows.map((row) => ({
     ...row,
@@ -191,6 +202,7 @@ export default async function AdminDashboardPage({
               viewMode={viewMode}
               month={month}
               year={year}
+              targetUnit={targetUnit}
             />
             <UserIdentityBlock
               name={user.name as string}
@@ -203,17 +215,6 @@ export default async function AdminDashboardPage({
         </header>
 
         <section className="mb-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-6">
-          <MetricCard
-            label="JR เดือนนี้"
-            value={totalJr}
-            icon={<ClipboardList size={19} />}
-            tone="dark"
-          />
-          <MetricCard
-            label="งานที่ยังเปิดอยู่"
-            value={openCount}
-            icon={<ListChecks size={19} />}
-          />
           <MetricCard
             label="รออนุมัติ"
             value={waitApproveCount}
@@ -231,6 +232,17 @@ export default async function AdminDashboardPage({
             value={waitAcceptCount}
             icon={<FileClock size={19} />}
             tone="warning"
+          />
+          <MetricCard
+            label="งานที่ยังเปิดอยู่"
+            value={openCount}
+            icon={<ListChecks size={19} />}
+          />
+          <MetricCard
+            label={viewMode === "year" ? "JR ปีนี้" : "JR เดือนนี้"}
+            value={totalJr}
+            icon={<ClipboardList size={19} />}
+            tone="dark"
           />
           <MetricCard
             label="ปิดงานแล้ว"
@@ -442,10 +454,12 @@ function DashboardPeriodControls({
   viewMode,
   month,
   year,
+  targetUnit,
 }: {
   viewMode: "month" | "year";
   month: string;
   year: string;
+  targetUnit: string;
 }) {
   const previousYear = String(Number(year) - 1);
   const nextYear = String(Number(year) + 1);
@@ -454,7 +468,7 @@ function DashboardPeriodControls({
     <div className="flex flex-col gap-2 rounded-lg bg-white/5 p-2">
       <div className="grid grid-cols-2 rounded-md bg-black/20 p-1">
         <Link
-          href={`/admin/dashboard?month=${month}`}
+          href={getDashboardHref({ month, targetUnit })}
           className={[
             "flex h-8 items-center justify-center rounded px-3 text-xs font-bold",
             viewMode === "month"
@@ -465,7 +479,7 @@ function DashboardPeriodControls({
           Month
         </Link>
         <Link
-          href={`/admin/dashboard?view=year&year=${year}`}
+          href={getDashboardHref({ view: "year", year, targetUnit })}
           className={[
             "flex h-8 items-center justify-center rounded px-3 text-xs font-bold",
             viewMode === "year"
@@ -480,7 +494,7 @@ function DashboardPeriodControls({
       {viewMode === "year" ? (
         <div className="flex items-center gap-2">
           <Link
-            href={`/admin/dashboard?view=year&year=${previousYear}`}
+            href={getDashboardHref({ view: "year", year: previousYear, targetUnit })}
             className="flex h-9 min-w-9 items-center justify-center rounded-md bg-white text-sm font-bold text-[#111827] hover:bg-slate-100"
           >
             {"<"}
@@ -489,7 +503,7 @@ function DashboardPeriodControls({
             {year}
           </div>
           <Link
-            href={`/admin/dashboard?view=year&year=${nextYear}`}
+            href={getDashboardHref({ view: "year", year: nextYear, targetUnit })}
             className="flex h-9 min-w-9 items-center justify-center rounded-md bg-white text-sm font-bold text-[#111827] hover:bg-slate-100"
           >
             {">"}
@@ -499,8 +513,33 @@ function DashboardPeriodControls({
         <RouteMonthPicker
           basePath="/admin/dashboard"
           month={month}
+          preserve={{ unit: targetUnit || undefined }}
         />
       )}
+      <form action={withAppBasePath("/admin/dashboard")} method="get" className="flex items-end gap-2 rounded-lg bg-white/5 p-2">
+        <input type="hidden" name="view" value={viewMode === "year" ? "year" : ""} />
+        <input type="hidden" name="month" value={month} />
+        <input type="hidden" name="year" value={year} />
+        <label className="min-w-0 flex-1 text-[11px] font-bold text-slate-300">
+          ทีมผู้รับผิดชอบ
+          <select
+            name="unit"
+            defaultValue={targetUnit}
+            className="mt-1 h-9 w-full min-w-44 rounded-md border border-white/10 bg-[#111827] px-2 text-sm font-semibold text-white outline-none focus:border-red-300 focus:ring-2 focus:ring-red-300/30"
+          >
+            <option value="">ภาพรวมทุกทีม</option>
+            {DASHBOARD_UNITS.map((unit) => (
+              <option key={unit.value} value={unit.value}>{unit.label}</option>
+            ))}
+          </select>
+        </label>
+        <button
+          type="submit"
+          className="h-9 rounded-md bg-[#7f1d1d] px-3 text-xs font-bold text-white hover:bg-[#991b1b] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-300"
+        >
+          แสดง
+        </button>
+      </form>
     </div>
   );
 }
@@ -710,7 +749,7 @@ function EmptyMessage({ text }: { text: string }) {
   );
 }
 
-async function getStatusCounts(range: { startDate: string; endDate: string }) {
+async function getStatusCounts(range: { startDate: string; endDate: string }, targetUnit: string) {
   return await prisma.$queryRaw<StatusCountRow[]>`
     SELECT
       COALESCE(r.jr_req_status, '-') AS status,
@@ -722,6 +761,8 @@ async function getStatusCounts(range: { startDate: string; endDate: string }) {
       ON s.jr_status_code = r.jr_req_status
     WHERE r.jr_req_cr_dt >= ${range.startDate}
       AND r.jr_req_cr_dt < ${range.endDate}
+      AND ISNULL(r.jr_req_is_active, 1) = 1
+      AND (${targetUnit} = '' OR COALESCE(NULLIF(r.jr_req_target_unit, ''), CASE WHEN ISNULL(r.jr_req_work_type, '') IN (${"UT"}, ${"ENG"}) THEN r.jr_req_work_type ELSE ${"M"} END) = ${targetUnit})
     GROUP BY r.jr_req_status, s.jr_status_name, s.jr_status_color
     ORDER BY
       CASE COALESCE(r.jr_req_status, '-')
@@ -739,7 +780,7 @@ async function getStatusCounts(range: { startDate: string; endDate: string }) {
   `;
 }
 
-async function getOverdueRows(today: string) {
+async function getOverdueRows(today: string, targetUnit: string) {
   return await prisma.$queryRaw<OverdueRow[]>`
     SELECT TOP (8)
       CONVERT(varchar(30), r.jr_req_id) AS jr_req_id,
@@ -758,6 +799,7 @@ async function getOverdueRows(today: string) {
     WHERE r.jr_req_need_dt IS NOT NULL
       AND ISNULL(r.jr_req_is_active, 1) = 1
       AND CONVERT(date, r.jr_req_need_dt) < CONVERT(date, ${today})
+      AND (${targetUnit} = '' OR COALESCE(NULLIF(r.jr_req_target_unit, ''), CASE WHEN ISNULL(r.jr_req_work_type, '') IN (${"UT"}, ${"ENG"}) THEN r.jr_req_work_type ELSE ${"M"} END) = ${targetUnit})
       AND r.jr_req_status IN (
         ${"WAIT_APPROVE"},
         ${"WAIT_ASSIGN"},
@@ -773,7 +815,7 @@ async function getOverdueRows(today: string) {
   `;
 }
 
-async function getApprovalBottlenecks() {
+async function getApprovalBottlenecks(targetUnit: string) {
   return await prisma.$queryRaw<ApprovalBottleneckRow[]>`
     SELECT TOP (6)
       ap.jr_appr_emp_no AS approverNo,
@@ -796,6 +838,8 @@ async function getApprovalBottlenecks() {
       OR emp.emp_scg_emp_id = ap.jr_appr_emp_no
       OR emp.emp_user_id = ap.jr_appr_emp_no
     WHERE r.jr_req_status = ${"WAIT_APPROVE"}
+      AND ISNULL(r.jr_req_is_active, 1) = 1
+      AND (${targetUnit} = '' OR COALESCE(NULLIF(r.jr_req_target_unit, ''), CASE WHEN ISNULL(r.jr_req_work_type, '') IN (${"UT"}, ${"ENG"}) THEN r.jr_req_work_type ELSE ${"M"} END) = ${targetUnit})
       AND ap.jr_appr_status = ${"WAIT"}
       AND ap.jr_appr_seq = (
         SELECT MIN(next_ap.jr_appr_seq)
@@ -808,7 +852,7 @@ async function getApprovalBottlenecks() {
   `;
 }
 
-async function getAssignmentWorkload(range: { startDate: string; endDate: string }) {
+async function getAssignmentWorkload(range: { startDate: string; endDate: string }, targetUnit: string) {
   return await prisma.$queryRaw<WorkloadRow[]>`
     SELECT TOP (6)
       a.jr_asg_unit AS unit,
@@ -820,13 +864,15 @@ async function getAssignmentWorkload(range: { startDate: string; endDate: string
       ON r.jr_req_id = a.jr_asg_req_id
     WHERE r.jr_req_cr_dt >= ${range.startDate}
       AND r.jr_req_cr_dt < ${range.endDate}
+      AND ISNULL(r.jr_req_is_active, 1) = 1
+      AND (${targetUnit} = '' OR COALESCE(NULLIF(r.jr_req_target_unit, ''), CASE WHEN ISNULL(r.jr_req_work_type, '') IN (${"UT"}, ${"ENG"}) THEN r.jr_req_work_type ELSE ${"M"} END) = ${targetUnit})
       AND a.jr_asg_status IN (${"ASSIGNED"}, ${"ACCEPTED"}, ${"REJECTED"})
     GROUP BY a.jr_asg_unit, a.jr_asg_team_code
     ORDER BY openCount DESC, acceptedCount DESC
   `;
 }
 
-async function getRecentRows(range: { startDate: string; endDate: string }) {
+async function getRecentRows(range: { startDate: string; endDate: string }, targetUnit: string) {
   return await prisma.$queryRaw<RecentRow[]>`
     SELECT TOP (8)
       CONVERT(varchar(30), r.jr_req_id) AS jr_req_id,
@@ -842,11 +888,13 @@ async function getRecentRows(range: { startDate: string; endDate: string }) {
     WHERE r.jr_req_upd_dt >= ${range.startDate}
       AND r.jr_req_upd_dt < ${range.endDate}
       AND r.jr_req_status <> ${"DRAFT"}
+      AND ISNULL(r.jr_req_is_active, 1) = 1
+      AND (${targetUnit} = '' OR COALESCE(NULLIF(r.jr_req_target_unit, ''), CASE WHEN ISNULL(r.jr_req_work_type, '') IN (${"UT"}, ${"ENG"}) THEN r.jr_req_work_type ELSE ${"M"} END) = ${targetUnit})
     ORDER BY r.jr_req_upd_dt DESC, r.jr_req_id DESC
   `;
 }
 
-async function getDrilldownRows(range: { startDate: string; endDate: string }) {
+async function getDrilldownRows(range: { startDate: string; endDate: string }, targetUnit: string) {
   return await prisma.$queryRaw<DrilldownRow[]>`
     SELECT TOP (120)
       CONVERT(varchar(30), r.jr_req_id) AS jr_req_id,
@@ -899,6 +947,8 @@ async function getDrilldownRows(range: { startDate: string; endDate: string }) {
     WHERE r.jr_req_cr_dt >= ${range.startDate}
       AND r.jr_req_cr_dt < ${range.endDate}
       AND r.jr_req_status <> ${"DRAFT"}
+      AND ISNULL(r.jr_req_is_active, 1) = 1
+      AND (${targetUnit} = '' OR COALESCE(NULLIF(r.jr_req_target_unit, ''), CASE WHEN ISNULL(r.jr_req_work_type, '') IN (${"UT"}, ${"ENG"}) THEN r.jr_req_work_type ELSE ${"M"} END) = ${targetUnit})
     ORDER BY
       CASE COALESCE(r.jr_req_status, '-')
         WHEN 'WAIT_APPROVE' THEN 1
@@ -916,7 +966,7 @@ async function getDrilldownRows(range: { startDate: string; endDate: string }) {
   `;
 }
 
-async function getMonthlyTrendRows(year: string) {
+async function getMonthlyTrendRows(year: string, targetUnit: string) {
   return await prisma.$queryRaw<MonthlyTrendRow[]>`
     SELECT
       CONVERT(varchar(7), r.jr_req_cr_dt, 120) AS monthKey,
@@ -929,6 +979,8 @@ async function getMonthlyTrendRows(year: string) {
     WHERE r.jr_req_cr_dt >= ${`${year}-01-01`}
       AND r.jr_req_cr_dt < ${`${Number(year) + 1}-01-01`}
       AND r.jr_req_status <> ${"DRAFT"}
+      AND ISNULL(r.jr_req_is_active, 1) = 1
+      AND (${targetUnit} = '' OR COALESCE(NULLIF(r.jr_req_target_unit, ''), CASE WHEN ISNULL(r.jr_req_work_type, '') IN (${"UT"}, ${"ENG"}) THEN r.jr_req_work_type ELSE ${"M"} END) = ${targetUnit})
     GROUP BY CONVERT(varchar(7), r.jr_req_cr_dt, 120)
     ORDER BY monthKey ASC
   `;
@@ -967,7 +1019,8 @@ function getStatusChartItems(
       status: item.status,
       label: row?.statusName || item.label,
       total: row?.total ?? 0,
-      color: row?.statusColor || item.color,
+      // Dashboard colors communicate workflow meaning and must not change with master-data colors.
+      color: item.color,
     };
   });
 }
@@ -1116,6 +1169,23 @@ function getValue(value: string | string[] | undefined) {
   }
 
   return value ?? "";
+}
+
+function getDashboardHref(params: {
+  view?: "year";
+  month?: string;
+  year?: string;
+  targetUnit?: string;
+}) {
+  const searchParams = new URLSearchParams();
+
+  if (params.view) searchParams.set("view", params.view);
+  if (params.month) searchParams.set("month", params.month);
+  if (params.year) searchParams.set("year", params.year);
+  if (params.targetUnit) searchParams.set("unit", params.targetUnit);
+
+  const query = searchParams.toString();
+  return query ? `/admin/dashboard?${query}` : "/admin/dashboard";
 }
 
 function pad2(value: number) {

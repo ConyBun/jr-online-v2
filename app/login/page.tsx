@@ -11,12 +11,8 @@ import {
   LogIn,
   Mail,
   MapPin,
-  Monitor,
-  Scan,
-  Smartphone,
   UserRound,
 } from "lucide-react";
-import { saveViewModeCookie, type ViewMode } from "@/lib/view-mode";
 import { withAppBasePath } from "@/lib/app-paths";
 import { PLANT_OPTIONS } from "@/lib/plant-codes";
 
@@ -34,7 +30,6 @@ export default function LoginPage() {
   const [lastLoginError, setLastLoginError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
-  const [viewMode, setViewMode] = useState<ViewMode>("auto");
 
   const handleLogin = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -63,7 +58,6 @@ export default function LoginPage() {
       const data = (await response.json()) as LoginResponse;
 
       if (response.ok && data.success) {
-        saveViewModeCookie(viewMode);
         window.location.assign(getSafeNextPath());
         return;
       }
@@ -268,46 +262,6 @@ export default function LoginPage() {
                   </select>
                 </div>
               </div>
-
-              <fieldset disabled={isSubmitting}>
-                <legend className="mb-2 text-sm font-semibold text-slate-100">
-                  รูปแบบหน้าจอ
-                </legend>
-                <div className="grid grid-cols-3 gap-1 rounded-lg bg-white/5 p-1" role="radiogroup">
-                  {[
-                    { value: "auto", label: "อัตโนมัติ", icon: Scan },
-                    { value: "mobile", label: "Mobile", icon: Smartphone },
-                    { value: "desktop", label: "PC", icon: Monitor },
-                  ].map(({ value, label, icon: Icon }) => {
-                    const selected = viewMode === value;
-
-                    return (
-                      <label
-                        key={value}
-                        className={`flex min-h-12 cursor-pointer items-center justify-center gap-1.5 rounded-md px-2 text-sm font-semibold transition-colors focus-within:ring-2 focus-within:ring-red-300/70 ${
-                          selected
-                            ? "bg-[#7f1d1d] text-white"
-                            : "text-slate-300 hover:bg-white/10 hover:text-white"
-                        }`}
-                      >
-                        <input
-                          type="radio"
-                          name="viewMode"
-                          value={value}
-                          checked={selected}
-                          onChange={() => setViewMode(value as ViewMode)}
-                          className="sr-only"
-                        />
-                        <Icon size={17} aria-hidden="true" />
-                        <span>{label}</span>
-                      </label>
-                    );
-                  })}
-                </div>
-                <p className="mt-1.5 text-xs text-slate-400">
-                  เลือกอัตโนมัติเพื่อให้ระบบปรับตามขนาดหน้าจอ
-                </p>
-              </fieldset>
 
               <button
                 type="submit"

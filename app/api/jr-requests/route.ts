@@ -1,7 +1,7 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { getJrDraft, markJrDraftConverted } from "@/lib/jr-draft";
-import { sendJrSubmittedEmail } from "@/lib/jr-email";
+import { sendJrReadyForAssignmentEmailFromRequest, sendJrSubmittedEmail } from "@/lib/jr-email";
 import {
   createJrRequest,
   getJrRequestInput,
@@ -27,10 +27,15 @@ export async function POST(request: Request) {
   const formData = await request.formData();
   const draftId = getString(formData, "draftId");
   const jrId = getString(formData, "jrId");
-  const input =
+  const submittedInput =
     draftId && !hasFormPayload(formData)
       ? (await getJrDraft(draftId, user))?.data ?? getJrRequestInput(formData)
       : getJrRequestInput(formData);
+  const input = {
+    ...submittedInput,
+    machineCode: submittedInput.machineCode || "DUMMY",
+    machineName: submittedInput.machineCode ? submittedInput.machineName : "DUMMY",
+  };
   let result: Awaited<ReturnType<typeof createJrRequest>>;
 
   try {
@@ -54,15 +59,25 @@ export async function POST(request: Request) {
     await markJrDraftConverted(draftId, user);
   }
 
-  await sendJrSubmittedEmail({
-    jrReqId: result.id,
-    jrNo: result.jrNo,
-    requestInput: input,
-    requester: user,
-    requestOrigin: getRequestBaseUrl(request),
-  }).catch((error) => {
-    console.error("[mail] submit notification failed", error);
-  });
+  const requestOrigin = getRequestBaseUrl(request);
+  if (result.submittedDirectly) {
+    await sendJrReadyForAssignmentEmailFromRequest({
+      jrReqId: result.id,
+      requestOrigin,
+    }).catch((error) => {
+      console.error("[mail] direct Center notification failed", error);
+    });
+  } else {
+    await sendJrSubmittedEmail({
+      jrReqId: result.id,
+      jrNo: result.jrNo,
+      requestInput: input,
+      requester: user,
+      requestOrigin,
+    }).catch((error) => {
+      console.error("[mail] submit notification failed", error);
+    });
+  }
 
   redirect(withAppBasePath(`/my-jr?submittedJrNo=${encodeURIComponent(result.jrNo)}`));
 }

@@ -71,6 +71,7 @@ export async function GET(
         OR UPPER(ap.jr_appr_emp_no) = ${user.username.toUpperCase()}
       )
     WHERE a.jr_attach_id = ${attachmentId}
+      AND ISNULL(r.jr_req_is_active, 1) = 1
   `;
   const attachment = rows[0];
 

@@ -333,6 +333,7 @@ async function getCurrentApprover(jrId: string) {
       ON ap.jr_appr_req_id = r.jr_req_id
     WHERE r.jr_req_id = ${jrId}
       AND r.jr_req_status = ${"WAIT_APPROVE"}
+      AND ISNULL(r.jr_req_is_active, 1) = 1
       AND ap.jr_appr_status = ${"WAIT"}
     ORDER BY ap.jr_appr_seq ASC
   `;
@@ -365,6 +366,7 @@ export async function hasPendingApprovalForViewer(user: {
       JOIN dbo.jr_appr ap
         ON ap.jr_appr_req_id = r.jr_req_id
       WHERE r.jr_req_status = ${"WAIT_APPROVE"}
+        AND ISNULL(r.jr_req_is_active, 1) = 1
         AND ap.jr_appr_status = ${"WAIT"}
         AND (
           ap.jr_appr_emp_no IN (${Prisma.join(approvalEmpNos)})
@@ -437,6 +439,7 @@ export async function getPendingApprovalsForViewer(user: {
       LEFT JOIN dbo.jr_status s
         ON s.jr_status_code = r.jr_req_status
       WHERE r.jr_req_status = ${"WAIT_APPROVE"}
+        AND ISNULL(r.jr_req_is_active, 1) = 1
         AND (${dateRange?.startDate ?? null} IS NULL OR r.jr_req_cr_dt >= ${dateRange?.startDate ?? null})
         AND (${dateRange?.endDate ?? null} IS NULL OR r.jr_req_cr_dt < ${dateRange?.endDate ?? null})
         AND ap.jr_appr_status = ${"WAIT"}
@@ -490,6 +493,7 @@ export async function getCompletedApprovalsForViewer(user: {
       LEFT JOIN dbo.jr_status s
         ON s.jr_status_code = r.jr_req_status
       WHERE ap.jr_appr_status IN (${"APPROVED"}, ${"REVISE"}, ${"REJECTED"})
+        AND ISNULL(r.jr_req_is_active, 1) = 1
         AND (${dateRange?.startDate ?? null} IS NULL OR r.jr_req_cr_dt >= ${dateRange?.startDate ?? null})
         AND (${dateRange?.endDate ?? null} IS NULL OR r.jr_req_cr_dt < ${dateRange?.endDate ?? null})
         AND (
@@ -520,6 +524,7 @@ export async function hasCompletedApprovalForViewer(user: {
       JOIN dbo.jr_appr ap
         ON ap.jr_appr_req_id = r.jr_req_id
       WHERE ap.jr_appr_status IN (${"APPROVED"}, ${"REVISE"}, ${"REJECTED"})
+        AND ISNULL(r.jr_req_is_active, 1) = 1
         AND (
           ap.jr_appr_emp_no IN (${Prisma.join(approvalEmpNos)})
           OR ${canViewAllApprovals ? 1 : 0} = 1

@@ -148,6 +148,7 @@ export async function getApprovalToken(token: string) {
       AND t.jr_tok_status = ${"ACTIVE"}
       AND t.jr_tok_used_dt IS NULL
       AND (t.jr_tok_exp_dt IS NULL OR t.jr_tok_exp_dt > SYSDATETIME())
+      AND ISNULL(r.jr_req_is_active, 1) = 1
   `;
   const tokenRow = rows[0] ?? null;
 

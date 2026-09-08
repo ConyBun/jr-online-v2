@@ -128,6 +128,7 @@ async function getRecentJrRows() {
       jr_req_status,
       CONVERT(varchar(16), jr_req_cr_dt, 120) AS jr_req_cr_dt
     FROM dbo.jr_req
+    WHERE ISNULL(jr_req_is_active, 1) = 1
     ORDER BY jr_req_cr_dt DESC, jr_req_id DESC
   `;
 }

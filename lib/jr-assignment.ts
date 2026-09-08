@@ -103,6 +103,8 @@ type EditableJrDetailRow = {
   jr_req_id: string;
   jr_req_no: string;
   jr_req_detail: string | null;
+  jr_req_pbm_code: string | null;
+  jr_req_pbm_detail: string | null;
   jr_req_status: string | null;
 };
 
@@ -344,7 +346,7 @@ export async function assignJrToTechnicians(
           )
           AND (${hasGlobalCenterUnit ? 1 : 0} = 1 OR jr_req_no LIKE ${centerJrPrefix})
           AND (
-            (${centerUnitCode === "M" ? 1 : 0} = 1 AND ISNULL(jr_req_work_type, '') NOT IN (${"UT"}, ${"ENG"}))
+            (${centerUnitCode === "M" ? 1 : 0} = 1 AND COALESCE(NULLIF(jr_req_target_unit, ''), CASE WHEN ISNULL(jr_req_work_type, '') IN (${"UT"}, ${"ENG"}) THEN jr_req_work_type ELSE ${"M"} END) = ${"M"})
             OR EXISTS (
               SELECT 1 FROM dbo.jr_center_transfer transfer
               WHERE transfer.jr_ctr_req_id = jr_req_id
@@ -352,6 +354,7 @@ export async function assignJrToTechnicians(
                 AND (${hasGlobalCenterUnit ? 1 : 0} = 1 OR transfer.jr_ctr_team_code = ${centerPlantCode})
                 AND transfer.jr_ctr_to_unit = ${centerUnitCode}
             )
+            OR jr_req_target_unit = ${centerUnitCode}
             OR jr_req_work_type = ${centerUnitCode}
           )
       `;
@@ -528,6 +531,7 @@ export async function updateAssignedJrDetail(input: {
         CONVERT(varchar(30), jr_req_id) AS jr_req_id,
         jr_req_no,
         jr_req_detail,
+        jr_req_pbm_code,
         jr_req_status
       FROM dbo.jr_req WITH (UPDLOCK, HOLDLOCK)
       WHERE jr_req_id = ${jrId}
@@ -841,6 +845,102 @@ WHERE jr_req_id = ${assignment.jr_asg_req_id}
     `;
 
     return assignment;
+  });
+}
+
+export async function updateAssignedJrProblemCode(input: {
+  jrId: string;
+  problemCode: string;
+  problemDetail: string;
+  user: SessionUser;
+}) {
+  const jrId = input.jrId.trim();
+  const problemCode = input.problemCode.trim().toUpperCase();
+  const problemDetail = input.problemDetail.trim();
+  const { isAdmin, roleCodes } = await getUserRoleAccess(input.user);
+  const canDispatch = isAdmin || hasDispatcherRoleCode(roleCodes);
+  const centerPlantCode = getCenterPlantCodeFromRoles(roleCodes, input.user.plantCode);
+  const auditUserId = await getAuditUserId(input.user);
+
+  if (!canDispatch || (!isAdmin && !centerPlantCode)) {
+    throw new Error("You do not have permission to edit JR problem code.");
+  }
+
+  if (!jrId) {
+    throw new Error("JR id is required.");
+  }
+
+  if (!problemCode || problemCode.length > 8) {
+    throw new Error("รหัสปัญหาไม่ถูกต้อง");
+  }
+
+  if (problemDetail.length > 1000) {
+    throw new Error("รายละเอียดปัญหาต้องไม่เกิน 1000 ตัวอักษร");
+  }
+
+  await prisma.$transaction(async (tx) => {
+    const centerJrPrefix = centerPlantCode ? `${centerPlantCode}-%` : "__NO_CENTER_QUEUE__";
+    const rows = await tx.$queryRaw<EditableJrDetailRow[]>`
+      SELECT TOP (1)
+        CONVERT(varchar(30), jr_req_id) AS jr_req_id,
+        jr_req_no,
+        jr_req_detail,
+        jr_req_pbm_code,
+        jr_req_pbm_detail,
+        jr_req_status
+      FROM dbo.jr_req WITH (UPDLOCK, HOLDLOCK)
+      WHERE jr_req_id = ${jrId}
+        AND jr_req_status IN (
+          ${JR_STATUS.WAIT_ASSIGN},
+          ${JR_STATUS.APPROVED},
+          ${JR_STATUS.TEC_REJECT}
+        )
+        AND (
+          ${isAdmin ? 1 : 0} = 1
+          OR jr_req_no LIKE ${centerJrPrefix}
+        )
+    `;
+    const jr = rows[0];
+
+    if (!jr) {
+      throw new Error("JR นี้ไม่พร้อมให้แก้รหัสปัญหา หรือไม่มีสิทธิ์เข้าถึง");
+    }
+
+    const oldProblemCode = (jr.jr_req_pbm_code || "").trim().toUpperCase();
+    const oldProblemDetail = (jr.jr_req_pbm_detail || "").trim();
+    if (oldProblemCode === problemCode && oldProblemDetail === problemDetail) return;
+
+    await tx.$executeRaw`
+      UPDATE dbo.jr_req
+      SET jr_req_pbm_code = ${problemCode},
+          jr_req_pbm_detail = ${problemDetail || null},
+          jr_req_upd_by = ${auditUserId},
+          jr_req_upd_dt = SYSDATETIME()
+      WHERE jr_req_id = ${jrId}
+    `;
+
+    await tx.$executeRaw`
+      INSERT INTO dbo.jr_log (
+        jr_log_req_id,
+        jr_log_req_no,
+        jr_log_action,
+        jr_log_from,
+        jr_log_to,
+        jr_log_by,
+        jr_log_dt,
+        jr_log_remark
+      )
+      VALUES (
+        ${jrId},
+        ${jr.jr_req_no},
+        ${"EDIT_PROBLEM_CODE"},
+        ${jr.jr_req_status || null},
+        ${jr.jr_req_status || null},
+        ${input.user.id},
+        SYSDATETIME(),
+        ${`แก้รหัสปัญหา: ${oldProblemCode || "-"} → ${problemCode}\nรายละเอียดปัญหา: ${oldProblemDetail || "-"} → ${problemDetail || "-"}`}
+      )
+    `;
   });
 }
 

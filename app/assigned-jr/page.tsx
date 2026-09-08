@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import AppSidebar from "@/components/app-sidebar";
 import AssignmentDetailEditor from "@/components/assignment-detail-editor";
+import AssignmentProblemCodeEditor from "@/components/assignment-problem-code-editor";
 import AssignmentDecisionActions from "@/components/assignment-decision-actions";
 import AssignmentPanel from "@/components/assignment-panel";
 import CenterTransferForm from "@/components/center-transfer-form";
@@ -53,6 +54,7 @@ type JrAssignListRow = {
   jr_req_mc_code: string | null;
   jr_req_emp_name: string | null;
   jr_req_cr_dt: string;
+  assigned_technicians: string | null;
   rejected_units: string | null;
   rejected_remark: string | null;
   center_transfer_unit: string | null;
@@ -65,6 +67,8 @@ type JrAssignDetailRow = JrAssignListRow & {
   jr_req_dept: string | null;
   jr_req_cc: string | null;
   jr_req_rank: string | null;
+  jr_req_pbm_code: string | null;
+  jr_req_pbm_detail: string | null;
   jr_req_detail: string | null;
   jr_req_op_status: string | null;
 };
@@ -273,7 +277,7 @@ export default async function AssignedJrPage({
                   {rejectedAssignments.length > 0 ? (
                     <TechnicianRejectNotice assignments={rejectedAssignments} />
                   ) : null}
-                  <JrPreviewCard detail={detail} attachments={attachments} />
+                  <JrPreviewCard detail={detail} attachments={attachments} assignments={visibleAssignments} />
                   <div id="center-section-decision" className="scroll-mt-28">
                     <AssignmentDecisionActions
                       jrId={detail.jr_req_id}
@@ -281,11 +285,8 @@ export default async function AssignedJrPage({
                     />
                   </div>
                   <div id="center-section-assignment" className="scroll-mt-28">
-                    {(isAdmin || centerUnitCode === "M") ? (
-                      <CenterTransferForm action={withAppBasePath("/api/jr-center-transfers")} jrId={detail.jr_req_id} sourcePlantCode={detail.jr_req_no.split("-")[0] || user.plantCode || "NKIE"} mode="transfer" />
-                    ) : null}
-                    {!isAdmin && (centerUnitCode === "UT" || centerUnitCode === "ENG") ? (
-                      <CenterTransferForm action={withAppBasePath("/api/jr-center-transfers")} jrId={detail.jr_req_id} sourcePlantCode={detail.jr_req_no.split("-")[0] || user.plantCode || "NKIE"} mode="return" />
+                    {(isAdmin || centerUnitCode) ? (
+                      <CenterTransferForm action={withAppBasePath("/api/jr-center-transfers")} jrId={detail.jr_req_id} sourcePlantCode={detail.jr_req_no.split("-")[0] || user.plantCode || "NKIE"} currentUnit={isAdmin ? null : centerUnitCode} />
                     ) : null}
                     <AssignmentPanel
                       key={getAssignmentPanelKey(detail.jr_req_id, visibleAssignments)}
@@ -432,6 +433,15 @@ function JrQueueItem({
   const statusView = getAssignmentStatusView(row.jr_req_status, row.jr_status_name);
   const hasRejectedTechnician = Boolean(row.rejected_units);
   const hasPendingCenterTransfer = Boolean(row.center_transfer_unit);
+  const isWaitingForTechnician = row.jr_req_status === "WAIT_ACCEPT" || row.jr_req_status === "ASSIGNED";
+  const isTechnicianAccepted = ["ACCEPTED", "IN_PROGRESS", "CLOSED"].includes(row.jr_req_status || "");
+  const technicianNames = row.assigned_technicians?.split(", ").filter(Boolean) ?? [];
+  const technicianBadgeLabel = technicianNames[0]
+    ? `${technicianNames[0]}${technicianNames.length > 1 ? ` +${technicianNames.length - 1}` : ""}`
+    : statusView.label;
+  const isSelectedDark =
+    row.jr_req_id === activeJrId &&
+    !hasRejectedTechnician;
 
   return (
     <Link
@@ -441,11 +451,23 @@ function JrQueueItem({
         row.jr_req_id === activeJrId
           ? hasRejectedTechnician
             ? "border-red-400 bg-red-50"
-            : "border-[#7f1d1d] bg-red-50"
+            : row.jr_req_status === "WAIT_ASSIGN" || row.jr_req_status === "APPROVED" || row.jr_req_status === "TEC_REJECT"
+              ? "border-blue-800 bg-blue-800 text-white"
+              : isWaitingForTechnician
+                ? "border-amber-800 bg-amber-800 text-white"
+                : isTechnicianAccepted
+                  ? "border-green-800 bg-green-800 text-white"
+              : "border-[#7f1d1d] bg-red-50"
           : hasRejectedTechnician
           ? "border-red-200 bg-red-50/80 hover:border-red-400 hover:bg-red-50"
           : hasPendingCenterTransfer
           ? "border-amber-300 bg-amber-50 hover:border-amber-500 hover:bg-amber-100"
+          : row.jr_req_status === "WAIT_ASSIGN" || row.jr_req_status === "APPROVED" || row.jr_req_status === "TEC_REJECT"
+          ? "border-blue-200 bg-blue-50 hover:border-blue-400 hover:bg-blue-100"
+          : isWaitingForTechnician
+            ? "border-amber-200 bg-amber-50 hover:border-amber-400 hover:bg-amber-100"
+            : isTechnicianAccepted
+              ? "border-green-200 bg-green-50 hover:border-green-400 hover:bg-green-100"
           : "border-slate-200 bg-slate-50 hover:border-[#7f1d1d]/50 hover:bg-white",
       ].join(" ")}
     >
@@ -468,16 +490,22 @@ function JrQueueItem({
           </span>
         </div>
       ) : null}
-      <div className="font-bold text-[#111827]">{row.jr_req_no}</div>
-      <div className="mt-1 truncate text-xs text-slate-500">
+      <div className={`font-bold ${isSelectedDark ? "text-white" : "text-[#111827]"}`}>{row.jr_req_no}</div>
+      <div className={`mt-1 truncate text-xs ${isSelectedDark ? "text-white/80" : "text-slate-500"}`}>
         {row.jr_req_work_type || "-"}
       </div>
       <div className="mt-2 flex items-center justify-between gap-2">
-        <span className="truncate text-xs text-slate-500">
+        <span
+          title={row.jr_req_emp_name || "-"}
+          className={`min-w-0 flex-1 truncate whitespace-nowrap text-xs ${isSelectedDark ? "text-white/85" : "text-slate-500"}`}
+        >
           {row.jr_req_emp_name || "-"}
         </span>
-        <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${statusView.badgeClass}`}>
-          {statusView.label}
+        <span
+          title={row.assigned_technicians || statusView.label}
+          className={`max-w-[54%] shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold ${statusView.badgeClass}`}
+        >
+          <span className="block truncate whitespace-nowrap">{technicianBadgeLabel}</span>
         </span>
       </div>
     </Link>
@@ -575,11 +603,16 @@ function getCenterNavigatorItems({
 function JrPreviewCard({
   detail,
   attachments,
+  assignments,
 }: {
   detail: JrAssignDetailRow;
   attachments: AttachmentRow[];
+  assignments: Awaited<ReturnType<typeof getJrAssignments>>;
 }) {
   const statusView = getAssignmentStatusView(detail.jr_req_status, detail.jr_status_name);
+  const activeAssignment = assignments.find((assignment) =>
+    assignment.jr_asg_status === "ACCEPTED" || assignment.jr_asg_status === "ASSIGNED",
+  );
 
   return (
     <section id="center-section-detail" className="scroll-mt-28 rounded-xl border border-slate-300 bg-white p-4 shadow-sm sm:p-6">
@@ -591,9 +624,11 @@ function JrPreviewCard({
           </h2>
         </div>
         <div className={`rounded-md px-4 py-2 text-right text-xs ${statusView.detailClass}`}>
-          <div className="text-slate-400">สถานะ</div>
+          <div className="text-slate-400">{activeAssignment ? "ช่างผู้รับผิดชอบ" : "สถานะ"}</div>
           <div className="font-semibold">
-            {statusView.label}
+            {activeAssignment
+              ? formatPersonDisplay(activeAssignment.jr_asg_emp_name, activeAssignment.jr_asg_emp_no)
+              : statusView.label}
           </div>
         </div>
       </div>
@@ -622,10 +657,27 @@ function JrPreviewCard({
 
       <AttachmentList attachments={attachments} />
 
+      <div className="mt-4 flex justify-end">
+        <Link
+          href={`/preview-jr?jrId=${encodeURIComponent(detail.jr_req_id)}&from=center`}
+          className="flex h-10 items-center gap-2 rounded-md border border-slate-300 bg-white px-4 text-sm font-bold text-[#111827] hover:bg-slate-100"
+        >
+          <Eye size={16} />
+          ดูใบงาน JR
+        </Link>
+      </div>
+
       <AssignmentDetailEditor
         key={detail.jr_req_id}
         jrId={detail.jr_req_id}
         initialDetail={detail.jr_req_detail || ""}
+        canEdit={canEditAssignmentDetail(detail.jr_req_status)}
+      />
+      <AssignmentProblemCodeEditor
+        key={`${detail.jr_req_id}-${detail.jr_req_pbm_code || "empty"}`}
+        jrId={detail.jr_req_id}
+        initialCode={detail.jr_req_pbm_code || ""}
+        initialDetail={detail.jr_req_pbm_detail || ""}
         canEdit={canEditAssignmentDetail(detail.jr_req_status)}
       />
     </section>
@@ -785,8 +837,8 @@ function QueueTabs({
   compact?: boolean;
 }) {
   const tabs: Array<{ value: QueueMode; label: string; hint: string }> = [
-    { value: "open", label: "ยังไม่เสร็จ", hint: "รอมอบหมาย / รอดำเนินการ" },
-    { value: "done", label: "เสร็จแล้ว", hint: "มอบหมายแล้ว / ปิดงานแล้ว" },
+    { value: "open", label: "รอมอบหมาย", hint: "งานที่ Center ต้องเลือกช่าง" },
+    { value: "done", label: "มอบหมายแล้ว", hint: "รอช่างรับงาน หรือช่างรับงานแล้ว" },
   ];
 
   return (
@@ -806,12 +858,26 @@ function QueueTabs({
             className={[
               "min-h-14 rounded-lg px-3 py-2 text-center transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7f1d1d] focus-visible:ring-offset-2",
               isActive
-                ? "bg-[#111827] text-white shadow-sm"
-                : "bg-white text-slate-600 hover:bg-slate-100",
+                ? tab.value === "open"
+                  ? "bg-blue-900 text-white shadow-sm"
+                  : "bg-green-800 text-white shadow-sm"
+                : tab.value === "open"
+                  ? "bg-blue-100 text-blue-900 hover:bg-blue-200"
+                  : "bg-green-100 text-green-900 hover:bg-green-200",
             ].join(" ")}
           >
             <div className="text-sm font-bold">{tab.label}</div>
-            <div className={isActive ? "text-[11px] text-slate-300" : "text-[11px] text-slate-400"}>
+            <div
+              className={
+                isActive
+                  ? tab.value === "open"
+                    ? "text-[11px] text-blue-100"
+                    : "text-[11px] text-green-100"
+                  : tab.value === "open"
+                    ? "text-[11px] text-blue-700"
+                    : "text-[11px] text-green-700"
+              }
+            >
               {tab.hint}
             </div>
           </Link>
@@ -1009,16 +1075,19 @@ function getAssignmentStatusView(status: string | null, statusName: string | nul
   }
 
   if (status === "WAIT_ACCEPT" || status === "ASSIGNED" || status === "ACCEPTED") {
+    const technicianAccepted = status === "ACCEPTED";
     return {
-      label: "มอบหมายงานแล้ว",
-      badgeClass: "bg-green-100 text-green-700",
-      detailClass: "border border-green-800/50 bg-green-950 text-green-100",
+      label: technicianAccepted ? "ช่างรับงานแล้ว" : "รอช่างรับงาน",
+      badgeClass: technicianAccepted ? "bg-green-200 text-green-900" : "bg-amber-100 text-amber-900",
+      detailClass: technicianAccepted
+        ? "border border-green-800/50 bg-green-950 text-green-100"
+        : "border border-amber-300 bg-amber-50 text-amber-950",
     };
   }
 
   if (status === "WAIT_ASSIGN" || status === "APPROVED" || status === "TEC_REJECT") {
     return {
-      label: status === "TEC_REJECT" ? "Technician rejected" : "รอมอบหมาย",
+      label: status === "TEC_REJECT" ? "Technician rejected" : "รอมอบหมายงาน",
       badgeClass: "bg-blue-100 text-blue-700",
       detailClass: "border border-blue-800/50 bg-blue-950 text-blue-100",
     };
@@ -1072,12 +1141,22 @@ async function getAssignableJrRows(
       r.jr_req_mc_code,
       r.jr_req_emp_name,
       CONVERT(varchar(16), r.jr_req_cr_dt, 120) AS jr_req_cr_dt,
+      assignment_info.assigned_technicians,
       reject_info.rejected_units,
       reject_info.rejected_remark,
       center_transfer.jr_ctr_to_unit AS center_transfer_unit
     FROM dbo.jr_req r
     LEFT JOIN dbo.jr_status s
       ON s.jr_status_code = r.jr_req_status
+    OUTER APPLY (
+      SELECT NULLIF(
+        STRING_AGG(COALESCE(NULLIF(a.jr_asg_emp_name, ''), a.jr_asg_emp_no), ', '),
+        ''
+      ) AS assigned_technicians
+      FROM dbo.jr_assign a
+      WHERE a.jr_asg_req_id = r.jr_req_id
+        AND a.jr_asg_status IN (${"ASSIGNED"}, ${"ACCEPTED"})
+    ) assignment_info
     OUTER APPLY (
       SELECT
         STRING_AGG(a.jr_asg_unit, ', ') AS rejected_units,
@@ -1122,7 +1201,7 @@ async function getAssignableJrRows(
         OR (${centerUnitCode === "M" ? 1 : 0} = 1
           AND (${hasGlobalCenterUnit ? 1 : 0} = 1 OR r.jr_req_no LIKE ${centerJrPrefix})
           AND (
-            ISNULL(r.jr_req_work_type, '') NOT IN (${"UT"}, ${"ENG"})
+            COALESCE(NULLIF(r.jr_req_target_unit, ''), CASE WHEN ISNULL(r.jr_req_work_type, '') IN (${"UT"}, ${"ENG"}) THEN r.jr_req_work_type ELSE ${"M"} END) = ${"M"}
             OR EXISTS (
               SELECT 1 FROM dbo.jr_center_transfer ctr
               WHERE ctr.jr_ctr_req_id = r.jr_req_id
@@ -1131,6 +1210,7 @@ async function getAssignableJrRows(
           ))
         OR (
           ${["UT", "ENG"].includes(centerUnitCode ?? "") ? 1 : 0} = 1
+          AND (${hasGlobalCenterUnit ? 1 : 0} = 1 OR r.jr_req_no LIKE ${centerJrPrefix})
           AND (
             EXISTS (
               SELECT 1 FROM dbo.jr_center_transfer ctr
@@ -1139,6 +1219,7 @@ async function getAssignableJrRows(
                 AND (${hasGlobalCenterUnit ? 1 : 0} = 1 OR ctr.jr_ctr_team_code = ${centerPlantCode || "__NO_CENTER_QUEUE__"})
                 AND ctr.jr_ctr_to_unit = ${centerUnitCode || "__NO_CENTER_QUEUE__"}
             )
+            OR r.jr_req_target_unit = ${centerUnitCode || "__NO_CENTER_QUEUE__"}
             OR r.jr_req_work_type = ${centerUnitCode || "__NO_CENTER_QUEUE__"}
           )
         )
@@ -1186,6 +1267,8 @@ async function getJrDetail(jrId: string, isAdmin: boolean, centerPlantCode: stri
       r.jr_req_dept,
       r.jr_req_cc,
       r.jr_req_rank,
+      r.jr_req_pbm_code,
+      r.jr_req_pbm_detail,
       r.jr_req_detail,
       r.jr_req_op_status,
       CONVERT(varchar(10), r.jr_req_need_dt, 23) AS jr_req_need_dt,
@@ -1213,7 +1296,7 @@ async function getJrDetail(jrId: string, isAdmin: boolean, centerPlantCode: stri
         OR (${centerUnitCode === "M" ? 1 : 0} = 1
           AND (${hasGlobalCenterUnit ? 1 : 0} = 1 OR r.jr_req_no LIKE ${centerJrPrefix})
           AND (
-            ISNULL(r.jr_req_work_type, '') NOT IN (${"UT"}, ${"ENG"})
+            COALESCE(NULLIF(r.jr_req_target_unit, ''), CASE WHEN ISNULL(r.jr_req_work_type, '') IN (${"UT"}, ${"ENG"}) THEN r.jr_req_work_type ELSE ${"M"} END) = ${"M"}
             OR EXISTS (
               SELECT 1 FROM dbo.jr_center_transfer ctr
               WHERE ctr.jr_ctr_req_id = r.jr_req_id
@@ -1222,6 +1305,7 @@ async function getJrDetail(jrId: string, isAdmin: boolean, centerPlantCode: stri
           ))
         OR (
           ${["UT", "ENG"].includes(centerUnitCode ?? "") ? 1 : 0} = 1
+          AND (${hasGlobalCenterUnit ? 1 : 0} = 1 OR r.jr_req_no LIKE ${centerJrPrefix})
           AND (
             EXISTS (
               SELECT 1 FROM dbo.jr_center_transfer ctr
@@ -1230,6 +1314,7 @@ async function getJrDetail(jrId: string, isAdmin: boolean, centerPlantCode: stri
                 AND (${hasGlobalCenterUnit ? 1 : 0} = 1 OR ctr.jr_ctr_team_code = ${centerPlantCode || "__NO_CENTER_QUEUE__"})
                 AND ctr.jr_ctr_to_unit = ${centerUnitCode || "__NO_CENTER_QUEUE__"}
             )
+            OR r.jr_req_target_unit = ${centerUnitCode || "__NO_CENTER_QUEUE__"}
             OR r.jr_req_work_type = ${centerUnitCode || "__NO_CENTER_QUEUE__"}
           )
         )

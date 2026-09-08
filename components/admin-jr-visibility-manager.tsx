@@ -1,12 +1,15 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { ChevronDown, ChevronUp, Save, Search } from "lucide-react";
+import { type FormEvent, useMemo, useState } from "react";
+import { ArrowDown, ArrowUp, ChevronDown, ChevronUp, Save, Search } from "lucide-react";
+import { useRouter } from "next/navigation";
 import SubmitConfirmButton from "@/components/submit-confirm-button";
 import { withAppBasePath } from "@/lib/app-paths";
 import type { AdminJrVisibilityRow } from "@/lib/jr-visibility";
 
 type VisibilityFilter = "ALL" | "VISIBLE" | "HIDDEN";
+type SortKey = "jrNo" | "workDetail" | "status" | "updatedAt";
+type SortDirection = "asc" | "desc";
 
 const visibilityFilters: Array<{ value: VisibilityFilter; label: string }> = [
   { value: "ALL", label: "ทั้งหมด" },
@@ -15,12 +18,16 @@ const visibilityFilters: Array<{ value: VisibilityFilter; label: string }> = [
 ];
 
 export default function AdminJrVisibilityManager({ rows }: { rows: AdminJrVisibilityRow[] }) {
+  const router = useRouter();
   const [isOpen, setIsOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<VisibilityFilter>("ALL");
+  const [sortKey, setSortKey] = useState<SortKey>("updatedAt");
+  const [sortDirection, setSortDirection] = useState<SortDirection>("desc");
   const [visibility, setVisibility] = useState<Record<string, boolean>>(() =>
     Object.fromEntries(rows.map((row) => [row.id, row.isActive])),
   );
+  const [submitError, setSubmitError] = useState("");
   const normalizedQuery = query.trim().toLowerCase();
   const filteredRows = useMemo(
     () =>
@@ -40,9 +47,59 @@ export default function AdminJrVisibilityManager({ rows }: { rows: AdminJrVisibi
       }),
     [filter, normalizedQuery, rows, visibility],
   );
+  const sortedRows = useMemo(
+    () =>
+      [...filteredRows].sort((left, right) => {
+        const comparison = getSortValue(left, sortKey).localeCompare(getSortValue(right, sortKey), "th", {
+          numeric: true,
+          sensitivity: "base",
+        });
+
+        return sortDirection === "asc" ? comparison : -comparison;
+      }),
+    [filteredRows, sortDirection, sortKey],
+  );
+  const changeSort = (nextSortKey: SortKey) => {
+    setSortDirection((currentDirection) =>
+      sortKey === nextSortKey && currentDirection === "asc" ? "desc" : "asc",
+    );
+    setSortKey(nextSortKey);
+  };
   const changes = rows
     .filter((row) => (visibility[row.id] ?? row.isActive) !== row.isActive)
     .map((row) => ({ jrId: row.id, isActive: visibility[row.id] ?? row.isActive }));
+
+  async function submitVisibility(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setSubmitError("");
+    const form = event.currentTarget;
+    const formAction = form.getAttribute("action");
+
+    if (!formAction) {
+      setSubmitError("ไม่พบปลายทางสำหรับบันทึกการแสดงผลเอกสาร JR");
+      return;
+    }
+
+    try {
+      const response = await fetch(formAction, {
+        method: "POST",
+        body: new FormData(form),
+        headers: { Accept: "application/json", "x-jr-client-request": "1" },
+      });
+      const responseText = await response.text();
+      const result = response.headers.get("content-type")?.includes("application/json") && responseText
+        ? (JSON.parse(responseText) as { success?: boolean; error?: string })
+        : null;
+
+      if (!response.ok || !result?.success) {
+        throw new Error(result?.error || "ระบบตอบกลับไม่ถูกต้อง กรุณาลองทำรายการอีกครั้ง");
+      }
+
+      router.refresh();
+    } catch (error) {
+      setSubmitError(error instanceof Error ? error.message : "ไม่สามารถบันทึกการแสดงผลเอกสาร JR ได้");
+    }
+  }
 
   return (
     <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
@@ -65,30 +122,38 @@ export default function AdminJrVisibilityManager({ rows }: { rows: AdminJrVisibi
       </div>
 
       {isOpen ? (
-        <form action={withAppBasePath("/api/admin/jr-visibility")} method="post" className="mt-5">
+        <form action={withAppBasePath("/api/admin/jr-visibility")} method="post" onSubmit={submitVisibility} className="mt-5">
           <input type="hidden" name="changes" value={JSON.stringify(changes)} />
 
-          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-            <div className="flex flex-wrap gap-2" role="group" aria-label="กรองการแสดงผลเอกสาร">
-              {visibilityFilters.map((option) => {
-                const isSelected = filter === option.value;
+          {submitError ? (
+            <div role="alert" className="mb-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm font-semibold text-red-800">
+              {submitError}
+            </div>
+          ) : null}
 
-                return (
-                  <button
-                    key={option.value}
-                    type="button"
-                    onClick={() => setFilter(option.value)}
-                    className={[
-                      "h-9 rounded-md border px-3 text-xs font-bold transition",
-                      isSelected
-                        ? "border-[#7f1d1d] bg-[#7f1d1d] text-white"
-                        : "border-slate-300 bg-white text-slate-700 hover:border-[#7f1d1d] hover:text-[#7f1d1d]",
-                    ].join(" ")}
-                  >
-                    {option.label}
-                  </button>
-                );
-              })}
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+            <div className="flex flex-wrap gap-2" role="group" aria-label="กรองการแสดงผลเอกสาร">
+              <div className="flex flex-wrap gap-2" role="group" aria-label="กรองการแสดงผลเอกสาร">
+                {visibilityFilters.map((option) => {
+                  const isSelected = filter === option.value;
+
+                  return (
+                    <button
+                      key={option.value}
+                      type="button"
+                      onClick={() => setFilter(option.value)}
+                      className={[
+                        "h-9 rounded-md border px-3 text-xs font-bold transition",
+                        isSelected
+                          ? "border-[#7f1d1d] bg-[#7f1d1d] text-white"
+                          : "border-slate-300 bg-white text-slate-700 hover:border-[#7f1d1d] hover:text-[#7f1d1d]",
+                      ].join(" ")}
+                    >
+                      {option.label}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
             <label className="flex h-10 w-full overflow-hidden rounded-md border border-slate-300 bg-white lg:w-80">
@@ -106,7 +171,7 @@ export default function AdminJrVisibilityManager({ rows }: { rows: AdminJrVisibi
 
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
             <p className="text-sm font-semibold text-slate-500">
-              พบ {filteredRows.length} รายการ, เปลี่ยนแปลงแล้ว {changes.length} รายการ
+              พบ {sortedRows.length} รายการ, เปลี่ยนแปลงแล้ว {changes.length} รายการ
             </p>
             <SubmitConfirmButton
               disabled={changes.length === 0}
@@ -123,14 +188,14 @@ export default function AdminJrVisibilityManager({ rows }: { rows: AdminJrVisibi
 
           <div className="mt-3 overflow-x-auto rounded-xl border border-slate-200">
             <div className="grid min-w-[900px] grid-cols-[150px_1fr_140px_150px_150px] bg-[#181b22] px-4 py-3 text-xs font-bold text-white">
-              <div>JR No.</div>
-              <div>รายละเอียด</div>
-              <div>สถานะ</div>
-              <div>อัปเดตล่าสุด</div>
+              <SortHeader label="JR No." sortKey="jrNo" activeSortKey={sortKey} direction={sortDirection} onSort={changeSort} />
+              <SortHeader label="รายละเอียด" sortKey="workDetail" activeSortKey={sortKey} direction={sortDirection} onSort={changeSort} />
+              <SortHeader label="สถานะ" sortKey="status" activeSortKey={sortKey} direction={sortDirection} onSort={changeSort} />
+              <SortHeader label="อัปเดตล่าสุด" sortKey="updatedAt" activeSortKey={sortKey} direction={sortDirection} onSort={changeSort} />
               <div className="text-center">แสดงบนเว็บ</div>
             </div>
-            {filteredRows.length > 0 ? (
-              filteredRows.map((row) => (
+            {sortedRows.length > 0 ? (
+              sortedRows.map((row) => (
                 <article
                   key={row.id}
                   className="grid min-w-[900px] grid-cols-[150px_1fr_140px_150px_150px] items-center border-t border-slate-200 px-4 py-3 text-sm"
@@ -166,5 +231,38 @@ export default function AdminJrVisibilityManager({ rows }: { rows: AdminJrVisibi
         </form>
       ) : null}
     </section>
+  );
+}
+
+function getSortValue(row: AdminJrVisibilityRow, sortKey: SortKey) {
+  switch (sortKey) {
+    case "jrNo": return row.jrNo || "";
+    case "workDetail": return row.workDetail || "";
+    case "status": return row.status || "";
+    case "updatedAt": return row.updatedAt || "";
+  }
+}
+
+function SortHeader({
+  label,
+  sortKey,
+  activeSortKey,
+  direction,
+  onSort,
+}: {
+  label: string;
+  sortKey: SortKey;
+  activeSortKey: SortKey;
+  direction: SortDirection;
+  onSort: (sortKey: SortKey) => void;
+}) {
+  const isActive = activeSortKey === sortKey;
+  const Icon = direction === "asc" ? ArrowUp : ArrowDown;
+
+  return (
+    <button type="button" onClick={() => onSort(sortKey)} className="flex items-center gap-1 text-left text-white transition hover:text-red-200 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-red-300">
+      <span>{label}</span>
+      {isActive ? <Icon size={14} aria-hidden="true" /> : null}
+    </button>
   );
 }
