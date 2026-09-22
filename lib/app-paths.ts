@@ -1,4 +1,4 @@
-const PRODUCTION_BASE_PATH = "/uat/jronline";
+const PRODUCTION_BASE_PATH = "/jronline";
 
 export function getAppBasePath() {
   return process.env.NODE_ENV === "production" ? PRODUCTION_BASE_PATH : "";

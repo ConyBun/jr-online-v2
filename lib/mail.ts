@@ -170,39 +170,13 @@ function withConfiguredBasePath(baseUrl: string) {
     return baseUrl;
   }
 
-  try {
-    const url = new URL(baseUrl);
-
-    if (hasBasePath(url.pathname, basePath)) {
-      return url.toString().replace(/\/+$/, "");
-    }
-
-    url.pathname = joinUrlPath(url.pathname, basePath);
-
-    return url.toString().replace(/\/+$/, "");
-  } catch {
-    if (hasBasePath(baseUrl, basePath)) {
-      return baseUrl.replace(/\/+$/, "");
-    }
-
-    return `${baseUrl.replace(/\/+$/, "")}${basePath}`;
-  }
-}
-
-function hasBasePath(pathname: string, basePath: string) {
-  return (
-    pathname === basePath ||
-    pathname.startsWith(`${basePath}/`) ||
-    pathname.endsWith(basePath) ||
-    pathname.includes(`${basePath}/`)
-  );
-}
-
-function joinUrlPath(prefix: string, suffix: string) {
-  const normalizedPrefix = prefix === "/" ? "" : prefix.replace(/\/+$/, "");
-  const normalizedSuffix = suffix.replace(/^\/+/, "");
-
-  return `${normalizedPrefix}/${normalizedSuffix}`;
+  // Keep the configured origin, but use exactly the path compiled for this app.
+  // Invalid configuration must fail instead of producing a malformed email link.
+  const url = new URL(baseUrl);
+  url.pathname = basePath;
+  url.search = "";
+  url.hash = "";
+  return url.toString().replace(/\/+$/, "");
 }
 
 function isLocalBaseUrl(value: string) {
